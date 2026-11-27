@@ -6,7 +6,7 @@
 [![Interactive Playground](https://img.shields.io/badge/Interactive%20Playground-GitHub%20Pages-ff6b35)](https://a-shannon.github.io/ergo-quantum-vault/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Interactive Browser Lab (Real RFC 7693 Blake2b-256 + Live Ergo Node v6 Tx Builder):** Build & sign real Ergo Node v6 transactions right in your browser, generate bit-exact Ergo XMSS keys, simulate *"The Day `secp256k1` Broke"* on the **Hybrid Escape Vault**, test the **Inheritance Vault**, manage a **Dynamic Unlimited DAO**, and battle-test an **Eltoo Payment Channel** live at **[a-shannon.github.io/ergo-quantum-vault](https://a-shannon.github.io/ergo-quantum-vault/)**.
+> **Interactive Browser Lab (Real RFC 7693 Blake2b-256 + Live Ergo Testnet / Nautilus Bridge + Node v6 Tx Builder):** Sync live Ergo Testnet block height & connect **Nautilus (Testnet Only)** to target your real Testnet address inside the Scala-proven WOTS+ Tx Builder, generate bit-exact Ergo XMSS keys, simulate *"The Day `secp256k1` Broke"* on the **Hybrid Escape Vault**, test the **Inheritance Vault**, manage a **Dynamic Unlimited DAO**, and battle-test an **Eltoo Payment Channel** live at **[a-shannon.github.io/ergo-quantum-vault](https://a-shannon.github.io/ergo-quantum-vault/)**.
 
 ---
 

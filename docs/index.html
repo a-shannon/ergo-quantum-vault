@@ -147,6 +147,7 @@
         <span class="pill orange">Zero Consensus Fork</span>
         <span class="pill green">16/16 Parity on ergo-6.0.3.jar</span>
         <span class="pill purple">Pure-JS Browser Tx SDK → SigmaPropVerifier</span>
+        <span class="pill" style="color:var(--amber);border-color:rgba(245,158,11,0.5);background:var(--amber-soft);" id="qvLiveBadge">LIVE Testnet: Connecting…</span>
         <span class="pill">Sigma v6 (treeVersion = 3)</span>
         <span class="pill">10 Architectures + Factoring-Free FROST</span>
       </div>
@@ -436,8 +437,32 @@
       </div>
     </section>
 
-    <!-- TAB 7: LIVE BROWSER ERGO NODE v6 TRANSACTION BUILDER (PURE JS SDK!) -->
+    <!-- TAB 7: LIVE BROWSER ERGO NODE v6 TRANSACTION BUILDER (PURE JS SDK + LIVE TESTNET / NAUTILUS!) -->
     <section class="panel" id="tab-txsdk">
+      <div class="card" style="border-color:rgba(56,189,248,0.5);">
+        <h2>Live Ergo Testnet &amp; Nautilus EIP-12 Bridge (Zero Backend · Testnet Safety Guard)</h2>
+        <p class="sub">
+          Powered by <code>ergo-testnet-kit.js</code> (proven byte-for-byte against Scala <code>sigma-state 6.0.3</code>).
+          Sync live Ergo Testnet height directly into the Scala-proven PQ Tx Builder below, inspect the exact compiled Testnet P2S address on Explorer, and connect <strong>Nautilus (Testnet Only)</strong> to target your real Testnet P2PK recipient address in the WOTS+-signed spend transaction!
+        </p>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Ergo Testnet Explorer or Local Node URL:</strong></label>
+            <input type="text" id="qvApiUrl" value="https://api-testnet.ergoplatform.com" />
+          </div>
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Recipient P2PK Address (optional — overrides demo recipient):</strong></label>
+            <input type="text" id="qvRecipientAddr" placeholder="Connect Nautilus (Testnet) or paste 3W... Testnet P2PK address" />
+          </div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px; align-items:center;">
+          <button class="btn info" id="qvSyncBtn">Sync Live Testnet Height &amp; Watch Vault Boxes</button>
+          <button class="btn success" id="qvNautilusBtn">Connect Nautilus (Testnet Only)</button>
+          <span id="qvLiveStatus" class="mono" style="font-size:0.82rem;color:var(--blue);"></span>
+        </div>
+        <div id="qvP2SBox" class="stage-box mono" style="font-size:0.79rem;"></div>
+      </div>
+
       <div class="card">
         <h2>Live Zero-Dependency Browser Ergo Node v6 Transaction Builder (<code>ergo-pq-tx-sdk.js</code>)</h2>
         <p class="sub">
@@ -459,7 +484,7 @@
             <input type="text" id="txAmountErg" value="25" />
           </div>
           <div>
-            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Block Height:</strong></label>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Block Height (click Sync Live Testnet above!):</strong></label>
             <input type="text" id="txHeight" value="1900001" />
           </div>
         </div>
@@ -483,6 +508,7 @@
 
   <script src="./ergo-pq-blake2b.js"></script>
   <script src="./ergo-pq-tx-sdk.js"></script>
+  <script src="./ergo-testnet-kit.js"></script>
   <script>
     const PQ = window.ErgoPqBlake2b;
 
@@ -841,10 +867,67 @@
       }
     };
     let lastBuiltTxStr = "";
+    const TN_KIT = window.ErgoTestnetKit;
+    function renderQvP2S(l1Count = "?", l5Count = "?") {
+      if (!TN_KIT) return;
+      const p2s1 = TN_KIT.encodeP2S(TX_FIXTURES["L1-128"].vaultErgoTreeHex, "testnet");
+      const p2s5 = TN_KIT.encodeP2S(TX_FIXTURES["L5-256"].vaultErgoTreeHex, "testnet");
+      const exp = TN_KIT.TESTNET_EXPLORER_WEB;
+      document.getElementById("qvP2SBox").innerHTML =
+        `<div><strong>L1-128 Hash Vault Testnet P2S</strong> (Live boxes: <b>${l1Count}</b>) · <a href="${exp}/addresses/${p2s1}" target="_blank" rel="noopener" style="color:var(--blue);">Explorer ↗</a><br><span style="color:var(--muted);">${p2s1.slice(0, 56)}…${p2s1.slice(-14)}</span></div>` +
+        `<div style="margin-top:6px;"><strong>L5-256 Hash Vault Testnet P2S</strong> (Live boxes: <b>${l5Count}</b>) · <a href="${exp}/addresses/${p2s5}" target="_blank" rel="noopener" style="color:var(--blue);">Explorer ↗</a><br><span style="color:var(--muted);">${p2s5.slice(0, 56)}…${p2s5.slice(-14)}</span></div>` +
+        `<div style="margin-top:6px;color:var(--amber);"><strong>Note:</strong> Single-Device Hash Vault binds a unique singleton <code>vaultNft</code> inside its compiled ErgoTree. Use <code>sbt "run keygen ..."</code> to mint a fresh singleton NFT before locking live Testnet funds.</div>`;
+    }
+    async function syncQvTestnet() {
+      if (!TN_KIT) return;
+      const apiBase = document.getElementById("qvApiUrl").value.trim() || TN_KIT.DEFAULT_TESTNET_API;
+      try {
+        const st = await TN_KIT.fetchNetworkState(apiBase);
+        document.getElementById("txHeight").value = String(st.height);
+        document.getElementById("qvLiveBadge").textContent = `LIVE Testnet #${st.height.toLocaleString()}`;
+        const p2s1 = TN_KIT.encodeP2S(TX_FIXTURES["L1-128"].vaultErgoTreeHex, "testnet");
+        const p2s5 = TN_KIT.encodeP2S(TX_FIXTURES["L5-256"].vaultErgoTreeHex, "testnet");
+        const [b1, b5] = await Promise.all([
+          TN_KIT.fetchUnspentBoxes(p2s1, apiBase, 5),
+          TN_KIT.fetchUnspentBoxes(p2s5, apiBase, 5)
+        ]);
+        renderQvP2S(b1.total, b5.total);
+        document.getElementById("qvLiveStatus").textContent = `Synced live Testnet height #${st.height.toLocaleString()} (${st.source})!`;
+        buildBrowserTx();
+      } catch (e) {
+        document.getElementById("qvLiveBadge").textContent = "Testnet Offline";
+        document.getElementById("qvLiveStatus").textContent = "Sync error: " + e.message;
+      }
+    }
+    async function connectQvNautilus() {
+      if (!TN_KIT) return;
+      try {
+        const ctx = await TN_KIT.connectNautilus({ requireTestnet: true });
+        document.getElementById("qvRecipientAddr").value = ctx.changeAddress;
+        if (ctx.height) document.getElementById("txHeight").value = String(ctx.height);
+        document.getElementById("qvLiveStatus").textContent =
+          `Nautilus Testnet connected (${ctx.changeAddress.slice(0, 14)}… · ${(Number(ctx.balanceNano)/1e9).toFixed(3)} tERG) — recipient ErgoTree updated!`;
+        buildBrowserTx();
+      } catch (e) {
+        document.getElementById("qvLiveStatus").textContent = e.message;
+      }
+    }
     function buildBrowserTx() {
       const t0 = performance.now();
       const tierKey = document.getElementById("txTier").value;
-      const fix = TX_FIXTURES[tierKey];
+      const fix = Object.assign({}, TX_FIXTURES[tierKey]);
+      const customAddr = (document.getElementById("qvRecipientAddr").value || "").trim();
+      let recipientNote = "demo recipient";
+      if (customAddr && TN_KIT) {
+        try {
+          const dec = TN_KIT.decodeAddress(customAddr);
+          fix.recipientErgoTreeHex = dec.ergoTreeHex;
+          recipientNote = `live ${dec.network} ${dec.type} (${customAddr.slice(0, 12)}…)`;
+        } catch (e) {
+          document.getElementById("txMetaInfo").textContent = "Invalid recipient address: " + e.message;
+          return;
+        }
+      }
       const sendErg = Math.max(1, Math.min(99, parseInt(document.getElementById("txAmountErg").value, 10) || 25));
       const height = parseInt(document.getElementById("txHeight").value, 10) || 1900001;
       const built = window.ErgoPqTxSdk.buildAndSignHashVaultTx({
@@ -859,15 +942,19 @@
       const ms = (performance.now() - t0).toFixed(1);
       lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
       document.getElementById("txMetaInfo").textContent =
-        `Built & signed in ${ms} ms · outsDigest=${built.outsDigestHex.slice(0, 16)}… · proofBytes="" (0 B Schnorr!)`;
+        `Built & signed in ${ms} ms (${recipientNote}) · outsDigest=${built.outsDigestHex.slice(0, 16)}… · proofBytes="" (0 B Schnorr!)`;
       document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
     }
+    document.getElementById("qvSyncBtn").addEventListener("click", syncQvTestnet);
+    document.getElementById("qvNautilusBtn").addEventListener("click", connectQvNautilus);
     document.getElementById("txBuildBtn").addEventListener("click", buildBrowserTx);
     document.getElementById("txCopyBtn").addEventListener("click", () => {
       if (navigator.clipboard && lastBuiltTxStr) navigator.clipboard.writeText(lastBuiltTxStr);
       document.getElementById("txMetaInfo").textContent = "Copied Ergo Node v6 Signed Transaction JSON to clipboard!";
     });
+    renderQvP2S();
     buildBrowserTx();
+    syncQvTestnet();
   </script>
 </body>
 </html>

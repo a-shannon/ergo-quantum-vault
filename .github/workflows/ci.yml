@@ -10,18 +10,36 @@ jobs:
   test-and-demo:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-          cache: 'sbt'
+          cache: sbt
+
       - name: Set up sbt
         uses: sbt/setup-sbt@v1
-      - name: Run all Sigma v6 suites, live CLI demo, and encrypted keystore round-trip
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Compile and run all Sigma v6 benchmark, Vault A-I, FROST & hardening tests
+        run: sbt test
+
+      - name: Run live CLI demo
+        run: sbt "run demo"
+
+      - name: Verify AES-256-GCM encrypted keystore keygen & backup round-trip
         run: |
-          sbt --batch test "run demo"
-          TMP_KS=$(mktemp -d)
-          sbt --batch "run keygen $TMP_KS L1-128 ci-test-passphrase" "run verify-backup $TMP_KS ci-test-passphrase"
-          rm -rf "$TMP_KS"
+          sbt "run keygen /tmp/ci-ks L1-128 ci-test-passphrase-2026"
+          sbt "run verify-backup /tmp/ci-ks ci-test-passphrase-2026"
+
+      - name: Verify 100% bit-exact JS <-> Scala RFC 7693 Blake2b-256 + WOTS+/XMSS parity
+        run: |
+          sbt --error "run export-vectors" > /tmp/ci-vectors.json
+          node scripts/verify-browser-blake2b.mjs /tmp/ci-vectors.json

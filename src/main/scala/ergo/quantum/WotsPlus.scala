@@ -51,11 +51,26 @@ object WotsPlus {
 
   val AllTiers: Seq[SecurityTier] = Seq(L1_128, L3_192, L5_256)
 
-  val OutputsInitSeed: Array[Byte] = Blake2b256.hash("ERGO_PQ_VAULT_OUTS_V2".getBytes("UTF-8"))
-  val WotsDomainTag: Array[Byte]   = "ERGO_PQ_WOTS_V2".getBytes("UTF-8")
-  val CommitDomainTag: Array[Byte] = "ERGO_PQ_COMMIT_V2".getBytes("UTF-8")
-  val LeafPrefix: Byte             = 0x00.toByte
-  val NodePrefix: Byte             = 0x01.toByte
+  val OutputsInitSeed: Array[Byte]  = Blake2b256.hash("ERGO_PQ_VAULT_OUTS_V2".getBytes("UTF-8"))
+  val WotsDomainTag: Array[Byte]    = "ERGO_PQ_WOTS_V2".getBytes("UTF-8")
+  val CommitDomainTag: Array[Byte]  = "ERGO_PQ_COMMIT_V2".getBytes("UTF-8")
+  val ChannelStateTag: Array[Byte]  = "ERGO_PQ_ELTOO_STATE_V3".getBytes("UTF-8")
+  val LeafPrefix: Byte              = 0x00.toByte
+  val NodePrefix: Byte              = 0x01.toByte
+
+  /**
+    * Canonical off-chain channel state commitment for Vault I (PQ Eltoo Payment Channel):
+    *   blake2b256(ChannelStateTag ++ channelNftId ++ be64(seq) ++ be64(aliceBal) ++ be64(bobBal))
+    */
+  def channelStateDigest(
+      channelNftId: Array[Byte],
+      seq: Long,
+      aliceBal: Long,
+      bobBal: Long
+  ): Array[Byte] =
+    Blake2b256.hash(
+      ChannelStateTag ++ channelNftId ++ longToBytes(seq) ++ longToBytes(aliceBal) ++ longToBytes(bobBal)
+    )
 
   def longToBytes(v: Long): Array[Byte] =
     ByteBuffer.allocate(8).putLong(v).array()

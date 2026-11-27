@@ -119,10 +119,37 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
   $$M = H_n(\text{"ERGO\_PQ\_WOTS\_V2"} \parallel R \parallel \text{SELF.id} \parallel \text{seedPrefix} \parallel \text{outsDigest})$$
   This guarantees cross-HTLC replay is impossible even when two HTLC boxes share the same `swapHash`.
 
+### 2.8 Vault H — Unlimited-Committee Dynamic PQ DAO (`AvlTree 0x07`)
+- **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
+- **Registers:**
+  - `R4: AvlTree` — `committeeTree` (`AvlTreeFlags.AllOperationsAllowed = 0x07`, `keyLength = 32`, `valueLengthOpt = Some(n + 8)`), storing arbitrary unlimited guardians:
+    $$\text{key} = \text{blake2b256}(\text{vaultNftId} \parallel \text{be64}(\text{guardianId})), \quad \text{value} = \text{merkleRoot}_n \parallel \text{be64}(\text{leafIndex})$$
+  - `R5: Int` — `memberCount` (invariant `>= 2` so revocations can never brick the 2-of-N threshold)
+- **Domain separation:** Each guardian's 32-byte `guardianKey` serves simultaneously as their AVL+ dictionary key AND their XMSS `wDomainId` (`signerSlot = 0`), supporting $2^{63}-1$ distinct guardian IDs with automatic cross-DAO and cross-guardian separation.
+- **ContextExtension (4 vars):** `0 -> packedA`, `1 -> packedB`, `2 -> avlProofsPacked (u16 lookupLen || lookupProof || u16 updateLen || updateProof || mutProof)`, `3 -> meta (action || isTerminal || gA(8) || gB(8) || targetG(8) || newRootOpt)`.
+- **Four consensus-verified governance actions:**
+  - `Action 0` (Treasury Spend): `getMany(keyA, keyB)` + `update` incrementing both counters (or terminal sweep when `isTerminal == 1`).
+  - `Action 1` (Add Guardian): `insert(targetKey -> newRoot || 0)` (rejects duplicate IDs), preserves treasury value & tokens, increments `R5 = memberCount + 1`.
+  - `Action 2` (Revoke Compromised Guardian): requires `memberCount > 2 && targetG != gA && targetG != gB`, executes `remove(targetKey)`, preserves value & tokens, decrements `R5 = memberCount - 1`.
+  - `Action 3` (Rotate Guardian Root): looks up `(keyA, keyB, targetKey)`, enforces `newRoot != oldTargetRoot` (preventing leaf-reset replay!), executes `update(targetKey -> newRoot || 0)` — giving the DAO infinite post-quantum lifetime!
+
+### 2.9 Vault I — Post-Quantum Eltoo Bidirectional Payment Channel
+- **Singleton anchor:** `tokens(0) == (channelNftId, 1L)`
+- **Registers:**
+  - `R4: Coll[Byte]` — `aliceRoot` ($n$ bytes, `signerSlot = 0`)
+  - `R5: Coll[Byte]` — `bobRoot` ($n$ bytes, `signerSlot = 1`)
+  - `R6: Coll[Byte]` — `alicePayoutPropHash` (32B `blake2b256(alicePropositionBytes)`)
+  - `R7: Coll[Byte]` — `bobPayoutPropHash` (32B `blake2b256(bobPropositionBytes)`)
+  - `R8: Coll[Int]` — `Coll(status, claimedSeq, disputeDeadline)` (`status = 0` Open, `1` Contested)
+  - `R9: Coll[Long]` — `Coll(claimedAliceBal, claimedBobBal)`
+- **Off-chain state commitment:** `blake2b256("ERGO_PQ_ELTOO_STATE_V3" ++ channelNftId ++ be64(seq) ++ be64(aliceBal) ++ be64(bobBal))` signed by BOTH Alice & Bob at WOTS+ leaf `seq` (`0 <= seq < maxLeaves - 1`). Leaf `maxLeaves - 1` (`1023`) is reserved exclusively for 1-block Instant Cooperative Close signing `outsDigest`.
+- **Anti-griefing deadline pin:** Both Unilateral Close (`mode = 1`) and Eltoo Supersede (`mode = 2`) enforce `HEIGHT + contestPeriod <= nextDeadline <= HEIGHT + contestPeriod + 5`, preventing deadline-extension DoS while allowing 5-block mempool tolerance.
+- **Zero-signature Timeout Finalize:** Once `status == 1 && HEIGHT >= disputeDeadline`, anyone can finalize with `ContextExtension.empty` (`243` block cost = `0.02%`) to pinned output positions (`OUTPUTS(0)` -> Alice, `OUTPUTS(1)` -> Bob), eliminating double-satisfaction.
+
 ---
 
 ## 3. Storage-Rent Refresh & Anti-Backdating Rule
 
-All four vault families expose a permissionless zero-key Refresh / Top-Up branch preserving exact `propositionBytes`, `tokens`, and state registers while enforcing:
+All stateful vault families (A, B, C, D, E, F, H, and Open Vault I) expose a permissionless zero-key Refresh / Top-Up branch preserving exact `propositionBytes`, `tokens`, and state registers while enforcing:
 1. `OUTPUTS(0).creationInfo._1 >= HEIGHT - 5` — prevents a griefer from backdating the refreshed box's `creationHeight` to trigger infinite refresh chains while avoiding 1-block mempool expiration.
 2. `(OUTPUTS(0).value >= SELF.value + minTopUp) || (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && OUTPUTS(0).value >= SELF.value)` — either caller donates `>= 0.1 ERG` into the vault, or the box is at least ~3 years old (1 full year ahead of Ergo's 4-year storage-rent window).

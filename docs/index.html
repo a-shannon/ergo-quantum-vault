@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ergo Zero-Fork Quantum Vaults — Interactive Sigma v6 Playground</title>
+  <title>Ergo Zero-Fork Quantum Vaults — Interactive Sigma v6 Playground (Vaults A–I + FROST)</title>
   <style>
     :root {
       --bg: #080c14;
@@ -23,6 +23,7 @@
       --red: #ef4444;
       --red-soft: rgba(239, 68, 68, 0.15);
       --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.15);
     }
     * { box-sizing: border-box; }
     body {
@@ -32,159 +33,109 @@
       color: var(--text);
       line-height: 1.55;
     }
-    .wrap { max-width: 1140px; margin: 0 auto; padding: 32px 20px 72px; }
-    .hero {
-      padding-bottom: 24px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 24px;
-    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 30px 20px 72px; }
+    .hero { padding-bottom: 24px; border-bottom: 1px solid var(--border); margin-bottom: 22px; }
     .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .pill {
-      font-size: 0.78rem;
-      font-weight: 700;
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface2);
-      color: var(--blue);
+      font-size: 0.77rem; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface2); color: var(--blue);
     }
-    .pill.orange { color: var(--accent); border-color: rgba(255, 107, 53, 0.4); background: var(--accent-soft); }
-    .pill.green { color: var(--green); border-color: rgba(34, 197, 94, 0.4); background: var(--green-soft); }
+    .pill.orange { color: var(--accent); border-color: rgba(255,107,53,0.45); background: var(--accent-soft); }
+    .pill.green { color: var(--green); border-color: rgba(34,197,94,0.45); background: var(--green-soft); }
+    .pill.purple { color: var(--purple); border-color: rgba(167,139,250,0.45); background: var(--purple-soft); }
     h1 { margin: 0 0 10px; font-size: clamp(1.7rem, 3vw, 2.35rem); letter-spacing: -0.025em; }
-    .lead { color: var(--muted); max-width: 820px; font-size: 1rem; margin: 0 0 16px; }
+    .lead { color: var(--muted); max-width: 880px; font-size: 0.98rem; margin: 0 0 16px; }
     .hero-links { display: flex; flex-wrap: wrap; gap: 10px; }
     .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 9px 15px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--surface2);
-      color: var(--text);
-      text-decoration: none;
-      font-weight: 600;
-      font-size: 0.88rem;
-      cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+      text-decoration: none; font-weight: 600; font-size: 0.86rem; cursor: pointer;
       transition: all 0.15s ease;
     }
     .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn.danger { background: var(--red-soft); border-color: var(--red); color: #fecaca; }
     .btn.success { background: var(--green-soft); border-color: var(--green); color: #bbf7d0; }
+    .btn.info { background: var(--blue-soft); border-color: var(--blue); color: #bae6fd; }
+    .btn.warn { background: var(--amber-soft); border-color: var(--amber); color: #fde68a; }
 
-    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
     .tab {
-      padding: 10px 16px;
-      border-radius: 10px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      font-weight: 700;
-      font-size: 0.9rem;
-      cursor: pointer;
+      padding: 9px 14px; border-radius: 10px; background: var(--surface);
+      border: 1px solid var(--border); color: var(--muted); font-weight: 700; font-size: 0.86rem; cursor: pointer;
     }
     .tab.active { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
     .panel { display: none; }
     .panel.active { display: block; }
 
     .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 20px;
-      margin-bottom: 18px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px; margin-bottom: 18px;
     }
-    h2 { margin: 0 0 8px; font-size: 1.25rem; }
-    .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 16px; }
+    h2 { margin: 0 0 8px; font-size: 1.22rem; }
+    h3 { margin: 0 0 6px; font-size: 1.02rem; }
+    .sub { color: var(--muted); font-size: 0.89rem; margin: 0 0 14px; }
 
     .metric-switch { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
     .bar-row {
-      display: grid;
-      grid-template-columns: 230px 1fr 110px;
-      gap: 12px;
-      align-items: center;
-      margin-bottom: 10px;
-      font-size: 0.88rem;
+      display: grid; grid-template-columns: 260px 1fr 125px; gap: 12px;
+      align-items: center; margin-bottom: 9px; font-size: 0.85rem;
     }
-    @media (max-width: 680px) {
-      .bar-row { grid-template-columns: 1fr; gap: 4px; }
-    }
-    .bar-track {
-      height: 22px;
-      background: #0a101d;
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      overflow: hidden;
-    }
-    .bar-fill {
-      height: 100%;
-      border-radius: 6px;
-      transition: width 0.35s ease;
-    }
+    @media (max-width: 720px) { .bar-row { grid-template-columns: 1fr; gap: 4px; } }
+    .bar-track { height: 21px; background: #0a101d; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 6px; transition: width 0.35s ease; }
     .bar-val { font-family: ui-monospace, Menlo, monospace; text-align: right; color: var(--text); font-weight: 700; }
 
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 
     .nibble-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
-      gap: 6px;
-      margin-top: 12px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; margin-top: 12px;
     }
     .nib {
-      background: #0c1322;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 4px;
-      text-align: center;
-      font-family: ui-monospace, Menlo, monospace;
-      font-size: 0.78rem;
+      background: #0c1322; border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 4px; text-align: center; font-family: ui-monospace, Menlo, monospace; font-size: 0.76rem;
     }
     .nib.csum { border-color: var(--purple); background: var(--purple-soft); }
     .nib.drop { border-color: var(--red); background: var(--red-soft); color: #fecaca; font-weight: 700; }
     .nib.up { border-color: var(--green); background: var(--green-soft); color: #bbf7d0; }
 
-    input[type="text"] {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: #0a101d;
-      color: var(--text);
-      font-size: 0.92rem;
-      font-family: ui-monospace, Menlo, monospace;
+    input[type="text"], select {
+      width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0a101d; color: var(--text); font-size: 0.89rem; font-family: ui-monospace, Menlo, monospace;
     }
 
     .stage-box {
-      padding: 16px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: #0c1322;
+      padding: 15px; border-radius: 12px; border: 1px solid var(--border); background: #0c1322;
     }
-    .stage-box.alert { border-color: var(--red); background: rgba(239, 68, 68, 0.08); }
-    .stage-box.safe { border-color: var(--green); background: rgba(34, 197, 94, 0.08); }
+    .stage-box.alert { border-color: var(--red); background: rgba(239,68,68,0.08); }
+    .stage-box.safe { border-color: var(--green); background: rgba(34,197,94,0.08); }
+    .stage-box.info { border-color: var(--blue); background: rgba(56,189,248,0.08); }
 
     .log-box {
-      background: #090e19;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-      font-family: ui-monospace, Menlo, monospace;
-      font-size: 0.82rem;
-      max-height: 220px;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      margin-top: 12px;
+      background: #090e19; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem;
+      max-height: 230px; overflow-y: auto; white-space: pre-wrap; margin-top: 12px;
     }
-    .mono { font-family: ui-monospace, Menlo, monospace; }
+    .mono { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
+    .bal-bar {
+      display: flex; height: 28px; border-radius: 9px; overflow: hidden;
+      border: 1px solid var(--border); margin: 12px 0; font-size: 0.8rem; font-weight: 700;
+    }
+    .bal-a { background: #2563eb; color: #fff; display: flex; align-items: center; justify-content: center; transition: width 0.3s; }
+    .bal-b { background: #16a34a; color: #fff; display: flex; align-items: center; justify-content: center; transition: width 0.3s; }
+    .badge-chip {
+      display: inline-block; padding: 3px 9px; border-radius: 7px; font-size: 0.78rem;
+      font-family: ui-monospace, Menlo, monospace; background: var(--surface2); border: 1px solid var(--border); margin: 3px;
+    }
+    .badge-chip.revoked { border-color: var(--red); color: #fca5a5; text-decoration: line-through; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left; }
+    th { color: var(--blue); }
     footer {
-      margin-top: 32px;
-      padding-top: 18px;
-      border-top: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.84rem;
+      margin-top: 32px; padding-top: 18px; border-top: 1px solid var(--border);
+      color: var(--muted); font-size: 0.84rem;
     }
     footer a { color: var(--blue); }
   </style>
@@ -194,15 +145,18 @@
     <header class="hero">
       <div class="pill-row">
         <span class="pill orange">Zero Consensus Fork</span>
-        <span class="pill green">10/10 Parity on ergo-6.0.3.jar</span>
+        <span class="pill green">14/14 Parity on ergo-6.0.3.jar</span>
+        <span class="pill purple">Real RFC 7693 Blake2b-256 JS Engine</span>
         <span class="pill">Sigma v6 (treeVersion = 3)</span>
-        <span class="pill">Pure Blake2b-256 WOTS+ / XMSS + AVL+</span>
+        <span class="pill">Vaults A–I + Factoring-Free FROST</span>
       </div>
-      <h1>Ergo Zero-Fork Quantum Vaults</h1>
+      <h1>Ergo Zero-Fork Quantum Vaults (v3.0)</h1>
       <p class="lead">
-        Interactive playground &amp; verified Sigma v6 benchmarks for seven hash-only and hybrid post-quantum vault architectures
-        running on Ergo today — including <strong>AVL+ Out-of-Order Multi-Device XMSS</strong>, an autonomous
-        <strong>Hybrid Escape Watchtower</strong>, <strong>3-of-5 PQ Bridge Guards</strong>, and <strong>PQ-HTLC Atomic Swaps</strong>.
+        Interactive playground &amp; verified Sigma v6 benchmarks for <strong>nine</strong> hash-only and hybrid post-quantum
+        architectures running on Ergo today — from <strong>AVL+ Unlimited-Committee Dynamic PQ DAOs (Vault H)</strong> and
+        <strong>Post-Quantum Eltoo Payment Channels (Vault I)</strong> to <strong>Factoring-Free Bitcoin Taproot FROST</strong>
+        paired with Ergo's 3-of-5 PQ Bridge Guards. Every hash in this page runs real bit-exact RFC 7693 <code>Blake2b-256</code>
+        cross-verified against <code>WotsPlus.scala</code>.
       </p>
       <div class="hero-links">
         <a class="btn primary" href="https://github.com/a-shannon/ergo-quantum-vault" target="_blank" rel="noopener">GitHub Repository</a>
@@ -213,10 +167,12 @@
     </header>
 
     <nav class="tabs">
-      <button class="tab active" data-tab="bench">1. Sigma v6 Benchmarks (Vaults A–G)</button>
-      <button class="tab" data-tab="wots">2. Live WOTS+ Forgery Lab</button>
-      <button class="tab" data-tab="escape">3. "Day secp256k1 Broke" Watchtower</button>
-      <button class="tab" data-tab="avl">4. AVL+ Multi-Device XMSS Simulator</button>
+      <button class="tab active" data-tab="bench">1. Benchmarks (A–I)</button>
+      <button class="tab" data-tab="wots">2. Real Blake2b WOTS+ &amp; Keygen</button>
+      <button class="tab" data-tab="escape">3. Watchtower Escape (C→B)</button>
+      <button class="tab" data-tab="avl">4. AVL+ Multi-Device &amp; Dynamic DAO (F &amp; H)</button>
+      <button class="tab" data-tab="eltoo">5. PQ Eltoo Channel (Vault I)</button>
+      <button class="tab" data-tab="bridge">6. Factoring-Free Bridge (E + FROST)</button>
     </nav>
 
     <!-- TAB 1: BENCHMARKS -->
@@ -235,54 +191,87 @@
         <div id="chartArea"></div>
       </div>
 
-      <div class="grid-3">
+      <div class="grid-4">
         <div class="card">
-          <h3 style="margin-top:0;color:var(--green);">560 B Signature (L1-128)</h3>
-          <p class="sub" style="margin:0;">Smaller than NIST Falcon-512 (~666 B) and 4.3× smaller than ML-DSA-44 (~2,420 B), using only native <code>blake2b256</code>.</p>
+          <h3 style="color:var(--green);">560 B Signature (L1-128)</h3>
+          <p class="sub" style="margin:0;">Smaller than Falcon-512 (~666 B) and 4.3× smaller than ML-DSA-44 (~2,420 B), using only native <code>blake2b256</code>.</p>
         </div>
         <div class="card">
-          <h3 style="margin-top:0;color:var(--blue);">0.09% Normal Day (Vault C)</h3>
-          <p class="sub" style="margin:0;">Lazy Sigma JIT gating means Hybrid Vault C pays <strong>zero</strong> WOTS+ cost on everyday <code>proveDlog</code> spends until an emergency veto fires.</p>
+          <h3 style="color:var(--purple);">2.51% Unlimited PQ DAO (H)</h3>
+          <p class="sub" style="margin:0;"><code>AvlTree 0x07</code> stores unlimited guardians in 33 bytes with on-chain Add, Revoke, and Infinite Root Rotation.</p>
         </div>
         <div class="card">
-          <h3 style="margin-top:0;color:var(--purple);">1.18% AVL+ Multi-Device</h3>
-          <p class="sub" style="margin:0;">Vault F's native <code>AvlTree</code> nullifier set adds virtually zero block cost over sequential Vault B while enabling unsynced multi-device spending.</p>
+          <h3 style="color:var(--blue);">2.23% PQ Eltoo Channel (I)</h3>
+          <p class="sub" style="margin:0;">Instant hash-only off-chain payments with zero toxic state and <strong>0.02%</strong> (0-signature!) timeout finalization.</p>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--amber);">0 Paillier / 0 RSA Bridge</h3>
+          <p class="sub" style="margin:0;">3-of-5 Bitcoin Taproot FROST (BIP-340) + Ergo Vault E eliminates the real GG18/GG20 classical factoring attack vector.</p>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: LIVE WOTS+ FORGERY LAB -->
+    <!-- TAB 2: REAL BLAKE2B-256 WOTS+ & LIVE BROWSER KEYGEN -->
     <section class="panel" id="tab-wots">
       <div class="card">
-        <h2>Why You Cannot Forge a WOTS+ Transaction — Interactive Checksum Lab</h2>
+        <h2>Real RFC 7693 <code>Blake2b-256</code> WOTS+ Checksum Forgery Lab</h2>
         <p class="sub">
-          In WOTS+ (<code>w = 16</code>, L1-128), a 128-bit digest splits into <strong>32 message nibbles</strong> (0–15) plus
-          <strong>3 checksum nibbles</strong> (purple). To forge a modified transaction from an observed signature, an attacker would need
-          <strong>every single one</strong> of the 35 digits to be <code>&gt;=</code> the signed digit. Watch what happens when you change even 1 character:
+          Powered by our zero-dependency <code>ergo-pq-blake2b.js</code> engine (100% bit-exact with Ergo's <code>scorex.crypto.hash.Blake2b256</code>
+          and <code>WotsPlus.scala</code>). Change even 1 character to see why an attacker would have to invert Blake2b-256 backwards on every red chain:
         </p>
         <div class="grid-2">
           <div>
-            <label class="sub" style="display:block;margin-bottom:6px;"><strong>Original Signed Outputs Intent (Owner):</strong></label>
+            <label class="sub" style="display:block;margin-bottom:5px;"><strong>Original Signed Outputs Intent:</strong></label>
             <input type="text" id="origMsg" value="Pay 50 ERG -> Alice (leaf #0)" />
           </div>
           <div>
-            <label class="sub" style="display:block;margin-bottom:6px;"><strong>Tampered Mempool Intent (Attacker):</strong></label>
+            <label class="sub" style="display:block;margin-bottom:5px;"><strong>Tampered Mempool Intent (Attacker):</strong></label>
             <input type="text" id="evilMsg" value="Pay 50 ERG -> Thief (leaf #0)" />
           </div>
         </div>
         <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
-          <button class="btn primary" id="recalcWots">Compare 35 WOTS+ Chains</button>
-          <button class="btn" id="oneNanoBtn">Test 1-nanoERG Skim Attack</button>
-          <span id="wotsVerdict" class="mono" style="font-size:0.86rem;"></span>
+          <button class="btn primary" id="recalcWots">Compare Real Blake2b-256 Chains</button>
+          <button class="btn" id="oneNanoBtn">1-nanoERG Skim Attack</button>
+          <span id="wotsVerdict" class="mono" style="font-size:0.84rem;"></span>
         </div>
         <div id="nibbleGrid" class="nibble-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>Live Browser Ergo XMSS Keypair Generator &amp; Real Sign/Verify (Bit-Exact with Scala v6!)</h2>
+        <p class="sub">
+          Runs real tweakable WOTS+ / XMSS tree generation (16-leaf demo tree, 100% client-side, zero network calls) producing
+          the <strong>exact same Merkle root, randomizer <code>R</code>, signature, and Merkle path</strong> as <code>WotsPlus.scala</code>.
+        </p>
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Security Tier:</strong></label>
+            <select id="kgTier">
+              <option value="L1-128">L1-128 (16 B hash · 560 B sig)</option>
+              <option value="L3-192">L3-192 (24 B hash · 1,224 B sig)</option>
+              <option value="L5-256">L5-256 (32 B hash · 2,144 B sig)</option>
+            </select>
+          </div>
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Master Seed Passphrase (hashed to 32B):</strong></label>
+            <input type="text" id="kgSeed" value="ergo-pq-browser-demo-seed-2026" />
+          </div>
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Leaf Index to Sign (0–15):</strong></label>
+            <input type="text" id="kgLeaf" value="3" />
+          </div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <button class="btn primary" id="kgRunBtn">Build Real XMSS Tree &amp; Sign Message</button>
+        </div>
+        <div id="kgOut" class="stage-box info mono" style="font-size:0.8rem;"></div>
       </div>
     </section>
 
     <!-- TAB 3: ESCAPE WATCHTOWER SIMULATOR -->
     <section class="panel" id="tab-escape">
       <div class="card">
-        <h2>Interactive Simulation: "The Day <code>secp256k1</code> Broke Silently"</h2>
+        <h2>Interactive Simulation: "The Day <code>secp256k1</code> Broke Silently" (Vault C → Vault B)</h2>
         <p class="sub">
           Step through a live attack on <strong>Vault C (Hybrid Timelock + Instant PQ Veto)</strong> protected by
           <code>EscapeWatchtower</code>. All cost numbers match our verified Sigma v6 test suite.
@@ -298,85 +287,181 @@
       </div>
     </section>
 
-    <!-- TAB 4: AVL+ OUT-OF-ORDER MULTI-DEVICE SIMULATOR -->
+    <!-- TAB 4: AVL+ MULTI-DEVICE (VAULT F) & DYNAMIC UNLIMITED PQ DAO (VAULT H) -->
     <section class="panel" id="tab-avl">
       <div class="card">
-        <h2>Vault F: AVL+ Out-of-Order Multi-Device XMSS Simulator</h2>
+        <h2>Vault H: Unlimited-Committee Dynamic PQ DAO (<code>AvlTree 0x07</code>)</h2>
         <p class="sub">
-          Three independent devices share one 1,024-key XMSS Merkle root with <strong>zero off-chain sync</strong>.
-          Spend leaves in any order — Ergo's consensus <code>AvlTree</code> (<code>InsertOnly 0x01</code>) tracks every consumed leaf
-          in a constant 33-byte digest and permanently blocks replay!
+          Store an unlimited committee of post-quantum guardians in ONE constant <strong>33-byte <code>AvlTree</code></strong>.
+          Add new members, revoke compromised guardians, and rotate roots to fresh 1,024-key XMSS trees — all enforced on-chain at ~2.4% of a block!
+        </p>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          <button class="btn primary" id="daoSpendBtn">Action 0: Spend 500 ERG (#100 + #200)</button>
+          <button class="btn success" id="daoAddBtn">Action 1: Add Guardian #9999</button>
+          <button class="btn danger" id="daoRevokeBtn">Action 2: Revoke Compromised #300</button>
+          <button class="btn info" id="daoRotateBtn">Action 3: Rotate #100 Root (Reset Leaf → 0!)</button>
+          <button class="btn warn" id="daoEvilBtn">Attack: Revoked #300 Tries Spend!</button>
+          <button class="btn" id="daoResetBtn">Reset DAO</button>
+        </div>
+        <div class="stage-box">
+          <div><strong>Treasury Balance:</strong> <span id="daoBal" class="mono" style="color:var(--green);"></span> · <strong><code>R5: memberCount</code>:</strong> <span id="daoCount" class="mono"></span></div>
+          <div style="margin-top:6px;"><strong><code>R4: AvlTree</code> Blake2b Digest (33 B):</strong> <span id="daoDigest" class="mono" style="color:var(--purple);"></span></div>
+          <div style="margin-top:8px;" id="daoRoster"></div>
+        </div>
+        <div id="daoLog" class="log-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>Vault F: AVL+ Out-of-Order Multi-Device XMSS (<code>InsertOnly 0x01</code>)</h2>
+        <p class="sub">
+          Three unsynced devices share one XMSS root. Consensus <code>AvlTree.insert</code> accepts any leaf order and permanently rejects replays!
         </p>
         <div class="grid-3">
           <div class="stage-box">
-            <div style="font-weight:700;color:var(--blue);margin-bottom:6px;">Device A — Laptop (leaves 0–255)</div>
-            <button class="btn" onclick="spendAvl('Laptop', 3)">Spend Leaf #3</button>
-            <button class="btn" onclick="spendAvl('Laptop', 42)" style="margin-top:6px;">Spend Leaf #42</button>
+            <div style="font-weight:700;color:var(--blue);margin-bottom:6px;">Laptop (0–255)</div>
+            <button class="btn" onclick="spendAvl('Laptop', 3)">Spend #3</button>
+            <button class="btn" onclick="spendAvl('Laptop', 42)" style="margin-left:6px;">Spend #42</button>
           </div>
           <div class="stage-box">
-            <div style="font-weight:700;color:var(--amber);margin-bottom:6px;">Device B — Cold Safe (leaves 256–511)</div>
-            <button class="btn" onclick="spendAvl('Cold Safe', 256)">Spend Leaf #256</button>
-            <button class="btn" onclick="spendAvl('Cold Safe', 512)" style="margin-top:6px;">Spend Leaf #512</button>
+            <div style="font-weight:700;color:var(--amber);margin-bottom:6px;">Cold Safe (256–511)</div>
+            <button class="btn" onclick="spendAvl('Cold Safe', 256)">Spend #256</button>
+            <button class="btn" onclick="spendAvl('Cold Safe', 512)" style="margin-left:6px;">Spend #512</button>
           </div>
           <div class="stage-box">
-            <div style="font-weight:700;color:var(--purple);margin-bottom:6px;">Device C — Watchtower (leaves 512–1023)</div>
-            <button class="btn" onclick="spendAvl('Watchtower', 777)">Spend Leaf #777</button>
-            <button class="btn danger" onclick="spendAvl('Attacker Replay', 777)" style="margin-top:6px;">Replay Leaf #777!</button>
+            <div style="font-weight:700;color:var(--purple);margin-bottom:6px;">Watchtower (512–1023)</div>
+            <button class="btn" onclick="spendAvl('Watchtower', 777)">Spend #777</button>
+            <button class="btn danger" onclick="spendAvl('Attacker Replay', 777)" style="margin-left:6px;">Replay #777!</button>
           </div>
         </div>
-        <div class="stage-box" style="margin-top:14px;">
-          <div><strong>On-Chain <code>R5: AvlTree</code> Digest (33 B):</strong> <span id="avlDigest" class="mono" style="color:var(--green);"></span></div>
-          <div style="margin-top:4px;"><strong>Consumed Leaves (<code>R6: usedCount</code>):</strong> <span id="avlUsed" class="mono"></span></div>
-          <button class="btn" id="avlReset" style="margin-top:10px;">Reset AVL+ Nullifier Tree</button>
+        <div class="stage-box" style="margin-top:12px;">
+          <div><strong><code>R5: AvlTree</code> Digest:</strong> <span id="avlDigest" class="mono" style="color:var(--green);"></span></div>
+          <div style="margin-top:4px;"><strong>Consumed (<code>R6</code>):</strong> <span id="avlUsed" class="mono"></span></div>
+          <button class="btn" id="avlReset" style="margin-top:8px;">Reset Vault F</button>
         </div>
         <div id="avlLog" class="log-box"></div>
       </div>
     </section>
 
+    <!-- TAB 5: VAULT I — PQ ELTOO PAYMENT CHANNEL -->
+    <section class="panel" id="tab-eltoo">
+      <div class="card">
+        <h2>Vault I: Post-Quantum Eltoo Bidirectional Payment Channel (Zero-Fork, Pure Blake2b-256!)</h2>
+        <p class="sub">
+          Alice &amp; Bob lock <strong>100 ERG</strong> in one Ergo channel box. They exchange instant off-chain payments using WOTS+ state updates
+          (<code>0 L1 fees</code>, zero <code>secp256k1</code>, zero toxic revocation state!). Try simulating a cheat attempt and watch Bob's watchtower crush it:
+        </p>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+          <button class="btn info" id="chPayAB">Off-Chain: Alice → Bob 15 ERG (0 L1 fee!)</button>
+          <button class="btn info" id="chPayBA">Off-Chain: Bob → Alice 10 ERG (0 L1 fee!)</button>
+          <button class="btn success" id="chCoopBtn">Instant Cooperative Close (Leaf #1023 · 1 Block!)</button>
+          <button class="btn danger" id="chCheatBtn">Alice Cheats: Broadcast Old Stale State!</button>
+          <button class="btn primary" id="chSuperBtn">Watchtower: Fire Eltoo Supersede (Latest State!)</button>
+          <button class="btn warn" id="chFinalBtn">Timeout Finalize (0 Sigs · 0.02% Cost!)</button>
+          <button class="btn" id="chResetBtn">Reset Channel</button>
+        </div>
+        <div id="chStage" class="stage-box safe"></div>
+        <div class="bal-bar">
+          <div id="chBarA" class="bal-a" style="width:60%;">Alice: 60 ERG</div>
+          <div id="chBarB" class="bal-b" style="width:40%;">Bob: 40 ERG</div>
+        </div>
+        <div id="chLog" class="log-box"></div>
+      </div>
+    </section>
+
+    <!-- TAB 6: FACTORING-FREE BRIDGE ARCHITECTURE -->
+    <section class="panel" id="tab-bridge">
+      <div class="card">
+        <h2>Track 2: End-to-End Factoring-Free Cross-Chain Bridge (Ergo Vault E + Bitcoin Taproot FROST)</h2>
+        <p class="sub">
+          Pure classical integer factoring does <strong>not</strong> break Ergo L1 or Bitcoin L1 (<code>secp256k1</code> ECDLP is distinct from factoring).
+          The real bridge vulnerability is <strong>GG18/GG20 ECDSA TSS</strong>, which relies on <strong>Paillier &amp; safe-prime RSA moduli</strong>!
+          Our Scala suite (<code>FrostBridgeCompanionSpec</code>) proves an end-to-end zero-Paillier / zero-RSA dual-chain settlement:
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Bridge Component</th>
+              <th>Legacy Risky Design</th>
+              <th>Classical Factoring Impact</th>
+              <th>Hardened Reference Architecture (Verified in CI)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Bitcoin Lock Custody</strong></td>
+              <td>GG18 / GG20 ECDSA TSS (Paillier + safe-prime RSA)</td>
+              <td style="color:var(--red);font-weight:700;">CRITICAL (key extraction via factoring!)</td>
+              <td style="color:var(--green);font-weight:700;">3-of-5 FROST BIP-340 Taproot Schnorr (<code>FactoringFreeFrost.scala</code> · 64 B sig · 0 Paillier / 0 RSA!)</td>
+            </tr>
+            <tr>
+              <td><strong>Ergo Guard Quorum</strong></td>
+              <td>Hardcoded <code>secp256k1</code> threshold box</td>
+              <td style="color:var(--amber);">Safe vs factoring, vulnerable to future CRQC</td>
+              <td style="color:var(--green);font-weight:700;">Vault E: 3-of-5 Pure-Hash WOTS+/XMSS Guard Box (3.54% block · 0 B Schnorr · zero Lock Box change!)</td>
+            </tr>
+            <tr>
+              <td><strong>Ergo Treasury Lock Box</strong></td>
+              <td><code>NftGatedTreasuryLockScript</code></td>
+              <td style="color:var(--green);">Immune (pure NFT presence check)</td>
+              <td style="color:var(--green);font-weight:700;">100% Untouched (26 block cost!) — zero-downtime Guard NFT rotation proven in <code>EndToEndHardeningSpec</code></td>
+            </tr>
+            <tr>
+              <td><strong>Dynamic Governance</strong></td>
+              <td>Fixed committee size / redeploy on churn</td>
+              <td style="color:var(--amber);">Operational key-rotation bottleneck</td>
+              <td style="color:var(--purple);font-weight:700;">Vault H: Unlimited-Committee <code>AvlTree 0x07</code> PQ DAO (on-chain Add / Revoke / Rotate!)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <footer>
       <strong>Scope &amp; Verification:</strong> All benchmarks measured on <code>org.scorexfoundation:sigma-state:6.0.3</code>
-      (<code>treeVersion = 3</code>) with 11/11 test suites green and 10/10 contracts byte-for-byte verified against official
-      <code>ergo-6.0.3.jar</code>. Research reference implementation (MIT, Copyright &copy; 2026 A. Shannon) — not externally audited for live mainnet custody.
+      (<code>treeVersion = 3</code>) with <strong>15/15</strong> Scala tests green, <strong>14/14</strong> contracts byte-for-byte verified against official
+      <code>ergo-6.0.3.jar</code>, official Bitcoin BIP-340 vectors #0 &amp; #1 verified, and 100% bit-exact JS↔Scala <code>Blake2b-256</code> WOTS+/XMSS parity checked in CI.
+      Research reference implementation (MIT, Copyright &copy; 2026 A. Shannon) — not externally audited for live mainnet custody.
     </footer>
   </div>
 
+  <script src="./ergo-pq-blake2b.js"></script>
   <script>
-    // --- TAB 1: REAL MEASURED SIGMA v6 BENCHMARKS ---
+    const PQ = window.ErgoPqBlake2b;
+
+    // --- TAB 1: REAL MEASURED SIGMA v6 BENCHMARKS (VAULTS A–I) ---
     const DATA = [
-      { label: "Vault A — Commit-Reveal (Tx2)",         cost: 364,   ext: 39,   tree: 887,  color: "#22c55e" },
-      { label: "Vault C — Normal proveDlog Execute",    cost: 902,   ext: 0,    tree: 1810, color: "#38bdf8" },
-      { label: "Vault B — Zero-Key Rent Refresh",       cost: 169,   ext: 0,    tree: 1372, color: "#22c55e" },
-      { label: "Vault G — PQ-HTLC Claim (L1-128)",      cost: 11584, ext: 616,  tree: 890,  color: "#38bdf8" },
-      { label: "Vault F — AVL+ Out-of-Order (L1-128)",  cost: 11786, ext: 854,  tree: 1524, color: "#a78bfa" },
-      { label: "Vault B — Stateful WOTS+ (L1-128)",     cost: 12512, ext: 748,  tree: 1388, color: "#ff6b35" },
-      { label: "Vault B — Stateful WOTS+ (L3-192)",     cost: 16871, ext: 1500, tree: 1420, color: "#ff6b35" },
-      { label: "Vault G — PQ-HTLC Claim (L5-256)",      cost: 19415, ext: 2216, tree: 892,  color: "#38bdf8" },
-      { label: "Vault C — EMERGENCY PQ Veto (L5-256)",  cost: 20001, ext: 2508, tree: 1810, color: "#ef4444" },
-      { label: "Vault F — AVL+ Out-of-Order (L5-256)",  cost: 20511, ext: 2579, tree: 1508, color: "#a78bfa" },
-      { label: "Vault B — Stateful WOTS+ (L5-256)",     cost: 20758, ext: 2508, tree: 1372, color: "#ff6b35" },
-      { label: "Vault D — 2-of-3 PQ DAO (L1-128)",      cost: 23638, ext: 1487, tree: 1729, color: "#f59e0b" },
-      { label: "Vault D — 2-of-3 PQ DAO (L3-192)",      cost: 34116, ext: 2991, tree: 1769, color: "#f59e0b" },
-      { label: "Vault E — 3-of-5 PQ Bridge (L1-128)",   cost: 35642, ext: 2228, tree: 1802, color: "#22c55e" },
-      { label: "Vault E — 3-of-5 PQ Bridge (L3-192)",   cost: 51853, ext: 4484, tree: 1842, color: "#22c55e" }
+      { label: "Vault B — Zero-Key Rent Refresh",        cost: 169,   ext: 0,    tree: 1372, color: "#22c55e" },
+      { label: "Vault H — Dynamic DAO Rent Refresh",     cost: 189,   ext: 0,    tree: 2666, color: "#22c55e" },
+      { label: "Vault I — PQ Eltoo Timeout Finalize",    cost: 243,   ext: 0,    tree: 2312, color: "#38bdf8" },
+      { label: "Vault A — Commit-Reveal (Tx2)",          cost: 364,   ext: 39,   tree: 887,  color: "#22c55e" },
+      { label: "Vault C — Normal proveDlog Execute",     cost: 902,   ext: 0,    tree: 1810, color: "#38bdf8" },
+      { label: "Vault G — PQ-HTLC Claim (L1-128)",       cost: 10747, ext: 616,  tree: 890,  color: "#38bdf8" },
+      { label: "Vault F — AVL+ Out-of-Order (L1-128)",   cost: 11789, ext: 819,  tree: 1524, color: "#a78bfa" },
+      { label: "Vault B — Stateful WOTS+ (L1-128)",      cost: 12510, ext: 748,  tree: 1388, color: "#ff6b35" },
+      { label: "Vault B — Stateful WOTS+ (L3-192)",      cost: 17078, ext: 1500, tree: 1420, color: "#ff6b35" },
+      { label: "Vault C — EMERGENCY PQ Veto (L5-256)",   cost: 20001, ext: 2508, tree: 1810, color: "#ef4444" },
+      { label: "Vault G — PQ-HTLC Claim (L5-256)",       cost: 20548, ext: 2216, tree: 892,  color: "#38bdf8" },
+      { label: "Vault F — AVL+ Out-of-Order (L5-256)",   cost: 20884, ext: 2579, tree: 1508, color: "#a78bfa" },
+      { label: "Vault B — Stateful WOTS+ (L5-256)",      cost: 21514, ext: 2508, tree: 1372, color: "#ff6b35" },
+      { label: "Vault I — PQ Eltoo CoopClose (L1-128)",  cost: 22322, ext: 1499, tree: 2312, color: "#38bdf8" },
+      { label: "Vault I — PQ Eltoo Supersede (L1-128)",  cost: 22915, ext: 1499, tree: 2312, color: "#38bdf8" },
+      { label: "Vault D — 2-of-3 PQ DAO (L1-128)",       cost: 23846, ext: 1487, tree: 1729, color: "#f59e0b" },
+      { label: "Vault H — Dynamic AVL DAO (L1-128)",     cost: 25138, ext: 2016, tree: 2666, color: "#a78bfa" },
+      { label: "Vault D — 2-of-3 PQ DAO (L3-192)",       cost: 33489, ext: 2991, tree: 1769, color: "#f59e0b" },
+      { label: "Vault E — 3-of-5 PQ Bridge (L1-128)",    cost: 35442, ext: 2228, tree: 1802, color: "#22c55e" },
+      { label: "Vault I — PQ Eltoo CoopClose (L5-256)",  cost: 39886, ext: 5019, tree: 2294, color: "#38bdf8" },
+      { label: "Vault H — Dynamic AVL DAO (L5-256)",     cost: 42172, ext: 5468, tree: 2648, color: "#a78bfa" },
+      { label: "Vault E — 3-of-5 PQ Bridge (L3-192)",    cost: 51013, ext: 4484, tree: 1842, color: "#22c55e" }
     ];
 
     let activeMetric = "cost";
     function renderChart() {
-      const maxVal = activeMetric === "cost" ? 55000 : activeMetric === "ext" ? 4600 : 4096;
-      const root = document.getElementById("chartArea");
-      root.innerHTML = DATA.map(d => {
+      const maxVal = activeMetric === "cost" ? 55000 : activeMetric === "ext" ? 5800 : 4096;
+      document.getElementById("chartArea").innerHTML = DATA.map(d => {
         const v = d[activeMetric];
         const pct = Math.max(1.5, Math.min(100, (v / maxVal) * 100));
-        const txt = activeMetric === "cost"
-          ? `${(v / 10000).toFixed(2)}% (${v.toLocaleString()})`
-          : `${v.toLocaleString()} B`;
-        return `
-          <div class="bar-row">
-            <div>${d.label}</div>
-            <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${d.color};"></div></div>
-            <div class="bar-val">${txt}</div>
-          </div>
-        `;
+        const txt = activeMetric === "cost" ? `${(v / 10000).toFixed(2)}% (${v.toLocaleString()})` : `${v.toLocaleString()} B`;
+        return `<div class="bar-row"><div>${d.label}</div><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${d.color};"></div></div><div class="bar-val">${txt}</div></div>`;
       }).join("");
     }
     document.querySelectorAll("[data-metric]").forEach(btn => {
@@ -399,27 +484,13 @@
       });
     });
 
-    // --- TAB 2: LIVE WOTS+ CHECKSUM LAB (REAL WEBCRYPTO SHA-256 TRUNCATED TO 128-BIT) ---
-    async function digestToWotsDigits(str) {
-      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
-      const bytes = new Uint8Array(buf).slice(0, 16);
-      const digits = [];
-      let csum = 0;
-      for (let i = 0; i < 16; i++) {
-        const hi = Math.floor(bytes[i] / 16);
-        const lo = bytes[i] % 16;
-        digits.push(hi, lo);
-        csum += (15 - hi) + (15 - lo);
-      }
-      digits.push(Math.floor(csum / 256) % 16, Math.floor(csum / 16) % 16, csum % 16);
-      return digits;
-    }
-
-    async function renderWotsLab() {
-      const d1 = await digestToWotsDigits(document.getElementById("origMsg").value);
-      const d2 = await digestToWotsDigits(document.getElementById("evilMsg").value);
+    // --- TAB 2: REAL RFC 7693 BLAKE2B-256 WOTS+ FORGERY LAB & BROWSER KEYGEN ---
+    function renderWotsLab() {
+      const tier = PQ.TIERS["L1-128"];
+      const d1 = PQ.digestToDigits(tier, PQ.hashN(tier, PQ.utf8(document.getElementById("origMsg").value)));
+      const d2 = PQ.digestToDigits(tier, PQ.hashN(tier, PQ.utf8(document.getElementById("evilMsg").value)));
       let drops = 0;
-      const html = d1.map((v1, idx) => {
+      document.getElementById("nibbleGrid").innerHTML = d1.map((v1, idx) => {
         const v2 = d2[idx];
         const isCsum = idx >= 32;
         const dropped = v2 < v1;
@@ -428,14 +499,13 @@
         const tag = isCsum ? `CS${idx - 32}` : `C${idx}`;
         return `<div class="${cls}"><div>${tag}</div><div>${v1}→${v2}</div></div>`;
       }).join("");
-      document.getElementById("nibbleGrid").innerHTML = html;
       const vEl = document.getElementById("wotsVerdict");
       if (d1.every((v, i) => v === d2[i])) {
         vEl.style.color = "var(--amber)";
         vEl.textContent = "Identical message — edit the Attacker box to test a forgery!";
       } else {
         vEl.style.color = "var(--green)";
-        vEl.textContent = `FORGERY IMPOSSIBLE: ${drops} of 35 chains dropped (red) → attacker must invert hash backwards!`;
+        vEl.textContent = `FORGERY IMPOSSIBLE (Real Blake2b-256): ${drops}/35 chains dropped (red) → must invert Blake2b-256 backwards!`;
       }
     }
     document.getElementById("recalcWots").addEventListener("click", renderWotsLab);
@@ -445,6 +515,29 @@
       renderWotsLab();
     });
     renderWotsLab();
+
+    function runBrowserKeygen() {
+      const t0 = performance.now();
+      const tier = PQ.TIERS[document.getElementById("kgTier").value];
+      const masterSeed = PQ.blake2b256(document.getElementById("kgSeed").value);
+      const vaultNft = PQ.blake2b256("ERGO_PLAYGROUND_DEMO_NFT_V3");
+      const leaf = Math.max(0, Math.min(15, parseInt(document.getElementById("kgLeaf").value, 10) || 0));
+      const outsDigest = PQ.blake2b256(document.getElementById("origMsg").value);
+      const tree = PQ.buildXmssTree(tier, 4, masterSeed, vaultNft, 0);
+      const sig = PQ.signOutputs(tree, leaf, outsDigest);
+      const okValid = PQ.verifyOffchain(tier, vaultNft, 0, leaf, tree.root, 4, outsDigest, sig);
+      const evilDig = PQ.blake2b256(document.getElementById("evilMsg").value + "!");
+      const okEvil = PQ.verifyOffchain(tier, vaultNft, 0, leaf, tree.root, 4, evilDig, sig);
+      const ms = (performance.now() - t0).toFixed(1);
+      document.getElementById("kgOut").innerHTML =
+        `<div><strong>Tier:</strong> ${tier.name} (${tier.totalChains} chains · ${sig.sigFlat.length} B sig · ${ms} ms in browser!)</div>` +
+        `<div><strong>XMSS Merkle Root (${tier.hashLen} B):</strong> <span style="color:var(--green);">${PQ.toHex(tree.root)}</span></div>` +
+        `<div><strong>Randomizer R (leaf #${leaf}):</strong> ${PQ.toHex(sig.randomizerR)}</div>` +
+        `<div><strong>WOTS+ Sig (first 48 B):</strong> ${PQ.toHex(sig.sigFlat.subarray(0, 48))}… (${sig.sigFlat.length} B total)</div>` +
+        `<div><strong>Verify Original Intent:</strong> <span style="color:var(--green);font-weight:700;">${okValid}</span> · <strong>Verify Tampered Intent:</strong> <span style="color:var(--red);font-weight:700;">${okEvil}</span></div>`;
+    }
+    document.getElementById("kgRunBtn").addEventListener("click", runBrowserKeygen);
+    runBrowserKeygen();
 
     // --- TAB 3: ESCAPE WATCHTOWER SIMULATOR ---
     let escPhase = "resting";
@@ -456,7 +549,7 @@
       } else if (escPhase === "armed") {
         box.className = "stage-box alert";
         box.innerHTML = `<strong>STATE 1 — ALERT! UNAUTHORIZED secp256k1 DRAIN DETECTED:</strong> 1,000 ERG TRAPPED in 720-block (~24h) staging box!<br/><span class="sub">Thief forged proveDlog (cost: 868), but Vault C forces 100% of ERG to remain locked until HEIGHT >= +720. Watchtower sees rogue digest in R9!</span>`;
-      } else if (escPhase === "rescued") {
+      } else {
         box.className = "stage-box safe";
         box.innerHTML = `<strong>RESCUED — FUNDS IN PURE HASH-ONLY VAULT B:</strong> 1,000 ERG teleported to Vault B (L5-256 WOTS+ / XMSS)!<br/><span class="sub">Branch 3 fired at block +3 (717 blocks before unlock), 0 B Schnorr proof, cost 20,001 (2.00% of 1M block). Thief gets 0 nanoERG!</span>`;
       }
@@ -466,57 +559,152 @@
         lg.scrollTop = lg.scrollHeight;
       }
     }
-    document.getElementById("escReset").addEventListener("click", () => {
-      escPhase = "resting";
-      document.getElementById("escLog").textContent = "";
-      renderEsc("[Block 1,500,000] Vault C initialized: 1,000 ERG locked (R5=0 Resting).");
-    });
-    document.getElementById("escHack").addEventListener("click", () => {
-      if (escPhase !== "resting") return renderEsc("[Info] Reset to Resting first.");
-      escPhase = "armed";
-      renderEsc("[Block 1,500,000] THIEF compromises secp256k1 key & submits Branch 1 Arm (cost=868).");
-      renderEsc("                  -> Consensus traps all 1,000 ERG inside Vault C until block 1,500,720!");
-    });
-    document.getElementById("escEarly").addEventListener("click", () => {
-      if (escPhase !== "armed") return renderEsc("[Info] Arm the thief's drain first (Step 2).");
-      renderEsc("[Block 1,500,005] THIEF attempts Branch 2 Execute early -> REJECTED by consensus (HEIGHT < R8)!");
-    });
-    document.getElementById("escVeto").addEventListener("click", () => {
-      if (escPhase !== "armed") return renderEsc("[Info] Trigger the thief's drain first (Step 2).");
-      escPhase = "rescued";
-      renderEsc("[Block 1,500,003] WATCHTOWER detects rogue R9 digest -> fires Branch 3 Instant WOTS+ Veto!");
-      renderEsc("                  -> Verified on Sigma v6: proofBytes=0B (no secp256k1!), cost=20,001 -> 1,000 ERG safe in Vault B!");
-    });
+    document.getElementById("escReset").addEventListener("click", () => { escPhase = "resting"; document.getElementById("escLog").textContent = ""; renderEsc("[Block 1,500,000] Vault C initialized: 1,000 ERG locked (R5=0 Resting)."); });
+    document.getElementById("escHack").addEventListener("click", () => { if (escPhase !== "resting") return renderEsc("[Info] Reset first."); escPhase = "armed"; renderEsc("[Block 1,500,000] THIEF compromises secp256k1 key & submits Branch 1 Arm (cost=868) -> 1,000 ERG TRAPPED 720 blocks!"); });
+    document.getElementById("escEarly").addEventListener("click", () => { if (escPhase !== "armed") return renderEsc("[Info] Arm first."); renderEsc("[Block 1,500,005] THIEF attempts Branch 2 Execute early -> REJECTED by consensus (HEIGHT < R8)!"); });
+    document.getElementById("escVeto").addEventListener("click", () => { if (escPhase !== "armed") return renderEsc("[Info] Arm first."); escPhase = "rescued"; renderEsc("[Block 1,500,003] WATCHTOWER fires Branch 3 Instant WOTS+ Veto (0B Schnorr, cost=20,001) -> 1,000 ERG SAFE in Vault B!"); });
     renderEsc("[Block 1,500,000] Vault C initialized: 1,000 ERG locked (R5=0 Resting).");
 
-    // --- TAB 4: AVL+ OUT-OF-ORDER MULTI-DEVICE SIMULATOR ---
+    // --- TAB 4A: VAULT H DYNAMIC AVL+ PQ DAO ---
+    let daoMembers, daoRevoked, daoErg;
+    function resetDao() {
+      daoMembers = new Map([
+        [100, { epoch: 1, leaf: 0 }],
+        [200, { epoch: 1, leaf: 0 }],
+        [300, { epoch: 1, leaf: 0 }]
+      ]);
+      daoRevoked = new Set();
+      daoErg = 10000;
+      document.getElementById("daoLog").textContent = "";
+      renderDao("[Init] Vault H DAO bootstrapped with 3 guardians (#100, #200, #300) in R4: AvlTree(0x07), 10,000 ERG.");
+    }
+    function renderDao(msg) {
+      const stateStr = Array.from(daoMembers.entries()).sort((a,b)=>a[0]-b[0]).map(([id,s])=>`${id}:e${s.epoch}:l${s.leaf}`).join("|");
+      const dig = PQ.toHex(PQ.blake2b256("VAULT_H_AVL:" + stateStr)) + "02";
+      document.getElementById("daoBal").textContent = `${daoErg.toLocaleString()} ERG`;
+      document.getElementById("daoCount").textContent = `${daoMembers.size} active (min threshold = 2)`;
+      document.getElementById("daoDigest").textContent = dig;
+      const activeHtml = Array.from(daoMembers.entries()).sort((a,b)=>a[0]-b[0]).map(([id,s]) =>
+        `<span class="badge-chip">Guardian #${id} · Root v${s.epoch} · Leaf ${s.leaf}/1024</span>`
+      ).join("");
+      const revHtml = Array.from(daoRevoked).map(id => `<span class="badge-chip revoked">Revoked #${id}</span>`).join("");
+      document.getElementById("daoRoster").innerHTML = activeHtml + revHtml;
+      if (msg) { const lg = document.getElementById("daoLog"); lg.textContent += msg + "\n"; lg.scrollTop = lg.scrollHeight; }
+    }
+    document.getElementById("daoSpendBtn").addEventListener("click", () => {
+      if (daoErg < 500) return renderDao("[Info] Reset DAO to refill balance.");
+      daoMembers.get(100).leaf++; daoMembers.get(200).leaf++; daoErg -= 500;
+      renderDao("[ACCEPTED · Action 0 Spend] #100 + #200 disbursed 500 ERG -> AvlTree.update incremented both counters (L1-128 cost ~25,138 / 2.51%)!");
+    });
+    document.getElementById("daoAddBtn").addEventListener("click", () => {
+      if (daoMembers.has(9999)) return renderDao("[REJECTED · Action 1] Guardian #9999 already exists (AvlTree.insert rejects duplicate key!).");
+      daoMembers.get(100).leaf++; daoMembers.get(200).leaf++;
+      daoMembers.set(9999, { epoch: 1, leaf: 0 });
+      renderDao("[ACCEPTED · Action 1 Add] #100 + #200 inserted Guardian #9999 at leaf 0 -> R5 memberCount +1 (L1-128 cost ~24,058 / 2.41%)!");
+    });
+    document.getElementById("daoRevokeBtn").addEventListener("click", () => {
+      if (!daoMembers.has(300)) return renderDao("[Info] Guardian #300 is already revoked.");
+      if (daoMembers.size <= 2) return renderDao("[REJECTED] Consensus forbids revoking below 2-of-N threshold!");
+      daoMembers.get(100).leaf++; daoMembers.get(200).leaf++;
+      daoMembers.delete(300); daoRevoked.add(300);
+      renderDao("[ACCEPTED · Action 2 Revoke] #100 + #200 removed compromised Guardian #300 via AvlTree.remove (L1-128 cost ~23,458 / 2.35%)!");
+    });
+    document.getElementById("daoRotateBtn").addEventListener("click", () => {
+      const g100 = daoMembers.get(100);
+      g100.epoch++; g100.leaf = 0;
+      daoMembers.get(200).leaf++;
+      renderDao(`[ACCEPTED · Action 3 Rotate] Guardian #100 rotated to fresh 1,024-key XMSS Root v${g100.epoch} (leaf reset → 0, L1-128 cost ~23,894)!`);
+    });
+    document.getElementById("daoEvilBtn").addEventListener("click", () => {
+      if (daoMembers.has(300)) return renderDao("[Hint] Revoke Guardian #300 first (Action 2), then test the attack!");
+      renderDao("[REJECTED BY CONSENSUS] Revoked Guardian #300 attempted spend -> committeeTree.getMany() returned None!");
+    });
+    document.getElementById("daoResetBtn").addEventListener("click", resetDao);
+    resetDao();
+
+    // --- TAB 4B: VAULT F AVL+ MULTI-DEVICE ---
     let avlSet = new Set();
-    async function updateAvlView(msg) {
+    function updateAvlView(msg) {
       const sorted = Array.from(avlSet).sort((a, b) => a - b);
-      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("AVL_NULLIFIER:" + sorted.join(",")));
-      const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("") + "01";
+      const hex = PQ.toHex(PQ.blake2b256("AVL_NULLIFIER:" + sorted.join(","))) + "01";
       document.getElementById("avlDigest").textContent = hex;
       document.getElementById("avlUsed").textContent = sorted.length ? `[${sorted.join(", ")}] (count = ${sorted.length}/1024)` : "[] (empty InsertOnly tree)";
-      if (msg) {
-        const lg = document.getElementById("avlLog");
-        lg.textContent += msg + "\n";
-        lg.scrollTop = lg.scrollHeight;
-      }
+      if (msg) { const lg = document.getElementById("avlLog"); lg.textContent += msg + "\n"; lg.scrollTop = lg.scrollHeight; }
     }
     window.spendAvl = function(device, leaf) {
-      if (avlSet.has(leaf)) {
-        updateAvlView(`[REJECTED] ${device} tried leaf #${leaf} -> AvlTree.insert() returned None (already in nullifier set)!`);
-      } else {
-        avlSet.add(leaf);
-        updateAvlView(`[ACCEPTED] ${device} spent leaf #${leaf} out-of-order -> AVL+ digest updated (L1-128 cost ~11,800 / 1.18%)!`);
-      }
+      if (avlSet.has(leaf)) updateAvlView(`[REJECTED] ${device} tried leaf #${leaf} -> AvlTree.insert() returned None (replay blocked at consensus)!`);
+      else { avlSet.add(leaf); updateAvlView(`[ACCEPTED] ${device} spent leaf #${leaf} out-of-order -> real Blake2b AVL+ digest updated (L1-128 ~1.18%)!`); }
     };
-    document.getElementById("avlReset").addEventListener("click", () => {
-      avlSet = new Set();
-      document.getElementById("avlLog").textContent = "";
-      updateAvlView("[Init] Fresh InsertOnly AvlTree (keyLength=32, valueLength=1, flags=0x01).");
-    });
+    document.getElementById("avlReset").addEventListener("click", () => { avlSet = new Set(); document.getElementById("avlLog").textContent = ""; updateAvlView("[Init] Fresh InsertOnly AvlTree (keyLength=32, valueLength=1, flags=0x01)."); });
     updateAvlView("[Init] Fresh InsertOnly AvlTree (keyLength=32, valueLength=1, flags=0x01).");
+
+    // --- TAB 5: VAULT I PQ ELTOO PAYMENT CHANNEL ---
+    let chStatus, chSeq, chAlice, chBob, chOnChainSeq, chOnChainA, chOnChainB, chHistory;
+    function resetChannel() {
+      chStatus = "open"; chSeq = 0; chAlice = 60; chBob = 40;
+      chOnChainSeq = -1; chOnChainA = 0; chOnChainB = 0;
+      chHistory = [{ seq: 0, a: 60, b: 40 }];
+      document.getElementById("chLog").textContent = "";
+      renderChannel("[Block 1,700,000] Vault I Channel opened: 100 ERG locked (Alice 60 / Bob 40 · R8=[0, -1, 0]).");
+    }
+    function renderChannel(msg) {
+      const dispA = chStatus === "contested" ? chOnChainA : chAlice;
+      const dispB = chStatus === "contested" ? chOnChainB : chBob;
+      document.getElementById("chBarA").style.width = dispA + "%";
+      document.getElementById("chBarA").textContent = `Alice: ${dispA} ERG`;
+      document.getElementById("chBarB").style.width = dispB + "%";
+      document.getElementById("chBarB").textContent = `Bob: ${dispB} ERG`;
+      const st = document.getElementById("chStage");
+      if (chStatus === "open") {
+        st.className = "stage-box safe";
+        st.innerHTML = `<strong>STATUS 0 — OPEN CHANNEL:</strong> Off-chain latest state <code>seq = #${chSeq}</code> (Alice ${chAlice} ERG / Bob ${chBob} ERG).<br/><span class="sub">Zero L1 transactions spent on off-chain payments! Reserved leaf #1023 ready for 1-block Cooperative Close.</span>`;
+      } else if (chStatus === "contested") {
+        const isStale = chOnChainSeq < chSeq;
+        st.className = isStale ? "stage-box alert" : "stage-box info";
+        st.innerHTML = `<strong>STATUS 1 — CONTESTED (144-block dispute window):</strong> On-chain claimed <code>seq = #${chOnChainSeq}</code> (Alice ${chOnChainA} / Bob ${chOnChainB}) · True latest off-chain <code>seq = #${chSeq}</code> (Alice ${chAlice} / Bob ${chBob}).<br/><span class="sub">${isStale ? "ALERT! Stale state broadcast — Watchtower can fire Eltoo Supersede (mode=2) to overwrite it!" : "Latest honest state locked on-chain! Waiting for timeout -> 0-signature Finalize (0.02% cost)."}</span>`;
+      } else {
+        st.className = "stage-box safe";
+        st.innerHTML = `<strong>CLOSED &amp; SETTLED ON ERGO L1:</strong> Alice received <strong>${dispA} ERG</strong> · Bob received <strong>${dispB} ERG</strong> (Channel NFT burned/released).`;
+      }
+      if (msg) { const lg = document.getElementById("chLog"); lg.textContent += msg + "\n"; lg.scrollTop = lg.scrollHeight; }
+    }
+    document.getElementById("chPayAB").addEventListener("click", () => {
+      if (chStatus !== "open") return renderChannel("[Info] Channel is no longer open.");
+      if (chAlice < 15) return renderChannel("[Info] Alice balance < 15 ERG.");
+      chSeq++; chAlice -= 15; chBob += 15; chHistory.push({ seq: chSeq, a: chAlice, b: chBob });
+      renderChannel(`[Off-Chain · 0 ERG L1 fee] Co-signed WOTS+ state seq=#${chSeq}: Alice ${chAlice} / Bob ${chBob} ERG.`);
+    });
+    document.getElementById("chPayBA").addEventListener("click", () => {
+      if (chStatus !== "open") return renderChannel("[Info] Channel is no longer open.");
+      if (chBob < 10) return renderChannel("[Info] Bob balance < 10 ERG.");
+      chSeq++; chAlice += 10; chBob -= 10; chHistory.push({ seq: chSeq, a: chAlice, b: chBob });
+      renderChannel(`[Off-Chain · 0 ERG L1 fee] Co-signed WOTS+ state seq=#${chSeq}: Alice ${chAlice} / Bob ${chBob} ERG.`);
+    });
+    document.getElementById("chCoopBtn").addEventListener("click", () => {
+      if (chStatus === "closed") return renderChannel("[Info] Already closed.");
+      chOnChainA = chAlice; chOnChainB = chBob; chStatus = "closed";
+      renderChannel(`[L1 ACCEPTED · Mode 0 CoopClose] Reserved leaf #1023 settled instantly in 1 block (L1-128 cost=22,322 / 2.23%)!`);
+    });
+    document.getElementById("chCheatBtn").addEventListener("click", () => {
+      if (chStatus !== "open") return renderChannel("[Info] Reset channel to Open first.");
+      if (chSeq === 0) return renderChannel("[Hint] Make at least 1 off-chain payment first so Alice has an older state to cheat with!");
+      const old = chHistory[0];
+      chStatus = "contested"; chOnChainSeq = old.seq; chOnChainA = old.a; chOnChainB = old.b;
+      renderChannel(`[L1 ALERT · Mode 1 Unilateral] Alice broadcast STALE state seq=#${old.seq} (Alice ${old.a} / Bob ${old.b})! Funds locked 144 blocks (cost=22,906)!`);
+    });
+    document.getElementById("chSuperBtn").addEventListener("click", () => {
+      if (chStatus !== "contested") return renderChannel("[Info] Trigger a stale Unilateral Close first!");
+      if (chOnChainSeq >= chSeq) return renderChannel("[Info] On-chain state is already the latest state.");
+      chOnChainSeq = chSeq; chOnChainA = chAlice; chOnChainB = chBob;
+      renderChannel(`[L1 WATCHTOWER · Mode 2 Eltoo Supersede] Broadcast newer co-signed seq=#${chSeq} -> OVERWROTE Alice's cheat cleanly (cost=22,915 / 2.29%)!`);
+    });
+    document.getElementById("chFinalBtn").addEventListener("click", () => {
+      if (chStatus !== "contested") return renderChannel("[Info] Channel must be in Contested state to Timeout Finalize.");
+      chStatus = "closed";
+      renderChannel(`[L1 ACCEPTED · Timeout Finalize] Contest window elapsed -> settled with ZERO WOTS+ signatures (0 B ext, cost=243 / 0.02%)!`);
+    });
+    document.getElementById("chResetBtn").addEventListener("click", resetChannel);
+    resetChannel();
   </script>
 </body>
 </html>

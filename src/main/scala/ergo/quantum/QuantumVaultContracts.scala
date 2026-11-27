@@ -52,9 +52,15 @@ object QuantumVaultContracts {
     * Inline ErgoScript expression verifying a randomized WOTS+ (w=16) + tweakable Merkle proof.
     * Expects in scope:
     *   wRAndSig: Coll[Byte], wPathFlat: Coll[Byte], wSignerSlot: Byte,
-    *   wLeafIdx: Int, wExpectedRoot: Coll[Byte], outsDigest: Coll[Byte]
+    *   wLeafIdx: Int, wExpectedRoot: Coll[Byte], outsDigest: Coll[Byte],
+    *   and the domain identifier `domainVar` (defaults to `vaultNftId`).
     */
-  private def wotsCheckExpr(tier: WotsPlus.SecurityTier, indent: String): String = {
+  private def wotsCheckExpr(
+      tier: WotsPlus.SecurityTier,
+      indent: String,
+      domainVar: String = "vaultNftId",
+      digestVar: String = "outsDigest"
+  ): String = {
     val n          = tier.hashLen
     val msgChains  = tier.msgChains
     val rPlusSig   = tier.rPlusSigLen
@@ -72,8 +78,8 @@ object QuantumVaultContracts {
       s"if (sizesOk) {",
       s"  val randR      = wRAndSig.slice(0, $n)",
       s"  val sigFlat    = wRAndSig.slice($n, $rPlusSig)",
-      s"  val seedPrefix = vaultNftId ++ Coll(wSignerSlot) ++ longToByteArray(wLeafIdx.toLong)",
-      s"  val msgDigest  = ${h("wotsDomainTag ++ randR ++ seedPrefix ++ outsDigest")}",
+      s"  val seedPrefix = $domainVar ++ Coll(wSignerSlot) ++ longToByteArray(wLeafIdx.toLong)",
+      s"  val msgDigest  = ${h(s"wotsDomainTag ++ randR ++ seedPrefix ++ $digestVar")}",
       s"  val byteIndices = Coll($byteIdxLit)",
       s"  val stepIndices = Coll(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)",
       s"  val leafInit    = Coll(0.toByte) ++ seedPrefix",
@@ -117,7 +123,7 @@ object QuantumVaultContracts {
       s"    val sib       = wPathFlat.slice(lvl * $n, (lvl + 1) * $n)",
       s"    val isRight   = (curIdx % 2) == 1",
       s"    val parentIdx = curIdx / 2",
-      s"    val nodeTweak = Coll(1.toByte) ++ vaultNftId ++ Coll(wSignerSlot, lvl.toByte) ++ longToByteArray(parentIdx.toLong)",
+      s"    val nodeTweak = Coll(1.toByte) ++ $domainVar ++ Coll(wSignerSlot, lvl.toByte) ++ longToByteArray(parentIdx.toLong)",
       s"    val nextH     = if (isRight) ${h("nodeTweak ++ sib ++ curH")}",
       s"                    else ${h("nodeTweak ++ curH ++ sib")}",
       s"    (nextH, parentIdx)",
@@ -962,6 +968,449 @@ object QuantumVaultContracts {
        |
        |  sigmaProp(validSwap)
        |}""".stripMargin
+  }
+
+  // =================================================================================================
+  // VAULT H: Unlimited-Committee Dynamic Post-Quantum DAO (`AvlTree` AllOperationsAllowed = 0x07)
+  // =================================================================================================
+  // Stores an unlimited, dynamically rotatable committee of post-quantum guardians inside a constant
+  // 33-byte on-chain AvlTree register! Each entry maps:
+  //   key   (32 bytes)   = blake2b256(vaultNftId ++ longToByteArray(guardianId))
+  //   value (n + 8 bytes)= merkleRoot(n bytes) ++ longToByteArray(leafIndex)
+  //
+  // Supports 4 consensus-verified 2-of-N governance actions + permissionless storage-rent refresh:
+  //   Action 0: 2-of-N Treasury Spend (advances both signers' leaf counters, or terminal sweep)
+  //   Action 1: Add Guardian (`AvlTree.insert` new guardian at leafIndex 0; `memberCount + 1`)
+  //   Action 2: Revoke Compromised Guardian (`AvlTree.remove` target; enforces `memberCount > 2`)
+  //   Action 3: Rotate Guardian Root (`AvlTree.update` target to distinct fresh root + leafIndex 0)
+  // =================================================================================================
+  def dynamicAvlDaoVaultScript(tier: WotsPlus.SecurityTier): String = {
+    val n        = tier.hashLen
+    val rPlusSig = tier.rPlusSigLen
+    val valLen   = n + 8
+
+    s"""{
+       |  val hasSelfNft =
+       |    SELF.tokens.size > 0 &&
+       |    SELF.tokens(0)._1 == vaultNftId &&
+       |    SELF.tokens(0)._2 == 1L
+       |
+       |  val committeeTree = SELF.R4[AvlTree].get
+       |  val memberCount   = SELF.R5[Int].get
+       |
+       |  val hasSucc = OUTPUTS.size > 0
+       |  val succ    = if (hasSucc) OUTPUTS(0) else SELF
+       |
+       |  val succCoreOk =
+       |    hasSucc &&
+       |    succ.propositionBytes == SELF.propositionBytes &&
+       |    succ.tokens.size > 0 &&
+       |    succ.tokens(0)._1 == vaultNftId &&
+       |    succ.tokens(0)._2 == 1L &&
+       |    succ.R4[AvlTree].isDefined &&
+       |    succ.R5[Int].isDefined
+       |
+       |  // Branch 1: Permissionless Storage-Rent Refresh / Top-Up (zero guardian keys burned)
+       |  val isRefreshOrTopUp =
+       |    hasSelfNft &&
+       |    memberCount >= 2 &&
+       |    succCoreOk &&
+       |    succ.tokens == SELF.tokens &&
+       |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.R4[AvlTree].get == committeeTree &&
+       |    succ.R5[Int].get == memberCount &&
+       |    (
+       |      succ.value >= SELF.value + minTopUp ||
+       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
+       |    )
+       |
+       |  // Branch 2: Dynamic 2-of-N Governance / Treasury Action via AvlTree (0x07)
+       |  val hasVars =
+       |    getVar[Coll[Byte]](0).isDefined &&
+       |    getVar[Coll[Byte]](1).isDefined &&
+       |    getVar[Coll[Byte]](2).isDefined &&
+       |    getVar[Coll[Byte]](3).isDefined
+       |
+       |  val isDynamicDaoAction = if (!isRefreshOrTopUp && hasSelfNft && memberCount >= 2 && hasVars) {
+       |    val wA        = getVar[Coll[Byte]](0).get
+       |    val wB        = getVar[Coll[Byte]](1).get
+       |    val avlPacked = getVar[Coll[Byte]](2).get
+       |    val meta      = getVar[Coll[Byte]](3).get
+       |
+       |    val expectedPackedLen = $rPlusSig + treeDepth * $n
+       |    val basicShapeOk =
+       |      wA.size == expectedPackedLen &&
+       |      wB.size == expectedPackedLen &&
+       |      avlPacked.size >= 4 &&
+       |      meta.size >= 26
+       |
+       |    if (basicShapeOk) {
+       |      val action     = meta(0)
+       |      val isTerminal = meta(1)
+       |      val gA         = byteArrayToLong(meta.slice(2, 10))
+       |      val gB         = byteArrayToLong(meta.slice(10, 18))
+       |      val targetG    = byteArrayToLong(meta.slice(18, 26))
+       |
+       |      val b0 = avlPacked(0)
+       |      val b1 = avlPacked(1)
+       |      val u0 = if (b0 < 0) b0.toInt + 256 else b0.toInt
+       |      val u1 = if (b1 < 0) b1.toInt + 256 else b1.toInt
+       |      val lookupLen = u0 * 256 + u1
+       |
+       |      val lookupBoundsOk = 2 + lookupLen + 2 <= avlPacked.size
+       |      val idsValid       = gA >= 0L && gB >= 0L && gA != gB && targetG >= 0L
+       |
+       |      if (lookupBoundsOk && idsValid) {
+       |        val lookupProof = avlPacked.slice(2, 2 + lookupLen)
+       |        val upOff       = 2 + lookupLen
+       |        val b2          = avlPacked(upOff)
+       |        val b3          = avlPacked(upOff + 1)
+       |        val u2          = if (b2 < 0) b2.toInt + 256 else b2.toInt
+       |        val u3          = if (b3 < 0) b3.toInt + 256 else b3.toInt
+       |        val updateLen   = u2 * 256 + u3
+       |        val mutOff      = upOff + 2 + updateLen
+       |
+       |        if (mutOff <= avlPacked.size) {
+       |          val updateProof = avlPacked.slice(upOff + 2, mutOff)
+       |          val mutProof    = avlPacked.slice(mutOff, avlPacked.size)
+       |
+       |          val keyA      = blake2b256(vaultNftId ++ longToByteArray(gA))
+       |          val keyB      = blake2b256(vaultNftId ++ longToByteArray(gB))
+       |          val targetKey = blake2b256(vaultNftId ++ longToByteArray(targetG))
+       |
+       |          val lookupKeys = if (action == 3.toByte) Coll(keyA, keyB, targetKey) else Coll(keyA, keyB)
+       |          val lookedUp   = committeeTree.getMany(lookupKeys, lookupProof)
+       |
+       |          if (lookedUp.size == lookupKeys.size && lookedUp(0).isDefined && lookedUp(1).isDefined) {
+       |            val valA = lookedUp(0).get
+       |            val valB = lookedUp(1).get
+       |            if (valA.size == $valLen && valB.size == $valLen) {
+       |              val rootA = valA.slice(0, $n)
+       |              val idxA  = byteArrayToLong(valA.slice($n, $valLen)).toInt
+       |              val rootB = valB.slice(0, $n)
+       |              val idxB  = byteArrayToLong(valB.slice($n, $valLen)).toInt
+       |
+       |              val leafBoundsOk = idxA >= 0 && idxA < maxLeaves && idxB >= 0 && idxB < maxLeaves
+       |              if (leafBoundsOk) {
+       |                val stateTransitionOk = if (action == 0.toByte && isTerminal == 1.toByte && meta.size == 26) {
+       |                  true
+       |                } else if (isTerminal == 0.toByte) {
+       |                  val aRotated   = action == 3.toByte && targetG == gA
+       |                  val bRotated   = action == 3.toByte && targetG == gB
+       |                  val idxGuardOk = (aRotated || idxA + 1 < maxLeaves) && (bRotated || idxB + 1 < maxLeaves)
+       |
+       |                  if (idxGuardOk) {
+       |                    val nextValA = rootA ++ longToByteArray((idxA + 1).toLong)
+       |                    val nextValB = rootB ++ longToByteArray((idxB + 1).toLong)
+       |                    val t1Opt    = committeeTree.update(Coll((keyA, nextValA), (keyB, nextValB)), updateProof)
+       |
+       |                    if (t1Opt.isDefined) {
+       |                      val t1 = t1Opt.get
+       |                      if (action == 0.toByte && meta.size == 26) {
+       |                        // Action 0: Treasury Spend (continue DAO with incremented signer counters)
+       |                        succCoreOk &&
+       |                        succ.R4[AvlTree].get == t1 &&
+       |                        succ.R5[Int].get == memberCount
+       |                      } else if (action == 1.toByte && meta.size == 26 + $n) {
+       |                        // Action 1: Add Guardian (insert new key at leafIndex 0; memberCount + 1)
+       |                        val newRoot = meta.slice(26, 26 + $n)
+       |                        val t2Opt   = t1.insert(Coll((targetKey, newRoot ++ longToByteArray(0L))), mutProof)
+       |                        t2Opt.isDefined &&
+       |                        succCoreOk &&
+       |                        succ.tokens == SELF.tokens &&
+       |                        succ.value >= SELF.value &&
+       |                        succ.R4[AvlTree].get == t2Opt.get &&
+       |                        succ.R5[Int].get == memberCount + 1
+       |                      } else if (action == 2.toByte && meta.size == 26 && memberCount > 2 && targetG != gA && targetG != gB) {
+       |                        // Action 2: Revoke Compromised Guardian (remove target; never drop below 2!)
+       |                        val t2Opt = t1.remove(Coll(targetKey), mutProof)
+       |                        t2Opt.isDefined &&
+       |                        succCoreOk &&
+       |                        succ.tokens == SELF.tokens &&
+       |                        succ.value >= SELF.value &&
+       |                        succ.R4[AvlTree].get == t2Opt.get &&
+       |                        succ.R5[Int].get == memberCount - 1
+       |                      } else if (action == 3.toByte && meta.size == 26 + $n && lookedUp(2).isDefined) {
+       |                        // Action 3: Rotate Guardian Root (distinct new root + reset counter to 0!)
+       |                        val oldTargetVal = lookedUp(2).get
+       |                        val newRoot      = meta.slice(26, 26 + $n)
+       |                        if (oldTargetVal.size == $valLen && newRoot != oldTargetVal.slice(0, $n)) {
+       |                          val t2Opt = t1.update(Coll((targetKey, newRoot ++ longToByteArray(0L))), mutProof)
+       |                          t2Opt.isDefined &&
+       |                          succCoreOk &&
+       |                          succ.tokens == SELF.tokens &&
+       |                          succ.value >= SELF.value &&
+       |                          succ.R4[AvlTree].get == t2Opt.get &&
+       |                          succ.R5[Int].get == memberCount
+       |                        } else {
+       |                          false
+       |                        }
+       |                      } else {
+       |                        false
+       |                      }
+       |                    } else {
+       |                      false
+       |                    }
+       |                  } else {
+       |                    false
+       |                  }
+       |                } else {
+       |                  false
+       |                }
+       |
+       |                if (stateTransitionOk) {
+       |                  val outsDigest = OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |                    blake2b256(acc ++ b.bytesWithoutRef)
+       |                  })
+       |
+       |                  // Verify BOTH distinct AVL-authenticated guardians via ONE compact WOTS+ verifier!
+       |                  Coll(0, 1).forall({ (which: Int) =>
+       |                    val packed        = if (which == 0) wA else wB
+       |                    val wDomainId     = if (which == 0) keyA else keyB
+       |                    val wRAndSig      = packed.slice(0, $rPlusSig)
+       |                    val wPathFlat     = packed.slice($rPlusSig, expectedPackedLen)
+       |                    val wSignerSlot   = 0.toByte
+       |                    val wLeafIdx      = if (which == 0) idxA else idxB
+       |                    val wExpectedRoot = if (which == 0) rootA else rootB
+       |${wotsCheckExpr(tier, "                    ", domainVar = "wDomainId")}
+       |                  })
+       |                } else {
+       |                  false
+       |                }
+       |              } else {
+       |                false
+       |              }
+       |            } else {
+       |              false
+       |            }
+       |          } else {
+       |            false
+       |          }
+       |        } else {
+       |          false
+       |        }
+       |      } else {
+       |        false
+       |      }
+       |    } else {
+       |      false
+       |    }
+       |  } else {
+       |    false
+       |  }
+       |
+       |  sigmaProp(isRefreshOrTopUp || isDynamicDaoAction)
+       |}""".stripMargin
+  }
+
+  // =================================================================================================
+  // VAULT I: Post-Quantum Eltoo Bidirectional Payment Channel (Zero-Fork, Pure Blake2b-256!)
+  // =================================================================================================
+  // Two parties (Alice slot 0, Bob slot 1) exchange up to `maxLeaves - 1` (1,023) instant off-chain
+  // micropayments with ZERO secp256k1, ZERO toxic revocation state, and O(1) watchtower storage!
+  // Leaf `maxLeaves - 1` (1023) is reserved strictly for 1-tx Instant Cooperative Close.
+  //
+  // Registers on Channel Box (carries singleton Channel NFT in tokens(0)):
+  //   R4: Coll[Byte] aliceRoot           (n-byte XMSS Merkle root, signerSlot = 0)
+  //   R5: Coll[Byte] bobRoot             (n-byte XMSS Merkle root, signerSlot = 1)
+  //   R6: Coll[Byte] alicePayoutPropHash (32-byte blake2b256(alicePayoutPropositionBytes))
+  //   R7: Coll[Byte] bobPayoutPropHash   (32-byte blake2b256(bobPayoutPropositionBytes))
+  //   R8: Coll[Int]  channelState        = Coll(status, claimedSeq, disputeDeadline)
+  //   R9: Coll[Long] balances            = Coll(claimedAliceBal, claimedBobBal)
+  //
+  // Context extension vars (only 3 vars on signed paths; 0 vars on Timeout Finalize & Rent Refresh!):
+  //   var 0: Coll[Byte] packedAlice (rPlusSig + treeDepth * n)
+  //   var 1: Coll[Byte] packedBob   (rPlusSig + treeDepth * n)
+  //   var 2: Coll[Long] meta        = Coll(mode, seq, aliceBal, bobBal)
+  //     mode 0: Cooperative Close (instant 1-tx settlement; leaf = maxLeaves - 1; signs outsDigest)
+  //     mode 1: Unilateral Close (status 0 -> 1; 0 <= seq < maxLeaves - 1; signs channelStateDigest)
+  //     mode 2: Eltoo Challenge / Supersede (status 1 -> 1 while HEIGHT < deadline; seq > claimedSeq)
+  // =================================================================================================
+  def pqEltooChannelScript(tier: WotsPlus.SecurityTier): String = {
+    val n        = tier.hashLen
+    val rPlusSig = tier.rPlusSigLen
+
+    s"""{
+       |  val hasSelfNft =
+       |    SELF.tokens.size > 0 &&
+       |    SELF.tokens(0)._1 == vaultNftId &&
+       |    SELF.tokens(0)._2 == 1L
+       |
+       |  val aliceRoot     = SELF.R4[Coll[Byte]].get
+       |  val bobRoot       = SELF.R5[Coll[Byte]].get
+       |  val alicePropHash = SELF.R6[Coll[Byte]].get
+       |  val bobPropHash   = SELF.R7[Coll[Byte]].get
+       |  val chState       = SELF.R8[Coll[Int]].get
+       |  val chBals        = SELF.R9[Coll[Long]].get
+       |
+       |  val stateShapeOk = chState.size == 3 && chBals.size == 2
+       |  val status       = if (stateShapeOk) chState(0) else -1
+       |  val claimedSeq   = if (stateShapeOk) chState(1) else -1
+       |  val deadline     = if (stateShapeOk) chState(2) else 0
+       |  val claimedA     = if (stateShapeOk) chBals(0) else 0L
+       |  val claimedB     = if (stateShapeOk) chBals(1) else 0L
+       |
+       |  val hasSucc = OUTPUTS.size > 0
+       |  val succ    = if (hasSucc) OUTPUTS(0) else SELF
+       |
+       |  val succCoreOk =
+       |    hasSucc &&
+       |    succ.propositionBytes == SELF.propositionBytes &&
+       |    succ.tokens.size > 0 &&
+       |    succ.tokens(0)._1 == vaultNftId &&
+       |    succ.tokens(0)._2 == 1L &&
+       |    succ.R4[Coll[Byte]].isDefined &&
+       |    succ.R5[Coll[Byte]].isDefined &&
+       |    succ.R6[Coll[Byte]].isDefined &&
+       |    succ.R7[Coll[Byte]].isDefined &&
+       |    succ.R8[Coll[Int]].isDefined &&
+       |    succ.R9[Coll[Long]].isDefined
+       |
+       |  val succIdentityPreserved =
+       |    succCoreOk &&
+       |    succ.tokens == SELF.tokens &&
+       |    succ.R4[Coll[Byte]].get == aliceRoot &&
+       |    succ.R5[Coll[Byte]].get == bobRoot &&
+       |    succ.R6[Coll[Byte]].get == alicePropHash &&
+       |    succ.R7[Coll[Byte]].get == bobPropHash
+       |
+       |  // Branch 0: Permissionless Storage-Rent Refresh / Top-Up (Open status == 0 only)
+       |  val isRefreshOrTopUp =
+       |    hasSelfNft &&
+       |    stateShapeOk &&
+       |    status == 0 &&
+       |    succIdentityPreserved &&
+       |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.R8[Coll[Int]].get == chState &&
+       |    succ.R9[Coll[Long]].get == chBals &&
+       |    (
+       |      succ.value >= SELF.value + minTopUp ||
+       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
+       |    )
+       |
+       |  // Branch 1: Permissionless Timeout Finalize (Contested status == 1 && HEIGHT >= deadline, ZERO sigs!)
+       |  val isTimeoutFinalize = if (hasSelfNft && stateShapeOk && status == 1 && HEIGHT >= deadline) {
+       |    if (claimedA > 0L && claimedB > 0L) {
+       |      OUTPUTS.size >= 2 &&
+       |      blake2b256(OUTPUTS(0).propositionBytes) == alicePropHash &&
+       |      OUTPUTS(0).value >= claimedA &&
+       |      blake2b256(OUTPUTS(1).propositionBytes) == bobPropHash &&
+       |      OUTPUTS(1).value >= claimedB
+       |    } else if (claimedA > 0L && claimedB == 0L) {
+       |      OUTPUTS.size >= 1 &&
+       |      blake2b256(OUTPUTS(0).propositionBytes) == alicePropHash &&
+       |      OUTPUTS(0).value >= claimedA
+       |    } else if (claimedA == 0L && claimedB > 0L) {
+       |      OUTPUTS.size >= 1 &&
+       |      blake2b256(OUTPUTS(0).propositionBytes) == bobPropHash &&
+       |      OUTPUTS(0).value >= claimedB
+       |    } else {
+       |      false
+       |    }
+       |  } else {
+       |    false
+       |  }
+       |
+       |  // Branch 2/3/4: Co-Signed Cooperative Close (0), Unilateral Close (1), or Eltoo Supersede (2)
+       |  val hasVars =
+       |    getVar[Coll[Byte]](0).isDefined &&
+       |    getVar[Coll[Byte]](1).isDefined &&
+       |    getVar[Coll[Long]](2).isDefined
+       |
+       |  val isSignedChannelTx = if (!isRefreshOrTopUp && !isTimeoutFinalize && hasSelfNft && stateShapeOk && hasVars) {
+       |    val wAlice = getVar[Coll[Byte]](0).get
+       |    val wBob   = getVar[Coll[Byte]](1).get
+       |    val meta   = getVar[Coll[Long]](2).get
+       |
+       |    val expectedPackedLen = $rPlusSig + treeDepth * $n
+       |    val shapeOk =
+       |      meta.size == 4 &&
+       |      wAlice.size == expectedPackedLen &&
+       |      wBob.size == expectedPackedLen
+       |
+       |    if (shapeOk) {
+       |      val mode     = meta(0)
+       |      val seqLong  = meta(1)
+       |      val aliceBal = meta(2)
+       |      val bobBal   = meta(3)
+       |
+       |      val isCoopClose   = mode == 0L && (status == 0 || status == 1)
+       |      val isUnilatClose = mode == 1L && status == 0 && seqLong >= 0L && seqLong < (maxLeaves - 1).toLong
+       |      val isSupersede   = mode == 2L && status == 1 && HEIGHT < deadline && seqLong > claimedSeq.toLong && seqLong < (maxLeaves - 1).toLong
+       |
+       |      val transitionOk = if (isCoopClose) {
+       |        true
+       |      } else if (isUnilatClose || isSupersede) {
+       |        val nextState = if (succCoreOk) succ.R8[Coll[Int]].get else Coll[Int]()
+       |        val nextBals  = if (succCoreOk) succ.R9[Coll[Long]].get else Coll[Long]()
+       |        val balsValid = aliceBal >= 0L && bobBal >= 0L && (aliceBal + bobBal) > 0L && (aliceBal + bobBal) <= SELF.value
+       |        succIdentityPreserved &&
+       |        succ.value >= SELF.value &&
+       |        balsValid &&
+       |        nextState.size == 3 &&
+       |        nextBals.size == 2 &&
+       |        nextState(0) == 1 &&
+       |        nextState(1) == seqLong.toInt &&
+       |        nextState(2) >= HEIGHT + contestPeriod &&
+       |        nextState(2) <= HEIGHT + contestPeriod + 5 &&
+       |        nextBals(0) == aliceBal &&
+       |        nextBals(1) == bobBal
+       |      } else {
+       |        false
+       |      }
+       |
+       |      if (transitionOk) {
+       |        val targetDigest = if (isCoopClose) {
+       |          OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |            blake2b256(acc ++ b.bytesWithoutRef)
+       |          })
+       |        } else {
+       |          blake2b256(
+       |            channelStateTag ++
+       |            vaultNftId ++
+       |            longToByteArray(seqLong) ++
+       |            longToByteArray(aliceBal) ++
+       |            longToByteArray(bobBal)
+       |          )
+       |        }
+       |        val targetLeafIdx = if (isCoopClose) maxLeaves - 1 else seqLong.toInt
+       |
+       |        // Verify BOTH Alice (slot 0) and Bob (slot 1) via ONE compact WOTS+ verifier!
+       |        Coll(0, 1).forall({ (which: Int) =>
+       |          val packed        = if (which == 0) wAlice else wBob
+       |          val wRAndSig      = packed.slice(0, $rPlusSig)
+       |          val wPathFlat     = packed.slice($rPlusSig, expectedPackedLen)
+       |          val wSignerSlot   = which.toByte
+       |          val wLeafIdx      = targetLeafIdx
+       |          val wExpectedRoot = if (which == 0) aliceRoot else bobRoot
+       |${wotsCheckExpr(tier, "          ", digestVar = "targetDigest")}
+       |        })
+       |      } else {
+       |        false
+       |      }
+       |    } else {
+       |      false
+       |    }
+       |  } else {
+       |    false
+       |  }
+       |
+       |  sigmaProp(isRefreshOrTopUp || isTimeoutFinalize || isSignedChannelTx)
+       |}""".stripMargin
+  }
+
+  def pqEltooChannelEnv(
+      channelNftId: Array[Byte],
+      treeDepth: Int,
+      contestPeriod: Int = 144,
+      minTopUp: Long = DefaultMinTopUpErg,
+      storageRentRefreshAge: Int = DefaultStorageRentAge
+  ): ScriptEnv = {
+    import sigma.Extensions.ArrayOps
+    wotsEnv(channelNftId, treeDepth, minTopUp, storageRentRefreshAge) ++ Map(
+      "contestPeriod"   -> CAnyValue(contestPeriod),
+      "channelStateTag" -> CAnyValue(WotsPlus.ChannelStateTag.toColl)
+    )
   }
 
   def pqHtlcEnv(): ScriptEnv = {

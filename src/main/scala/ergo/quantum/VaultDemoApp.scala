@@ -38,13 +38,14 @@ object VaultDemoApp {
 
   def main(args: Array[String]): Unit = {
     args.headOption.getOrElse("demo").toLowerCase match {
-      case "demo"          => runDemo()
-      case "keygen"        => runKeygen(args.drop(1))
-      case "verify-backup" => runVerifyBackup(args.drop(1))
-      case "node-parity"   => runNodeParity(args.drop(1))
+      case "demo"           => runDemo()
+      case "keygen"         => runKeygen(args.drop(1))
+      case "verify-backup"  => runVerifyBackup(args.drop(1))
+      case "node-parity"    => runNodeParity(args.drop(1))
+      case "export-vectors" => runExportVectors()
       case other =>
         System.err.println(s"Unknown command: $other")
-        System.err.println("Usage: sbt \"run [demo | keygen <dir> <tier> <pass> [nftHex] | verify-backup <dir> <pass> | node-parity <url>]\"")
+        System.err.println("Usage: sbt \"run [demo | keygen <dir> <tier> <pass> [nftHex] | verify-backup <dir> <pass> | node-parity <url> | export-vectors]\"")
         sys.exit(1)
     }
   }
@@ -147,6 +148,7 @@ object VaultDemoApp {
          |  val commitDomainTag       = fromBase16("$commitDomHex")
          |${QuantumVaultContracts.CommitRevealVaultScript.stripPrefix("{")}""".stripMargin
 
+    val chStateTagHex = Base16.encode(WotsPlus.ChannelStateTag)
     val contracts: Seq[(String, String)] = Seq(
       "NftGatedTreasuryLock"    -> lockSrc,
       "Vault A (Commit-Reveal)" -> vaultASrc,
@@ -157,7 +159,11 @@ object VaultDemoApp {
       "Vault D 2-of-3 (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.thresholdDaoVaultScript(WotsPlus.L1_128).stripPrefix("{")),
       "Vault E 3-of-5 (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.bridgeGuardQuorum3of5Script(WotsPlus.L1_128).stripPrefix("{")),
       "Vault F AVL+ (L1-128)"   -> (inlinePreambleWots() + QuantumVaultContracts.avlNullifierWotsVaultScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault G PQ-HTLC L1-128"  -> (s"""{\n  val outputsInitSeed = fromBase16("$outSeedHex")\n  val wotsDomainTag = fromBase16("$wotsDomHex")\n""" + QuantumVaultContracts.pqHtlcSwapScript(WotsPlus.L1_128).stripPrefix("{"))
+      "Vault G PQ-HTLC L1-128"  -> (s"""{\n  val outputsInitSeed = fromBase16("$outSeedHex")\n  val wotsDomainTag = fromBase16("$wotsDomHex")\n""" + QuantumVaultContracts.pqHtlcSwapScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Vault H DynDAO (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Vault H DynDAO (L5-256)" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L5_256).stripPrefix("{")),
+      "Vault I Eltoo (L1-128)"  -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Vault I Eltoo (L5-256)"  -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L5_256).stripPrefix("{"))
     )
 
     contracts.foreach { case (label, src) =>
@@ -171,6 +177,48 @@ object VaultDemoApp {
       )
     }
     println(s"ALL ${contracts.size}/${contracts.size} CONTRACTS VERIFIED 100% BYTE-FOR-BYTE AGAINST OFFICIAL ERGO v6 REFERENCE NODE!")
+  }
+
+  /**
+    * Print canonical RFC 7693 Blake2b-256 + WOTS+ / XMSS test vectors as JSON
+    * for bit-for-bit cross-language verification of the browser JS engine in `docs/index.html`.
+    */
+  private def runExportVectors(): Unit = {
+    import scorex.crypto.hash.Blake2b256
+    val emptyHash = Base16.encode(Blake2b256.hash(Array.emptyByteArray))
+    val abcHash   = Base16.encode(Blake2b256.hash("abc".getBytes("UTF-8")))
+    val longStr   = ("ergo-quantum-vault-v3-blake2b256-parity-" * 5) // 200 bytes (> 128-byte block!)
+    val longHash  = Base16.encode(Blake2b256.hash(longStr.getBytes("UTF-8")))
+
+    val masterSeed = WotsPlus.randomBytes(32, 314159L)
+    val vaultNft   = WotsPlus.randomBytes(32, 271828L)
+    val outsDigest = Blake2b256.hash("Pay 50 ERG -> Alice (leaf #0)".getBytes("UTF-8"))
+    val depth      = 4 // 16 leaves (fast deterministic browser parity tree)
+    val treeL1     = WotsPlus.buildXmssTree(WotsPlus.L1_128, depth, masterSeed, vaultNft, 0.toByte)
+    val sigL1      = treeL1.signOutputs(3, outsDigest)
+    val treeL5     = WotsPlus.buildXmssTree(WotsPlus.L5_256, depth, masterSeed, vaultNft, 0.toByte)
+    val sigL5      = treeL5.signOutputs(7, outsDigest)
+
+    val json =
+      s"""{
+         |  "blake2b_empty": "$emptyHash",
+         |  "blake2b_abc": "$abcHash",
+         |  "blake2b_long_input": "$longStr",
+         |  "blake2b_long": "$longHash",
+         |  "masterSeedHex": "${Base16.encode(masterSeed)}",
+         |  "vaultNftHex": "${Base16.encode(vaultNft)}",
+         |  "outsDigestHex": "${Base16.encode(outsDigest)}",
+         |  "depth": $depth,
+         |  "l1_rootHex": "${Base16.encode(treeL1.root)}",
+         |  "l1_leaf3_randHex": "${Base16.encode(sigL1.randomizerR)}",
+         |  "l1_leaf3_sigHex": "${Base16.encode(sigL1.sigFlat)}",
+         |  "l1_leaf3_pathHex": "${Base16.encode(sigL1.authPathFlat)}",
+         |  "l5_rootHex": "${Base16.encode(treeL5.root)}",
+         |  "l5_leaf7_randHex": "${Base16.encode(sigL5.randomizerR)}",
+         |  "l5_leaf7_sigHex": "${Base16.encode(sigL5.sigFlat)}",
+         |  "l5_leaf7_pathHex": "${Base16.encode(sigL5.authPathFlat)}"
+         |}""".stripMargin
+    println(json)
   }
 
   private def extBytes(ext: ContextExtension): Int = {

@@ -17,5 +17,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: 'sbt'
+      - name: Set up sbt
+        uses: sbt/setup-sbt@v1
       - name: Run Sigma v6 vault benchmarks, adversarial tests, and CLI demo
         run: sbt --batch test run

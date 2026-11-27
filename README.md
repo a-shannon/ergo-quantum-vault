@@ -2,6 +2,7 @@
 
 **Hash-only post-quantum vaults, hybrid timelocked escape pods, 2-of-3 DAO treasuries, and 3-of-5 NFT-gated bridge guard quorums running on Ergo Sigma v6 (`treeVersion = 3`) today — with zero consensus fork.**
 
+[![CI](https://github.com/a-shannon/ergo-quantum-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/a-shannon/ergo-quantum-vault/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---

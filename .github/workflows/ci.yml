@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Compile and run all Sigma v6 benchmark, Vault A-I, FROST & hardening tests
+      - name: Compile and run all 16 Sigma v6 tests (Vaults A-J, FROST BIP-340, Keystore & Watchtower)
         run: sbt test
 
       - name: Run live CLI demo
@@ -43,3 +43,11 @@ jobs:
         run: |
           sbt --error "run export-vectors" > /tmp/ci-vectors.json
           node scripts/verify-browser-blake2b.mjs /tmp/ci-vectors.json
+
+      - name: Prove Pure-JS Browser Tx SDK builds real Ergo v6 txs verified by Scala SigmaPropVerifier
+        run: |
+          for tier in L1-128 L5-256; do
+            sbt --error "run export-js-tx-fixture $tier" > "/tmp/fix-$tier.json"
+            node scripts/verify-js-tx-sdk.mjs "/tmp/fix-$tier.json" "/tmp/js-tx-$tier.json"
+            sbt --error "run verify-js-tx /tmp/fix-$tier.json /tmp/js-tx-$tier.json"
+          done

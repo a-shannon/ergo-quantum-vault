@@ -1,12 +1,12 @@
 # Ergo Zero-Fork Quantum Vaults
 
-**Complete zero-fork post-quantum custody, protocol & bridge toolkit for Ergo Sigma v6 (`treeVersion = 3`): nine hash-only & hybrid architectures (Vaults A–I) — including Unlimited-Committee Dynamic PQ DAOs (`AvlTree 0x07`), Post-Quantum Eltoo Bidirectional Payment Channels, AVL+ Out-of-Order Multi-Device XMSS, Pure-Hash PQ-HTLC Atomic Swaps, 3-of-5 PQ Bridge Guard Quorums, a Factoring-Free Bitcoin Taproot FROST (BIP-340) Companion, a bit-exact zero-dependency JS RFC 7693 Blake2b-256 browser engine, and 14/14 byte-for-byte parity verified against `ergo-6.0.3.jar`.**
+**Complete zero-fork post-quantum custody, protocol, L2 channel, bridge & browser-SDK toolkit for Ergo Sigma v6 (`treeVersion = 3`): ten hash-only & hybrid architectures (Vaults A–J) — including Unlimited-Committee Dynamic PQ DAOs (`AvlTree 0x07`), Post-Quantum Eltoo Bidirectional Payment Channels, Sovereign PQ Inheritance / Dead-Man's Switch, AVL+ Out-of-Order Multi-Device XMSS, Pure-Hash PQ-HTLC Atomic Swaps, 3-of-5 PQ Bridge Guard Quorums, a Factoring-Free Bitcoin Taproot FROST (BIP-340) Companion, a zero-dependency Pure-JS Browser Tx SDK proven end-to-end against Scala `SigmaPropVerifier`, and 16/16 byte-for-byte parity verified against `ergo-6.0.3.jar`.**
 
 [![CI](https://github.com/a-shannon/ergo-quantum-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/a-shannon/ergo-quantum-vault/actions/workflows/ci.yml)
 [![Interactive Playground](https://img.shields.io/badge/Interactive%20Playground-GitHub%20Pages-ff6b35)](https://a-shannon.github.io/ergo-quantum-vault/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Interactive Browser Lab (Real RFC 7693 Blake2b-256):** Generate real Ergo-compatible XMSS trees & WOTS+ signatures right in your browser, test why WOTS+ checksums defeat 1-nanoERG forgeries, simulate *"The Day `secp256k1` Broke"*, manage an **Unlimited AVL+ PQ DAO (Vault H)**, and battle-test a **Post-Quantum Eltoo Payment Channel (Vault I)** live at **[a-shannon.github.io/ergo-quantum-vault](https://a-shannon.github.io/ergo-quantum-vault/)**.
+> **Interactive Browser Lab (Real RFC 7693 Blake2b-256 + Live Ergo Node v6 Tx Builder):** Build & sign real Ergo Node v6 Vault B JSON transactions right in your browser, generate bit-exact Ergo XMSS keys, simulate *"The Day `secp256k1` Broke"*, test **Sovereign PQ Inheritance (Vault J)**, manage an **Unlimited AVL+ PQ DAO (Vault H)**, and battle-test a **Post-Quantum Eltoo Payment Channel (Vault I)** live at **[a-shannon.github.io/ergo-quantum-vault](https://a-shannon.github.io/ergo-quantum-vault/)**.
 
 ---
 
@@ -20,16 +20,17 @@ Ergo's **eUTXO model + Sigma v6 (`blake2b256`, native consensus `AvlTree`, typed
    - **Vault B** enforces strictly monotonic `R4 = leafIndex + 1` plus a last-leaf anti-bricking guard (`leafIndex + 1 < maxLeaves`).
    - **Vault F** stores an `InsertOnly` (`0x01`) **native `AvlTree` nullifier set** in `R5` (constant 33-byte digest!), letting **multiple independent devices** spend **any leaf in any order (`#777 -> #3 -> #512`) with zero off-chain sync** at just **1.18%–1.20%** of a 1M block!
    - **Vault H** stores an **unlimited, dynamically mutable committee of PQ guardians** inside ONE 33-byte `AvlTree` (`AllOperationsAllowed 0x07`, `guardianKey -> root || leafIndex`), supporting consensus-verified **Treasury Spend**, **Add Guardian**, **Revoke Compromised Guardian**, and **Infinite Root Rotation** at **2.35%–2.51%** of a block!
-2. **Post-Quantum Eltoo Payment Channels on Ergo Today (Vault I):**
-   - Two parties lock ERG in one channel box and exchange up to **1,023 instant off-chain micropayments** with **zero L1 fees**, **zero `secp256k1`**, **zero toxic revocation state**, and **`O(1)` watchtower storage**: 1-block Cooperative Close (**2.23%**), Unilateral Close (**2.29%**), Watchtower Eltoo Supersede (**2.29%**), and permissionless **0-signature Timeout Finalize (`243` cost = `0.02%`)**!
+2. **Post-Quantum Eltoo Channels (Vault I) & Sovereign PQ Inheritance (Vault J) Today:**
+   - **Vault I (PQ Eltoo Payment Channel):** 1,023 instant off-chain WOTS+ updates (`0 L1 fee`, zero `secp256k1`, zero toxic revocation state, `O(1)` watchtower storage), 1-block Cooperative Close (**2.23%**), Watchtower Supersede (**2.29%**), and permissionless **0-signature Timeout Finalize (`243` cost = `0.02%`)**!
+   - **Vault J (Sovereign PQ Inheritance / Dead-Man's Switch):** Owner checks in, rotates their on-chain will (`heirRoot`), or vetoes premature heir claims in 1 block (**1.16%–1.24%**); permissionless 3-year rent refresh **never** resets `lastCheckInHeight`; after 1 year of silence + 30-day grace window, anyone finalizes inheritance with **0 signatures (`190` cost = `0.02%`)**!
 3. **End-to-End Factoring-Free Cross-Chain Bridge Custody (Vault E + `FactoringFreeFrost`):**
-   - Pure classical integer factoring does not break Ergo or Bitcoin L1, but **does** break **GG18/GG20 ECDSA TSS** (Paillier & safe-prime RSA moduli). `FactoringFreeFrost.scala` provides a complete **zero-Paillier / zero-RSA 3-of-5 Pedersen DKG + 2-round BIP-340 Bitcoin Taproot Schnorr** signer (verified against official Bitcoin BIP-340 Test Vectors #0 & #1) paired directly with **Ergo Vault E (3-of-5 PQ Guard Sign)** over an untouched `NftGatedTreasuryLockScript`!
-4. **100% Bit-Exact Browser JS Engine (`docs/ergo-pq-blake2b.js`):**
-   - Zero-dependency pure JavaScript RFC 7693 `Blake2b-256` + multi-tier WOTS+/XMSS engine cross-verified bit-for-bit against `WotsPlus.scala` in Node.js and GitHub Actions CI (`scripts/verify-browser-blake2b.mjs`).
+   - `FactoringFreeFrost.scala` provides a **zero-Paillier / zero-RSA 3-of-5 Pedersen DKG + 2-round BIP-340 Bitcoin Taproot Schnorr** signer (verified against official Bitcoin BIP-340 Test Vectors #0 & #1) paired directly with **Ergo Vault E (3-of-5 PQ Guard Sign)** over an untouched `NftGatedTreasuryLockScript`!
+4. **Zero-Dependency Pure-JS Browser Transaction SDK Proven Against Real Scala `SigmaPropVerifier`:**
+   - `docs/ergo-pq-blake2b.js` + `docs/ergo-pq-tx-sdk.js` implement RFC 7693 `Blake2b-256`, Sigma VLQ/ZigZag `ValueSerializer`, canonical `ErgoBoxCandidate.bytesWithoutRef`, and full Ergo Node v6 `/transactions` JSON construction & WOTS+ signing in pure JavaScript — **proven end-to-end in CI by feeding JS-built transactions directly into Scala `SigmaPropVerifier` (`sigma-state 6.0.3`, `ok = true`, `0 B` Schnorr proof!)**.
 
 ---
 
-## Nine Zero-Fork Vault Families + Bridge & Custody Toolkit
+## Ten Zero-Fork Vault Families + Bridge & Browser SDK Toolkit
 
 | Component | Core Mechanism | Security Assumptions | Role |
 | --- | --- | --- | --- |
@@ -41,9 +42,10 @@ Ergo's **eUTXO model + Sigma v6 (`blake2b256`, native consensus `AvlTree`, typed
 | **Vault F** (`avlNullifierWotsVaultScript` + `AvlNullifierProver`) | **AVL+ Out-of-Order Multi-Device XMSS**: `R5: AvlTree` (`InsertOnly 0x01`) tracks spent leaves so disjoint devices spend in **any order** | Pure `blake2b256` + native Ergo AVL+ consensus | Multi-device / hardware + watchtower parallel custody |
 | **Vault G** (`pqHtlcSwapScript`) | **Pure-Hash PQ-HTLC Atomic Swap**: single-use 16B/32B WOTS+ leaf keys for Claim & Refund, `SELF.id`-bound | Pure `blake2b256`, **zero ECC**, **zero Merkle tree** | Quantum-resistant cross-chain & P2P atomic swaps |
 | **Vault H** (`dynamicAvlDaoVaultScript` + `AvlCommitteeProver`) | **Unlimited-Committee Dynamic PQ DAO**: `R4: AvlTree` (`0x07`) maps `guardianKey -> root \|\| leafIdx` with Spend, Add, Revoke & Rotate | Pure `blake2b256` + native Ergo AVL+ (`0x07`) | Unlimited scalable PQ DAOs with infinite root rotation |
-| **Vault I** (`pqEltooChannelScript`) | **Post-Quantum Eltoo Payment Channel**: 1,023 off-chain WOTS+ updates, reserved leaf `#1023` Coop Close, Watchtower Supersede & 0-sig Finalize | Pure `blake2b256`, **zero ECC**, zero toxic state | High-frequency post-quantum L2 micropayments on Ergo |
+| **Vault I** (`pqEltooChannelScript`) | **Post-Quantum Eltoo Payment Channel**: 1,023 off-chain WOTS+ updates, leaf `#1023` Coop Close, Watchtower Supersede & 0-sig Finalize | Pure `blake2b256`, **zero ECC**, zero toxic state | High-frequency post-quantum L2 micropayments on Ergo |
+| **Vault J** (`pqInheritanceVaultScript`) | **Sovereign PQ Inheritance / Dead-Man's Switch**: owner heartbeat + will rotation + instant veto, non-resetting rent refresh, 0-sig heir finalize | Pure `blake2b256`, **zero ECC**, zero trusted third party | Lawyer-free sovereign post-quantum estate planning |
 | **FROST Companion** (`FactoringFreeFrost.scala`) | 3-of-5 Pedersen DKG + 2-round **BIP-340 Bitcoin Taproot Schnorr** (`64 B` sig, attributable fault detection) | Pure `secp256k1` DLOG (**0 Paillier / 0 RSA**) | Factoring-free Bitcoin custody paired with Ergo Vault E |
-| **Keystore, Watchtower & Browser JS** | `EncryptedXmssKeystore`, `EscapeWatchtower`, `NodeRestSerializer`, `docs/ergo-pq-blake2b.js` | AES-256-GCM AAD + same-leaf lock + bit-exact JS parity | Complete offline custody, monitoring & browser tooling |
+| **Browser Tx SDK & Custody CLI** | `docs/ergo-pq-blake2b.js`, `docs/ergo-pq-tx-sdk.js`, `EncryptedXmssKeystore`, `EscapeWatchtower`, `NodeRestSerializer` | End-to-end JS → Scala `SigmaPropVerifier` proven in CI | Zero-dependency web wallet signing + offline custody CLI |
 
 ---
 
@@ -72,21 +74,23 @@ Measured directly via `SigmaPropProver` + `SigmaPropVerifier` against Ergo's def
 | **Vault H Dynamic DAO (L5-256)** | Spend / Add / Revoke / Rotate / Rent | 2,648 B | 5,468 B | 0 B | **42,172 / 40,311 / 41,466 / 40,924 / 189** | 4.03–4.22% (0.02% rent) |
 | **Vault I PQ Eltoo (L1-128)** | CoopClose / Unilat / Supersede / **Finalize** | 2,312 B | 1,499 B (**0 B** fin) | 0 B | **22,322 / 22,906 / 22,915 / 243** | 2.23–2.29% (**0.02%** fin) |
 | **Vault I PQ Eltoo (L5-256)** | CoopClose / Unilat / Supersede / **Finalize** | 2,294 B | 5,019 B (**0 B** fin) | 0 B | **39,886 / 41,863 / 40,740 / 243** | 3.99–4.19% (**0.02%** fin) |
+| **Vault J Inheritance (L1-128)** | Heartbeat / Claim / Veto / **Finalize** / Rent | 2,113 B | 750 B (**0 B** fin) | 0 B | **11,626 / 11,873 / 12,435 / 190 / 296** | 1.16–1.24% (**0.02%** fin) |
+| **Vault J Inheritance (L5-256)** | Heartbeat / Claim / Veto / **Finalize** / Rent | 2,095 B | 2,510 B (**0 B** fin) | 0 B | **21,424 / 19,398 / 21,220 / 190 / 296** | 1.94–2.14% (**0.02%** fin) |
 
-### Official Ergo Reference Node `ergo-6.0.3.jar` Byte-for-Byte Parity (14/14)
+### Official Ergo Reference Node `ergo-6.0.3.jar` Byte-for-Byte Parity (16/16)
 
-Verified via `sbt "run node-parity http://127.0.0.1:19053"` against an isolated `ergo-testnet-6.0.3` (`appVersion=6.0.2-17-247cfeb4-SNAPSHOT`) REST API (`/script/p2sAddress` with `treeVersion = 3` + `/script/addressToTree`):
+Verified via `sbt "run node-parity http://127.0.0.1:19054"` against an isolated `ergo-testnet-6.0.3` (`appVersion=6.0.2-17-247cfeb4-SNAPSHOT`) REST API (`/script/p2sAddress` with `treeVersion = 3` + `/script/addressToTree`):
 
-- **14/14 contracts** (`NftGatedTreasuryLock`, `Vault A`, `Vault B L1/L3/L5`, `Vault C Hybrid`, `Vault D 2-of-3`, `Vault E 3-of-5`, `Vault F AVL+`, `Vault G PQ-HTLC`, `Vault H Dynamic AVL DAO L1/L5`, and `Vault I PQ Eltoo Channel L1/L5`) achieved **`exactByteMatch = true`**.
+- **16/16 contracts** (`NftGatedTreasuryLock`, `Vault A`, `Vault B L1/L3/L5`, `Vault C Hybrid`, `Vault D 2-of-3`, `Vault E 3-of-5`, `Vault F AVL+`, `Vault G PQ-HTLC`, `Vault H Dynamic AVL DAO L1/L5`, `Vault I PQ Eltoo Channel L1/L5`, and `Vault J Sovereign Inheritance L1/L5`) achieved **`exactByteMatch = true`**.
 
 ---
 
 ## Quick Start & CLI Commands
 
-Requires **JDK 17+**, **sbt**, and (optionally) **Node.js 18+** for browser engine parity verification.
+Requires **JDK 17+**, **sbt**, and (optionally) **Node.js 18+** for browser SDK parity & cross-verification.
 
 ```bash
-# Run all 15 Scala tests across 5 suites (Vaults A-I, FROST BIP-340, encrypted keystore, Watchtower, live bridge rotation)
+# Run all 16 Scala tests across 6 suites (Vaults A-J, FROST BIP-340, encrypted keystore, Watchtower, live bridge rotation)
 sbt test
 
 # Run live interactive Sigma v6 demo
@@ -98,11 +102,13 @@ sbt "run keygen ./my-vault L5-256 your-strong-passphrase"
 # Verify your encrypted keystore backup against its derived XMSS Merkle root
 sbt "run verify-backup ./my-vault your-strong-passphrase"
 
-# Verify 14/14 contracts byte-for-byte against your own running Ergo v6 reference node
+# Verify 16/16 contracts byte-for-byte against your own running Ergo v6 reference node
 sbt "run node-parity http://127.0.0.1:9052"
 
-# Verify 100% bit-exact JS <-> Scala RFC 7693 Blake2b-256 + WOTS+/XMSS parity
-sbt --error "run export-vectors" > vectors.json && node scripts/verify-browser-blake2b.mjs vectors.json
+# Prove 100% Pure-JS Browser Tx SDK builds & signs real Ergo Node v6 txs verified by Scala SigmaPropVerifier!
+sbt --error "run export-js-tx-fixture L1-128" > fix.json
+node scripts/verify-js-tx-sdk.mjs fix.json js-tx.json
+sbt --error "run verify-js-tx fix.json js-tx.json"
 ```
 
 ---
@@ -111,16 +117,16 @@ sbt --error "run export-vectors" > vectors.json && node scripts/verify-browser-b
 
 This repository is a complete, reproducible **reference implementation and specification**, not an externally audited production wallet or bridge:
 
-1. **Verification scope:** All 15 Scala tests pass on `sigma-state 6.0.3` (`treeVersion = 3`), 14/14 contracts match official `ergo-6.0.3.jar` byte-for-byte, `FactoringFreeFrost` passes official Bitcoin BIP-340 Test Vectors #0 & #1, and `docs/ergo-pq-blake2b.js` matches `WotsPlus.scala` bit-for-bit in Node.js CI. Live mainnet custody requires an independent external security audit first.
-2. **Stateful signing discipline:** Consensus permanently blocks reusing any *confirmed* leaf (sequentially in Vaults B–E, via `AvlTree.insert` in Vault F, via `AvlTree.update` in Vault H, or per monotonic `seq` in Vault I), and `EncryptedXmssKeystore.signWithReuseGuard` blocks conflicting local re-signing before confirmation.
-3. **Vault A censorship trade-off:** Commit-reveal (Vault A) is ultra-cheap (`0.04%`), but relies on absence of sustained `minDelay`-block 51% miner censorship; Vaults B–I eliminate this via 1-tx atomic WOTS+.
+1. **Verification scope:** All 16 Scala tests pass on `sigma-state 6.0.3` (`treeVersion = 3`), 16/16 contracts match official `ergo-6.0.3.jar` byte-for-byte, `FactoringFreeFrost` passes official Bitcoin BIP-340 Test Vectors #0 & #1, and transactions constructed & signed 100% by `docs/ergo-pq-tx-sdk.js` pass Scala `SigmaPropVerifier` in CI. Live mainnet custody requires an independent external security audit first.
+2. **Stateful signing discipline:** Consensus permanently blocks reusing any *confirmed* leaf (sequentially in Vaults B–E/J, via `AvlTree.insert` in Vault F, via `AvlTree.update` in Vault H, or per monotonic `seq` in Vault I), and `EncryptedXmssKeystore.signWithReuseGuard` blocks conflicting local re-signing before confirmation.
+3. **Vault A censorship trade-off:** Commit-reveal (Vault A) is ultra-cheap (`0.04%`), but relies on absence of sustained `minDelay`-block 51% miner censorship; Vaults B–J eliminate this via 1-tx atomic WOTS+.
 
 ---
 
 ## Documentation & Specifications
 
-- **[Interactive Visual Playground](https://a-shannon.github.io/ergo-quantum-vault/)** (`docs/index.html` + `docs/ergo-pq-blake2b.js`) — Live benchmarks (A–I), real browser Blake2b-256 XMSS keygen & WOTS+ forgery lab, Watchtower simulator, Dynamic AVL+ DAO, and PQ Eltoo Payment Channel.
-- **[DESIGN.md](DESIGN.md)** — Exact cryptographic formulas, register ABIs (Vaults A–I), context-extension layouts, and storage-rent anti-backdating proofs.
+- **[Interactive Visual Playground](https://a-shannon.github.io/ergo-quantum-vault/)** (`docs/index.html`, `docs/ergo-pq-blake2b.js`, `docs/ergo-pq-tx-sdk.js`) — Live benchmarks (A–J), real browser Blake2b-256 XMSS keygen, Watchtower & Inheritance simulators, Dynamic AVL+ DAO, PQ Eltoo Channel & **Live Ergo Node v6 Tx JSON Builder**.
+- **[DESIGN.md](DESIGN.md)** — Exact cryptographic formulas, register ABIs (Vaults A–J), context-extension layouts, and storage-rent anti-backdating proofs.
 - **[docs/DRAFT-EIP-PQ-VAULT-STANDARD.md](docs/DRAFT-EIP-PQ-VAULT-STANDARD.md)** — Interoperable wallet/explorer ABI specification + 3-horizon Ergo PQ roadmap.
 - **[docs/BRIDGE-FACTORING-HARDENING.md](docs/BRIDGE-FACTORING-HARDENING.md)** — Eliminating Paillier/RSA moduli from cross-chain bridge custody (`FactoringFreeFrost.scala`, `DKLs23`, and Vault E PQ Guard Sign Boxes).
 

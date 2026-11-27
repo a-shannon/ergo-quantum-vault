@@ -1399,6 +1399,190 @@ object QuantumVaultContracts {
        |}""".stripMargin
   }
 
+  // =================================================================================================
+  // VAULT J: Post-Quantum Sovereign Inheritance / Dead-Man's Switch (Pure Blake2b-256!)
+  // =================================================================================================
+  // Sovereign, lawyer-free post-quantum inheritance vault with heartbeat liveness + 30-day grace veto:
+  //   - Owner (signerSlot = 0) can spend, check-in (reset heartbeat), update will (`heirRoot`), or
+  //     INSTANTLY veto any premature heir claim in 1 block!
+  //   - Permissionless storage-rent refresh preserves `lastCheckInHeight` verbatim so third-party
+  //     rent refreshers can NEVER accidentally or maliciously block legitimate heirs!
+  //   - After `inactivityTimeout` blocks of owner silence (e.g., ~1 year = 262,800 blocks), the
+  //     designated PQ heir (signerSlot = 1) initiates a Claim entering a `gracePeriod` veto window
+  //     (e.g., ~30 days = 21,600 blocks, tightly bounded `[HEIGHT + gracePeriod, HEIGHT + gracePeriod + 5]`).
+  //   - Once `HEIGHT >= claimUnlockHeight` with no owner veto, ANYONE finalizes the committed
+  //     inheritance distribution (`outsDigest == pendingHeirOutputsDigest`) with ZERO signatures!
+  //
+  // Registers on Inheritance Vault Box (singleton `vaultNftId` in tokens(0)):
+  //   R4: Coll[Byte] ownerRoot                (n-byte XMSS root, signerSlot = 0)
+  //   R5: Coll[Byte] heirRoot                 (n-byte XMSS root, signerSlot = 1)
+  //   R6: Coll[Int]  vaultState               = Coll(status, ownerLeafIdx, heirLeafIdx, lastCheckInHeight, claimUnlockHeight)
+  //   R7: Coll[Byte] pendingHeirOutputsDigest (0 B while Active; 32 B while Claim Pending)
+  //
+  // Context extension vars (only 3 vars on signed paths; 0 vars on Rent Refresh & Timeout Finalize!):
+  //   var 0: Coll[Byte] rAndSig  (n-byte randomizer R ++ sigFlat)
+  //   var 1: Coll[Byte] pathFlat (treeDepth * n bytes Merkle path)
+  //   var 2: Coll[Byte] meta     = Coll(roleMode, isTerminal)
+  //     roleMode 0: Owner Spend / Heartbeat / Will Update / Instant Heir-Claim Veto (from status 0 OR 1!)
+  //     roleMode 1: Heir Initiate Claim (status 0 -> 1 after HEIGHT >= lastCheckInHeight + inactivityTimeout)
+  // =================================================================================================
+  def pqInheritanceVaultScript(tier: WotsPlus.SecurityTier): String = {
+    val n        = tier.hashLen
+    val rPlusSig = tier.rPlusSigLen
+
+    s"""{
+       |  val hasSelfNft =
+       |    SELF.tokens.size > 0 &&
+       |    SELF.tokens(0)._1 == vaultNftId &&
+       |    SELF.tokens(0)._2 == 1L
+       |
+       |  val ownerRoot        = SELF.R4[Coll[Byte]].get
+       |  val heirRoot         = SELF.R5[Coll[Byte]].get
+       |  val st               = SELF.R6[Coll[Int]].get
+       |  val pendingHeirDig   = SELF.R7[Coll[Byte]].get
+       |
+       |  val stateShapeOk      = st.size == 5 && ownerRoot.size == $n && heirRoot.size == $n
+       |  val status            = if (stateShapeOk) st(0) else -1
+       |  val ownerLeafIdx      = if (stateShapeOk) st(1) else -1
+       |  val heirLeafIdx       = if (stateShapeOk) st(2) else -1
+       |  val lastCheckInHeight = if (stateShapeOk) st(3) else 0
+       |  val claimUnlockHeight = if (stateShapeOk) st(4) else 0
+       |
+       |  val hasSucc = OUTPUTS.size > 0
+       |  val succ    = if (hasSucc) OUTPUTS(0) else SELF
+       |
+       |  val succCoreOk =
+       |    hasSucc &&
+       |    succ.propositionBytes == SELF.propositionBytes &&
+       |    succ.tokens.size > 0 &&
+       |    succ.tokens(0)._1 == vaultNftId &&
+       |    succ.tokens(0)._2 == 1L &&
+       |    succ.R4[Coll[Byte]].isDefined &&
+       |    succ.R5[Coll[Byte]].isDefined &&
+       |    succ.R6[Coll[Int]].isDefined &&
+       |    succ.R7[Coll[Byte]].isDefined
+       |
+       |  // Branch 0: Permissionless Storage-Rent Refresh / Top-Up (Active status == 0 ONLY; NEVER alters lastCheckInHeight!)
+       |  val isRefreshOrTopUp =
+       |    hasSelfNft &&
+       |    stateShapeOk &&
+       |    status == 0 &&
+       |    succCoreOk &&
+       |    succ.tokens == SELF.tokens &&
+       |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.R4[Coll[Byte]].get == ownerRoot &&
+       |    succ.R5[Coll[Byte]].get == heirRoot &&
+       |    succ.R6[Coll[Int]].get == st &&
+       |    succ.R7[Coll[Byte]].get == pendingHeirDig &&
+       |    (
+       |      succ.value >= SELF.value + minTopUp ||
+       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
+       |    )
+       |
+       |  // Branch 1: Permissionless Heir Finalization after Grace Veto Window (ZERO WOTS+ signatures!)
+       |  val isHeirFinalize = if (hasSelfNft && stateShapeOk && status == 1 && HEIGHT >= claimUnlockHeight && pendingHeirDig.size == 32) {
+       |    val outsDigest = OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |      blake2b256(acc ++ b.bytesWithoutRef)
+       |    })
+       |    outsDigest == pendingHeirDig
+       |  } else {
+       |    false
+       |  }
+       |
+       |  // Branch 2 & 3: Owner Spend/Heartbeat/Veto (roleMode = 0) OR Heir Initiate Claim (roleMode = 1)
+       |  val hasVars =
+       |    getVar[Coll[Byte]](0).isDefined &&
+       |    getVar[Coll[Byte]](1).isDefined &&
+       |    getVar[Coll[Byte]](2).isDefined
+       |
+       |  val isSignedAction = if (!isRefreshOrTopUp && !isHeirFinalize && hasSelfNft && stateShapeOk && hasVars) {
+       |    val wRAndSig  = getVar[Coll[Byte]](0).get
+       |    val wPathFlat = getVar[Coll[Byte]](1).get
+       |    val meta      = getVar[Coll[Byte]](2).get
+       |
+       |    if (meta.size == 2) {
+       |      val roleMode   = meta(0)
+       |      val isTerminal = meta(1)
+       |
+       |      val isOwnerAction = roleMode == 0.toByte && (status == 0 || status == 1)
+       |      val isHeirClaim   = roleMode == 1.toByte && isTerminal == 0.toByte && status == 0 && HEIGHT >= lastCheckInHeight + inactivityTimeout
+       |
+       |      val continuationOk = if (isOwnerAction) {
+       |        if (isTerminal == 1.toByte) {
+       |          true
+       |        } else if (isTerminal == 0.toByte) {
+       |          val nextSt = if (succCoreOk) succ.R6[Coll[Int]].get else Coll[Int]()
+       |          succCoreOk &&
+       |          ownerLeafIdx + 1 < maxLeaves &&
+       |          succ.R4[Coll[Byte]].get == ownerRoot &&
+       |          succ.R5[Coll[Byte]].get.size == $n && // owner may optionally rotate heirRoot (update will!)
+       |          nextSt.size == 5 &&
+       |          nextSt(0) == 0 &&
+       |          nextSt(1) == ownerLeafIdx + 1 &&
+       |          nextSt(2) == heirLeafIdx &&
+       |          nextSt(3) >= HEIGHT - 5 &&
+       |          nextSt(3) <= HEIGHT &&
+       |          nextSt(4) == 0 &&
+       |          succ.R7[Coll[Byte]].get.size == 0
+       |        } else {
+       |          false
+       |        }
+       |      } else if (isHeirClaim) {
+       |        val nextSt = if (succCoreOk) succ.R6[Coll[Int]].get else Coll[Int]()
+       |        succCoreOk &&
+       |        heirLeafIdx + 1 < maxLeaves &&
+       |        succ.tokens == SELF.tokens &&
+       |        succ.value >= SELF.value &&
+       |        succ.R4[Coll[Byte]].get == ownerRoot &&
+       |        succ.R5[Coll[Byte]].get == heirRoot &&
+       |        nextSt.size == 5 &&
+       |        nextSt(0) == 1 &&
+       |        nextSt(1) == ownerLeafIdx &&
+       |        nextSt(2) == heirLeafIdx + 1 &&
+       |        nextSt(3) == lastCheckInHeight &&
+       |        nextSt(4) >= HEIGHT + gracePeriod &&
+       |        nextSt(4) <= HEIGHT + gracePeriod + 5 &&
+       |        succ.R7[Coll[Byte]].get.size == 32
+       |      } else {
+       |        false
+       |      }
+       |
+       |      if (continuationOk) {
+       |        val outsDigest = OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |          blake2b256(acc ++ b.bytesWithoutRef)
+       |        })
+       |        val wSignerSlot   = if (isOwnerAction) 0.toByte else 1.toByte
+       |        val wLeafIdx      = if (isOwnerAction) ownerLeafIdx else heirLeafIdx
+       |        val wExpectedRoot = if (isOwnerAction) ownerRoot else heirRoot
+       |${wotsCheckExpr(tier, "        ")}
+       |      } else {
+       |        false
+       |      }
+       |    } else {
+       |      false
+       |    }
+       |  } else {
+       |    false
+       |  }
+       |
+       |  sigmaProp(isRefreshOrTopUp || isHeirFinalize || isSignedAction)
+       |}""".stripMargin
+  }
+
+  def pqInheritanceEnv(
+      vaultNftId: Array[Byte],
+      treeDepth: Int,
+      inactivityTimeout: Int = 262_800, // ~1 year at 2-min blocks
+      gracePeriod: Int = 21_600,        // ~30 days owner veto grace window
+      minTopUp: Long = DefaultMinTopUpErg,
+      storageRentRefreshAge: Int = DefaultStorageRentAge
+  ): ScriptEnv = {
+    wotsEnv(vaultNftId, treeDepth, minTopUp, storageRentRefreshAge) ++ Map(
+      "inactivityTimeout" -> CAnyValue(inactivityTimeout),
+      "gracePeriod"       -> CAnyValue(gracePeriod)
+    )
+  }
+
   def pqEltooChannelEnv(
       channelNftId: Array[Byte],
       treeDepth: Int,

@@ -146,10 +146,23 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
 - **Anti-griefing deadline pin:** Both Unilateral Close (`mode = 1`) and Eltoo Supersede (`mode = 2`) enforce `HEIGHT + contestPeriod <= nextDeadline <= HEIGHT + contestPeriod + 5`, preventing deadline-extension DoS while allowing 5-block mempool tolerance.
 - **Zero-signature Timeout Finalize:** Once `status == 1 && HEIGHT >= disputeDeadline`, anyone can finalize with `ContextExtension.empty` (`243` block cost = `0.02%`) to pinned output positions (`OUTPUTS(0)` -> Alice, `OUTPUTS(1)` -> Bob), eliminating double-satisfaction.
 
+### 2.10 Vault J — Post-Quantum Sovereign Inheritance / Dead-Man's Switch
+- **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
+- **Registers:**
+  - `R4: Coll[Byte]` — `ownerRoot` ($n$ bytes, `signerSlot = 0`)
+  - `R5: Coll[Byte]` — `heirRoot` ($n$ bytes, `signerSlot = 1`; owner may rotate on any non-terminal heartbeat/spend to update their on-chain will!)
+  - `R6: Coll[Int]` — `Coll(status, ownerLeafIdx, heirLeafIdx, lastCheckInHeight, claimUnlockHeight)`
+  - `R7: Coll[Byte]` — `pendingHeirOutputsDigest` (`0 B` while Active; `32 B` committed distribution while Claim Pending)
+- **ContextExtension (3 vars on signed paths; 0 vars on Rent Refresh & Heir Finalize):** `0 -> R || sigFlat`, `1 -> pathFlat`, `2 -> Coll(roleMode, isTerminal)`.
+- **Critical liveness invariants:**
+  1. **Non-resetting storage-rent refresh:** Branch 0 enforces `succ.R6 == SELF.R6`, so a permissionless 3-year rent refresher can NEVER bump `lastCheckInHeight` or block legitimate heirs.
+  2. **Owner instant veto & heartbeat:** `roleMode == 0` works from BOTH `status == 0` and `status == 1`, resetting `status = 0`, bumping `lastCheckInHeight` into `[HEIGHT - 5, HEIGHT]`, and cancelling any premature heir claim in 1 block.
+  3. **Tightly bounded grace window:** `roleMode == 1` requires `HEIGHT >= lastCheckInHeight + inactivityTimeout` and pins `claimUnlockHeight` to `[HEIGHT + gracePeriod, HEIGHT + gracePeriod + 5]`. After `HEIGHT >= claimUnlockHeight`, anyone finalizes matching `pendingHeirOutputsDigest` with **0 signatures (`190` cost = `0.02%`)**.
+
 ---
 
 ## 3. Storage-Rent Refresh & Anti-Backdating Rule
 
-All stateful vault families (A, B, C, D, E, F, H, and Open Vault I) expose a permissionless zero-key Refresh / Top-Up branch preserving exact `propositionBytes`, `tokens`, and state registers while enforcing:
+All stateful vault families (A, B, C, D, E, F, H, Open Vault I, and Active Vault J) expose a permissionless zero-key Refresh / Top-Up branch preserving exact `propositionBytes`, `tokens`, and state registers while enforcing:
 1. `OUTPUTS(0).creationInfo._1 >= HEIGHT - 5` — prevents a griefer from backdating the refreshed box's `creationHeight` to trigger infinite refresh chains while avoiding 1-block mempool expiration.
 2. `(OUTPUTS(0).value >= SELF.value + minTopUp) || (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && OUTPUTS(0).value >= SELF.value)` — either caller donates `>= 0.1 ERG` into the vault, or the box is at least ~3 years old (1 full year ahead of Ergo's 4-year storage-rent window).

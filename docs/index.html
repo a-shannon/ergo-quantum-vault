@@ -145,18 +145,18 @@
     <header class="hero">
       <div class="pill-row">
         <span class="pill orange">Zero Consensus Fork</span>
-        <span class="pill green">14/14 Parity on ergo-6.0.3.jar</span>
-        <span class="pill purple">Real RFC 7693 Blake2b-256 JS Engine</span>
+        <span class="pill green">16/16 Parity on ergo-6.0.3.jar</span>
+        <span class="pill purple">Pure-JS Browser Tx SDK → SigmaPropVerifier</span>
         <span class="pill">Sigma v6 (treeVersion = 3)</span>
-        <span class="pill">Vaults A–I + Factoring-Free FROST</span>
+        <span class="pill">Vaults A–J + Factoring-Free FROST</span>
       </div>
-      <h1>Ergo Zero-Fork Quantum Vaults (v3.0)</h1>
+      <h1>Ergo Zero-Fork Quantum Vaults (v4.0)</h1>
       <p class="lead">
-        Interactive playground &amp; verified Sigma v6 benchmarks for <strong>nine</strong> hash-only and hybrid post-quantum
-        architectures running on Ergo today — from <strong>AVL+ Unlimited-Committee Dynamic PQ DAOs (Vault H)</strong> and
-        <strong>Post-Quantum Eltoo Payment Channels (Vault I)</strong> to <strong>Factoring-Free Bitcoin Taproot FROST</strong>
-        paired with Ergo's 3-of-5 PQ Bridge Guards. Every hash in this page runs real bit-exact RFC 7693 <code>Blake2b-256</code>
-        cross-verified against <code>WotsPlus.scala</code>.
+        Interactive playground &amp; verified Sigma v6 benchmarks for <strong>ten</strong> hash-only and hybrid post-quantum
+        architectures running on Ergo today — including <strong>Unlimited AVL+ Dynamic PQ DAOs (H)</strong>,
+        <strong>Post-Quantum Eltoo Payment Channels (I)</strong>, <strong>Sovereign PQ Inheritance / Dead-Man's Switch (J)</strong>,
+        <strong>Factoring-Free Bitcoin Taproot FROST</strong>, and a <strong>zero-dependency Pure-JS Browser Tx Builder</strong>
+        proven end-to-end against Ergo's real Scala <code>SigmaPropVerifier</code>!
       </p>
       <div class="hero-links">
         <a class="btn primary" href="https://github.com/a-shannon/ergo-quantum-vault" target="_blank" rel="noopener">GitHub Repository</a>
@@ -167,12 +167,13 @@
     </header>
 
     <nav class="tabs">
-      <button class="tab active" data-tab="bench">1. Benchmarks (A–I)</button>
+      <button class="tab active" data-tab="bench">1. Benchmarks (A–J)</button>
       <button class="tab" data-tab="wots">2. Real Blake2b WOTS+ &amp; Keygen</button>
-      <button class="tab" data-tab="escape">3. Watchtower Escape (C→B)</button>
+      <button class="tab" data-tab="escape">3. Watchtower (C→B) &amp; Inheritance (J)</button>
       <button class="tab" data-tab="avl">4. AVL+ Multi-Device &amp; Dynamic DAO (F &amp; H)</button>
       <button class="tab" data-tab="eltoo">5. PQ Eltoo Channel (Vault I)</button>
       <button class="tab" data-tab="bridge">6. Factoring-Free Bridge (E + FROST)</button>
+      <button class="tab" data-tab="txsdk">7. Live Browser Ergo v6 Tx Builder</button>
     </nav>
 
     <!-- TAB 1: BENCHMARKS -->
@@ -284,6 +285,25 @@
         </div>
         <div id="escState" class="stage-box safe"></div>
         <div id="escLog" class="log-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>Vault J: Post-Quantum Sovereign Inheritance / Dead-Man's Switch (Pure Blake2b-256!)</h2>
+        <p class="sub">
+          Owner checks in periodically (or rotates their will on-chain). Permissionless 3-year storage-rent refresh <strong>never</strong>
+          resets the heartbeat timer! After 1 year of silence, the designated PQ heir triggers a 30-day grace veto window — owner can cancel in 1 block, or anyone finalizes with <strong>0 signatures (0.02% cost)</strong>!
+        </p>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+          <button class="btn info" id="inhHeartbeat">Owner Heartbeat + Update Will (1.16%)</button>
+          <button class="btn" id="inhRent">Third-Party Rent Refresh (No Heartbeat Reset!)</button>
+          <button class="btn warn" id="inhEarlyClaim">Heir Early Claim (&lt;1 yr) → Rejected</button>
+          <button class="btn danger" id="inhClaim">1 Year Elapsed → Heir Initiates Claim (30d Grace)</button>
+          <button class="btn success" id="inhVeto">Owner Returns → Instant 1-Block Veto!</button>
+          <button class="btn primary" id="inhFinalize">30d Grace Elapsed → 0-Sig Heir Finalize (0.02%!)</button>
+          <button class="btn" id="inhReset">Reset Vault J</button>
+        </div>
+        <div id="inhState" class="stage-box safe"></div>
+        <div id="inhLog" class="log-box"></div>
       </div>
     </section>
 
@@ -416,15 +436,53 @@
       </div>
     </section>
 
+    <!-- TAB 7: LIVE BROWSER ERGO NODE v6 TRANSACTION BUILDER (PURE JS SDK!) -->
+    <section class="panel" id="tab-txsdk">
+      <div class="card">
+        <h2>Live Zero-Dependency Browser Ergo Node v6 Transaction Builder (<code>ergo-pq-tx-sdk.js</code>)</h2>
+        <p class="sub">
+          Constructs and signs a <strong>real Ergo Node v6 <code>POST /transactions</code> JSON</strong> for <strong>Vault B (Stateful WOTS+ / XMSS)</strong>
+          100% client-side in pure JavaScript (VLQ + ZigZag + Sigma <code>ValueSerializer</code> + canonical <code>ErgoBoxCandidate.bytesWithoutRef</code>
+          + RFC 7693 <code>Blake2b-256</code> WOTS+ signing). Every CI commit feeds transactions built by this exact JS module directly into
+          Ergo's real Scala <code>SigmaPropVerifier</code> (<code>sigma-state 6.0.3</code>) and verifies <code>ok = true</code> with <code>0 B</code> Schnorr proof!
+        </p>
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Security Tier (Compiled Sigma v6 Tree):</strong></label>
+            <select id="txTier">
+              <option value="L1-128">Vault B L1-128 (560 B sig · 1.14% block)</option>
+              <option value="L5-256">Vault B L5-256 (2,144 B sig · 2.08% block)</option>
+            </select>
+          </div>
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Amount to Send (ERG, out of 100 ERG box):</strong></label>
+            <input type="text" id="txAmountErg" value="25" />
+          </div>
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Block Height:</strong></label>
+            <input type="text" id="txHeight" value="1900001" />
+          </div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <button class="btn primary" id="txBuildBtn">Build &amp; Sign Real Ergo Node v6 Transaction JSON</button>
+          <button class="btn" id="txCopyBtn">Copy Signed JSON</button>
+          <span id="txMetaInfo" class="mono" style="font-size:0.82rem;color:var(--green);"></span>
+        </div>
+        <pre id="txJsonOut" class="log-box" style="max-height:360px;color:#cbd5e1;"></pre>
+      </div>
+    </section>
+
     <footer>
       <strong>Scope &amp; Verification:</strong> All benchmarks measured on <code>org.scorexfoundation:sigma-state:6.0.3</code>
-      (<code>treeVersion = 3</code>) with <strong>15/15</strong> Scala tests green, <strong>14/14</strong> contracts byte-for-byte verified against official
-      <code>ergo-6.0.3.jar</code>, official Bitcoin BIP-340 vectors #0 &amp; #1 verified, and 100% bit-exact JS↔Scala <code>Blake2b-256</code> WOTS+/XMSS parity checked in CI.
+      (<code>treeVersion = 3</code>) with <strong>16/16</strong> Scala tests green, <strong>16/16</strong> contracts byte-for-byte verified against official
+      <code>ergo-6.0.3.jar</code>, official Bitcoin BIP-340 vectors #0 &amp; #1 verified, and end-to-end <strong>Pure-JS Browser Tx SDK → Scala <code>SigmaPropVerifier</code></strong>
+      proven on both L1-128 and L5-256 in CI.
       Research reference implementation (MIT, Copyright &copy; 2026 A. Shannon) — not externally audited for live mainnet custody.
     </footer>
   </div>
 
   <script src="./ergo-pq-blake2b.js"></script>
+  <script src="./ergo-pq-tx-sdk.js"></script>
   <script>
     const PQ = window.ErgoPqBlake2b;
 
@@ -432,16 +490,19 @@
     const DATA = [
       { label: "Vault B — Zero-Key Rent Refresh",        cost: 169,   ext: 0,    tree: 1372, color: "#22c55e" },
       { label: "Vault H — Dynamic DAO Rent Refresh",     cost: 189,   ext: 0,    tree: 2666, color: "#22c55e" },
+      { label: "Vault J — PQ Inheritance 0-Sig Finalize",cost: 190,   ext: 0,    tree: 2113, color: "#22c55e" },
       { label: "Vault I — PQ Eltoo Timeout Finalize",    cost: 243,   ext: 0,    tree: 2312, color: "#38bdf8" },
       { label: "Vault A — Commit-Reveal (Tx2)",          cost: 364,   ext: 39,   tree: 887,  color: "#22c55e" },
       { label: "Vault C — Normal proveDlog Execute",     cost: 902,   ext: 0,    tree: 1810, color: "#38bdf8" },
       { label: "Vault G — PQ-HTLC Claim (L1-128)",       cost: 10747, ext: 616,  tree: 890,  color: "#38bdf8" },
+      { label: "Vault J — PQ Inheritance Heartbeat (L1)",cost: 11626, ext: 750,  tree: 2113, color: "#ff6b35" },
       { label: "Vault F — AVL+ Out-of-Order (L1-128)",   cost: 11789, ext: 819,  tree: 1524, color: "#a78bfa" },
       { label: "Vault B — Stateful WOTS+ (L1-128)",      cost: 12510, ext: 748,  tree: 1388, color: "#ff6b35" },
       { label: "Vault B — Stateful WOTS+ (L3-192)",      cost: 17078, ext: 1500, tree: 1420, color: "#ff6b35" },
       { label: "Vault C — EMERGENCY PQ Veto (L5-256)",   cost: 20001, ext: 2508, tree: 1810, color: "#ef4444" },
       { label: "Vault G — PQ-HTLC Claim (L5-256)",       cost: 20548, ext: 2216, tree: 892,  color: "#38bdf8" },
       { label: "Vault F — AVL+ Out-of-Order (L5-256)",   cost: 20884, ext: 2579, tree: 1508, color: "#a78bfa" },
+      { label: "Vault J — PQ Inheritance Heartbeat (L5)",cost: 21424, ext: 2510, tree: 2095, color: "#ff6b35" },
       { label: "Vault B — Stateful WOTS+ (L5-256)",      cost: 21514, ext: 2508, tree: 1372, color: "#ff6b35" },
       { label: "Vault I — PQ Eltoo CoopClose (L1-128)",  cost: 22322, ext: 1499, tree: 2312, color: "#38bdf8" },
       { label: "Vault I — PQ Eltoo Supersede (L1-128)",  cost: 22915, ext: 1499, tree: 2312, color: "#38bdf8" },
@@ -705,6 +766,108 @@
     });
     document.getElementById("chResetBtn").addEventListener("click", resetChannel);
     resetChannel();
+
+    // --- TAB 3B: VAULT J SOVEREIGN PQ INHERITANCE SIMULATOR ---
+    let inhStatus, inhLastCheck, inhWillVer, inhOwnerLeaf, inhHeirLeaf;
+    function resetInh() {
+      inhStatus = "active"; inhLastCheck = 1800000; inhWillVer = 1; inhOwnerLeaf = 0; inhHeirLeaf = 0;
+      document.getElementById("inhLog").textContent = "";
+      renderInh("[Block 1,800,000] Vault J initialized: 5,000 ERG · Owner alive · Will v1 · inactivityTimeout=262,800 (~1 yr) · grace=21,600 (~30d).");
+    }
+    function renderInh(msg) {
+      const el = document.getElementById("inhState");
+      if (inhStatus === "active") {
+        el.className = "stage-box safe";
+        el.innerHTML = `<strong>STATUS 0 — OWNER ALIVE:</strong> 5,000 ERG protected · Will v${inhWillVer} · Last Check-In: block <code>${inhLastCheck.toLocaleString()}</code> · Owner leaf #${inhOwnerLeaf} / Heir leaf #${inhHeirLeaf}.`;
+      } else if (inhStatus === "claiming") {
+        el.className = "stage-box alert";
+        el.innerHTML = `<strong>STATUS 1 — HEIR CLAIM PENDING (30-DAY GRACE VETO WINDOW):</strong> Owner silent &gt; 1 year! Owner can still veto in 1 block (1.24%), or after 21,600 blocks anyone finalizes with <strong>0 signatures (0.02%)</strong>.`;
+      } else {
+        el.className = "stage-box info";
+        el.innerHTML = `<strong>INHERITANCE FINALIZED:</strong> 5,000 ERG distributed to Heir v${inhWillVer}'s committed outputs — <strong>0 WOTS+ signatures, 0 B extension, 190 block cost (0.02%)!</strong>`;
+      }
+      if (msg) { const lg = document.getElementById("inhLog"); lg.textContent += msg + "\n"; lg.scrollTop = lg.scrollHeight; }
+    }
+    document.getElementById("inhHeartbeat").addEventListener("click", () => {
+      if (inhStatus === "finalized") return renderInh("[Info] Reset Vault J first.");
+      inhStatus = "active"; inhOwnerLeaf++; inhWillVer++; inhLastCheck += 50000;
+      renderInh(`[ACCEPTED] Owner signed heartbeat (leaf #${inhOwnerLeaf - 1}) & rotated Will -> v${inhWillVer}, lastCheckIn=${inhLastCheck.toLocaleString()} (L1-128 cost=11,626 / 1.16%)!`);
+    });
+    document.getElementById("inhRent").addEventListener("click", () => {
+      if (inhStatus !== "active") return renderInh("[Info] Rent refresh runs in Active state only.");
+      renderInh(`[ACCEPTED] Permissionless 3-yr Rent Refresh (cost=296): creationHeight refreshed while lastCheckInHeight stays strictly locked at ${inhLastCheck.toLocaleString()}!`);
+    });
+    document.getElementById("inhEarlyClaim").addEventListener("click", () => {
+      if (inhStatus !== "active") return renderInh("[Info] Reset to Active first.");
+      renderInh(`[REJECTED BY CONSENSUS] Heir tried claiming before lastCheckIn (${inhLastCheck.toLocaleString()}) + 262,800 -> script reduced to false!`);
+    });
+    document.getElementById("inhClaim").addEventListener("click", () => {
+      if (inhStatus !== "active") return renderInh("[Info] Must be Active to initiate claim.");
+      inhStatus = "claiming"; inhHeirLeaf++;
+      renderInh(`[ALERT · STATUS 0 -> 1] 1 year elapsed! Heir v${inhWillVer} signed Claim (cost=11,873) -> 30-day grace veto window opened!`);
+    });
+    document.getElementById("inhVeto").addEventListener("click", () => {
+      if (inhStatus !== "claiming") return renderInh("[Info] Initiate an Heir Claim first to test Owner Veto.");
+      inhStatus = "active"; inhOwnerLeaf++; inhLastCheck += 263000;
+      renderInh(`[VETOED IN 1 BLOCK!] Owner returned during 30-day grace -> cancelled claim & refreshed heartbeat (cost=12,435 / 1.24%)!`);
+    });
+    document.getElementById("inhFinalize").addEventListener("click", () => {
+      if (inhStatus !== "claiming") return renderInh("[Info] Initiate an Heir Claim first.");
+      inhStatus = "finalized";
+      renderInh(`[FINALIZED · 0 SIGNATURES!] 30-day grace expired with zero veto -> committed heir outputs executed (0 B ext, cost=190 / 0.02%)!`);
+    });
+    document.getElementById("inhReset").addEventListener("click", resetInh);
+    resetInh();
+
+    // --- TAB 7: LIVE BROWSER ERGO NODE v6 TX BUILDER (REAL SIGMA v6 SERIALIZATION!) ---
+    const TX_FIXTURES = {
+      "L1-128": {
+        tierName: "L1-128",
+        treeDepth: 4,
+        masterSeedHex: "3e36075b41ea2608e67c12ea7f87cc09afc0d3bedbce154665f571c882ecee53",
+        vaultNftHex: "bb379b5fb558633c3fb8b6eea3bef4ca1687e34296d8386bbc029a2ace395370",
+        vaultErgoTreeHex: "1be10a760e20bb379b5fb558633c3fb8b6eea3bef4ca1687e34296d8386bbc029a2ace3953700400040004000502040004000400040004000502040a058084af5f04e09e600201010102000402042001000480090480010420040004200200042004800904000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04000404040204200e0f4552474f5f50515f574f54535f5632040004200e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d0400042004000480040420042004200400042004000420040204200400042004000420041e041e100400020406040004020404044004200402042004800404200420042004200400042004000420040402010200042004020420040404020400042004000420010001000100d80ad601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d60491b1a57305d605957204b2a5730600a7d606edededededed720493c27205c2a791b1db630872057307938cb2db63087205730800017202938cb2db6308720573090002730ae6c672050404e6c67205050ed607e4c6a70404d608e4c6a7050ed609edededededed7203720693db630872057201928cc772050199a3730b93e4c672050404720793e4c67205050e7208d802d609c17205d60ac1a7ec9272099a720a730ced92a39a8cc7a701730d927209720ad60ae3000ed1ec720995ededef72097203edede6720ae6e3010ee6e30202d801d60be4e30202959593720b730e730f9593720b7310d801d60c9a72077311ededed8f720c7312720693e4c672050404720c93e4c67205050e72087313d802d60ce4720ad60de4e3010e95edededed93b1720c731493b1720d731593b17208731692720773178f72077318d806d60e8301027319d60fb3b37202720e7a7e720705d610b4720c731a731bd611830f04731c731d731e731f7320732173227323732473257326732773287329732ad612b0831004732b732c732d732e732f7330733173327333733473357336733773387339733a8602b3720e720f733bd901124c4c0ed809d6148c721201d6158c721202d6169c7215733cd6179a7216733dd6189c7217733ed6197eb2b4cbb3b3b3733fb4720c73407341720fb0a57342d901193c0e63cbb38c721901c48c7219027343734472150004d61a958f721973459a721973467219d61b9d721a7347d61c9e721a73488602b4cbb3b4cbb38c721401b07211b472109c721673497218d9011d4c0ed802d61f8c721d02d6208c721d019592721f721bb4cbb3b3720f8302027d7216027d721f027220734a734b7220734c734db07211b4721072189c9a7217734e734fd9011d4c0ed802d61f8c721d02d6208c721d019592721f721cb4cbb3b3720f8302027d7217027d721f027220735073517220735273539a9a8c721402997354721b997355721cd6138c721202938cb073568602b08303047357735873598c721201d901144c0ed802d6168c721402d6179a735a7216b4cbb38c721401b07211b472109c7217735b9c9a7217735c735dd901184c0ed802d61a8c721802d61b8c7218019592721ab28303049e9d7213735e735f9e9d7213736073619e72137362721600b4cbb3b3720f8302027d7217027d721a02721b73637364721b736573667207d901144c4c0ed807d6168c721401d6178c721602d6188c721402d6199d72177367d61ab3b3b38301027368720283020273697d7218027a7e721905d61bb4720d9c7218736a9c9a7218736b736cd61c8c721601860295939e7217736d736eb4cbb3b3721a721b721c736f7370b4cbb3b3721a721c721b737173727219017208737373747375",
+        recipientErgoTreeHex: "0b2308cd0291295b42af77f1b2db1a0ab6c17ed2922540ad10603da5a6039f8a7548b524a1",
+        inputBoxIdHex: "6309d5870e045110447d963d9671351a11ad61b0479b47d5fd9cd43325cda38f"
+      },
+      "L5-256": {
+        tierName: "L5-256",
+        treeDepth: 4,
+        masterSeedHex: "0c25655b413032ba934d9e3345fa83384b90e39e764389a388e23944dcde78a8",
+        vaultNftHex: "8926f95fb69e6eeeeb8842386931acf9b256f322314dacc8e0ef61a6282cddc4",
+        vaultErgoTreeHex: "1bd10a740e208926f95fb69e6eeeeb8842386931acf9b256f322314dacc8e0ef61a6282cddc40400040004000502040004000400040004000502040a058084af5f04e09e600201010102000402042001000480220480020440040004200200044004802204000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04200422042404260428042a042c042e04300432043404360438043a043c043e04000404040204400e0f4552474f5f50515f574f54535f5632040004400e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d040004800404200420044004020440041e041e100400020406040004020404048001044004020440048004042004200420042004040201020004400402044004040402010001000100d80ad601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d60491b1a57305d605957204b2a5730600a7d606edededededed720493c27205c2a791b1db630872057307938cb2db63087205730800017202938cb2db6308720573090002730ae6c672050404e6c67205050ed607e4c6a70404d608e4c6a7050ed609edededededed7203720693db630872057201928cc772050199a3730b93e4c672050404720793e4c67205050e7208d802d609c17205d60ac1a7ec9272099a720a730ced92a39a8cc7a701730d927209720ad60ae3000ed1ec720995ededef72097203edede6720ae6e3010ee6e30202d801d60be4e30202959593720b730e730f9593720b7310d801d60c9a72077311ededed8f720c7312720693e4c672050404720c93e4c67205050e72087313d802d60ce4720ad60de4e3010e95edededed93b1720c731493b1720d731593b17208731692720773178f72077318d806d60e8301027319d60fb3b37202720e7a7e720705d610b4720c731a731bd611830f04731c731d731e731f7320732173227323732473257326732773287329732ad612b0832004732b732c732d732e732f7330733173327333733473357336733773387339733a733b733c733d733e733f7340734173427343734473457346734773487349734a8602b3720e720f734bd901124c4c0ed809d6148c721201d6158c721202d6169c7215734cd6179a7216734dd6189c7217734ed6197eb2cbb3b3b3734fb4720c73507351720fb0a57352d901193c0e63cbb38c721901c48c72190272150004d61a958f721973539a721973547219d61b9d721a7355d61c9e721a73568602cbb3cbb38c721401b07211b472109c721673577218d9011d4c0ed802d61f8c721d02d6208c721d019592721f721bcbb3b3720f8302027d7216027d721f0272207220b07211b4721072189c9a721773587359d9011d4c0ed802d61f8c721d02d6208c721d019592721f721ccbb3b3720f8302027d7217027d721f02722072209a9a8c72140299735a721b99735b721cd6138c721202938cb0735c8602b0830304735d735e735f8c721201d901144c0ed802d6168c721402d6179a73607216cbb38c721401b07211b472109c721773619c9a721773627363d901184c0ed802d61a8c721802d61b8c7218019592721ab28303049e9d7213736473659e9d7213736673679e72137368721600cbb3b3720f8302027d7217027d721a02721b721b7207d901144c4c0ed807d6168c721401d6178c721602d6188c721402d6199d72177369d61ab3b3b3830102736a7202830202736b7d7218027a7e721905d61bb4720d9c7218736c9c9a7218736d736ed61c8c721601860295939e7217736f7370cbb3b3721a721b721ccbb3b3721a721c721b7219017208737173727373",
+        recipientErgoTreeHex: "0b2308cd022eeaa9c211ab435a33eeb942f0b36e714c93bfd765ee5c128d5c57ff360712c4",
+        inputBoxIdHex: "f5f2abf01ba097f18cd4a562ba505f2289dda72808b2e4ebd0afdffa38d9c6d1"
+      }
+    };
+    let lastBuiltTxStr = "";
+    function buildBrowserTx() {
+      const t0 = performance.now();
+      const tierKey = document.getElementById("txTier").value;
+      const fix = TX_FIXTURES[tierKey];
+      const sendErg = Math.max(1, Math.min(99, parseInt(document.getElementById("txAmountErg").value, 10) || 25));
+      const height = parseInt(document.getElementById("txHeight").value, 10) || 1900001;
+      const built = window.ErgoPqTxSdk.buildAndSignVaultBTx({
+        ...fix,
+        inputValue: 100_000_000_000,
+        leafIndex: 0,
+        sendAmount: sendErg * 1_000_000_000,
+        feeAmount: 0,
+        height,
+        isTerminal: false
+      });
+      const ms = (performance.now() - t0).toFixed(1);
+      lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
+      document.getElementById("txMetaInfo").textContent =
+        `Built & signed in ${ms} ms · outsDigest=${built.outsDigestHex.slice(0, 16)}… · proofBytes="" (0 B Schnorr!)`;
+      document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
+    }
+    document.getElementById("txBuildBtn").addEventListener("click", buildBrowserTx);
+    document.getElementById("txCopyBtn").addEventListener("click", () => {
+      if (navigator.clipboard && lastBuiltTxStr) navigator.clipboard.writeText(lastBuiltTxStr);
+      document.getElementById("txMetaInfo").textContent = "Copied Ergo Node v6 Signed Transaction JSON to clipboard!";
+    });
+    buildBrowserTx();
   </script>
 </body>
 </html>

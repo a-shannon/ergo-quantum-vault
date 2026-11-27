@@ -91,6 +91,6 @@ OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b
 
 | Horizon | Mechanism | Fork Required? | Measured / Expected Profile | Role |
 | --- | --- | --- | --- | --- |
-| **Horizon 1 (Today)** | **Zero-Fork Vaults A–I** (this spec: cold, hybrid, AVL+ multi-device, PQ-HTLC, dynamic AVL DAO, PQ Eltoo channels, bridge guards) | **None** (runs on Sigma v6 today) | 1.05%–2.15% (single/HTLC/AVL), 2.23%–4.22% (Eltoo/DAO/Bridge) | Immediate cold vaults, hybrid escape pods, payment channels, DAOs & bridge treasuries |
+| **Horizon 1 (Today)** | **Zero-Fork Vaults A–J** (cold, hybrid, AVL+ multi-device, PQ-HTLC, dynamic AVL DAO, PQ Eltoo channels, PQ inheritance, bridge guards + pure-JS browser Tx SDK) | **None** (runs on Sigma v6 today) | 1.05%–2.15% (single/HTLC/AVL/Inherit), 2.23%–4.22% (Eltoo/DAO/Bridge) | Immediate cold vaults, inheritance, hybrid escape pods, payment channels, DAOs & bridge treasuries |
 | **Horizon 2 (Proposed)** | **EIP-0045 (`VerifyStark`)** (proposal-bound, not active consensus) | Soft fork (when finalized & activated) | Constant-size hash-based STARK proof | **Crypto-agility & PQ signature aggregation** — verify arbitrary PQ schemes or batch dozens of bulky PQ signatures in one proof without recurring hard forks |
 | **Horizon 3 (Long-Term)** | **Native L1 PQ Spend Opcode** (SLH-DSA / ML-DSA / Falcon + hash-committed addresses) | Soft fork | Compact native everyday P2PK replacement + hybrid `secp256k1 && PQ` | Seamless everyday retail wallets once NIST PQ ecosystem & hardware signers mature |

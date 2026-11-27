@@ -38,14 +38,16 @@ object VaultDemoApp {
 
   def main(args: Array[String]): Unit = {
     args.headOption.getOrElse("demo").toLowerCase match {
-      case "demo"           => runDemo()
-      case "keygen"         => runKeygen(args.drop(1))
-      case "verify-backup"  => runVerifyBackup(args.drop(1))
-      case "node-parity"    => runNodeParity(args.drop(1))
-      case "export-vectors" => runExportVectors()
+      case "demo"                 => runDemo()
+      case "keygen"               => runKeygen(args.drop(1))
+      case "verify-backup"        => runVerifyBackup(args.drop(1))
+      case "node-parity"          => runNodeParity(args.drop(1))
+      case "export-vectors"       => runExportVectors()
+      case "export-js-tx-fixture" => runExportJsTxFixture(args.drop(1))
+      case "verify-js-tx"         => runVerifyJsTx(args.drop(1))
       case other =>
         System.err.println(s"Unknown command: $other")
-        System.err.println("Usage: sbt \"run [demo | keygen <dir> <tier> <pass> [nftHex] | verify-backup <dir> <pass> | node-parity <url> | export-vectors]\"")
+        System.err.println("Usage: sbt \"run [demo | keygen | verify-backup | node-parity | export-vectors | export-js-tx-fixture | verify-js-tx]\"")
         sys.exit(1)
     }
   }
@@ -163,7 +165,9 @@ object VaultDemoApp {
       "Vault H DynDAO (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L1_128).stripPrefix("{")),
       "Vault H DynDAO (L5-256)" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L5_256).stripPrefix("{")),
       "Vault I Eltoo (L1-128)"  -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault I Eltoo (L5-256)"  -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L5_256).stripPrefix("{"))
+      "Vault I Eltoo (L5-256)"  -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L5_256).stripPrefix("{")),
+      "Vault J Inherit (L1)"    -> (inlinePreambleWots("  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Vault J Inherit (L5)"    -> (inlinePreambleWots("  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L5_256).stripPrefix("{"))
     )
 
     contracts.foreach { case (label, src) =>
@@ -219,6 +223,141 @@ object VaultDemoApp {
          |  "l5_leaf7_pathHex": "${Base16.encode(sigL5.authPathFlat)}"
          |}""".stripMargin
     println(json)
+  }
+
+  /**
+    * Export a Vault B UTXO fixture JSON so the pure-JS browser SDK (`docs/ergo-pq-tx-sdk.js`)
+    * can construct and sign a complete Ergo Node v6 transaction without touching Scala/JVM.
+    */
+  private def runExportJsTxFixture(args: Array[String]): Unit = {
+    val tierName   = args.headOption.getOrElse("L1-128")
+    val tier       = EncryptedXmssKeystore.parseTier(tierName)
+    val depth      = 4 // 16-leaf tree for instant cross-language CI verification
+    val masterSeed = WotsPlus.randomBytes(32, 424242L + tier.hashLen)
+    val vaultNft   = WotsPlus.randomBytes(32, 999999L + tier.hashLen)
+    val (vaultTree, vaultTreeBytes) = QuantumVaultContracts.compileV6(
+      QuantumVaultContracts.statefulWotsVaultScript(tier),
+      QuantumVaultContracts.wotsEnv(vaultNft, depth)
+    )
+    val xmss = WotsPlus.buildXmssTree(tier, depth, masterSeed, vaultNft, 0.toByte)
+    val nftTok: (TokenId, Long) = (Digest32Coll @@ vaultNft.toColl, 1L)
+    val h0 = 1_900_000
+    val inBox = new ErgoBox(
+      100L * OneErg,
+      vaultTree,
+      Colls.fromItems(nftTok),
+      Map(R4 -> IntConstant(0), R5 -> ByteArrayConstant(xmss.root)),
+      DummyTxId,
+      0.toShort,
+      h0
+    )
+    val recipTree = ErgoTree.fromProposition(
+      ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion),
+      DLogProverInput.random().publicImage
+    )
+    val json =
+      s"""{
+         |  "tierName": "${tier.name}",
+         |  "treeDepth": $depth,
+         |  "masterSeedHex": "${Base16.encode(masterSeed)}",
+         |  "vaultNftHex": "${Base16.encode(vaultNft)}",
+         |  "merkleRootHex": "${Base16.encode(xmss.root)}",
+         |  "vaultErgoTreeHex": "${Base16.encode(vaultTreeBytes)}",
+         |  "recipientErgoTreeHex": "${Base16.encode(recipTree.bytes)}",
+         |  "inputBoxIdHex": "${Base16.encode(inBox.id)}",
+         |  "inputValue": ${inBox.value},
+         |  "leafIndex": 0,
+         |  "sendAmount": ${25L * OneErg},
+         |  "feeAmount": 0,
+         |  "height": ${h0 + 1}
+         |}""".stripMargin
+    println(json)
+  }
+
+  /**
+    * Parse an Ergo Node v6 Signed Transaction JSON built ENTIRELY by pure-JS `docs/ergo-pq-tx-sdk.js`
+    * and execute Ergo's real Scala `SigmaPropVerifier` (`sigma-state 6.0.3`, `treeVersion = 3`) on it!
+    */
+  private def runVerifyJsTx(args: Array[String]): Unit = {
+    import java.nio.file.Files
+    import sigma.serialization.{ErgoTreeSerializer, ValueSerializer}
+    if (args.length < 2) {
+      System.err.println("Usage: verify-js-tx <fixture.json> <js-signed-tx.json>")
+      sys.exit(1)
+    }
+    val fixJson = Files.readString(Paths.get(args(0)))
+    val txJson  = Files.readString(Paths.get(args(1)))
+
+    def strField(src: String, key: String): String =
+      s""""$key"\\s*:\\s*"([^"]*)"""".r.findFirstMatchIn(src).map(_.group(1)).getOrElse(throw new RuntimeException(s"Missing $key"))
+    def numField(src: String, key: String): Long =
+      s""""$key"\\s*:\\s*([0-9]+)""".r.findFirstMatchIn(src).map(_.group(1).toLong).getOrElse(throw new RuntimeException(s"Missing $key"))
+
+    val vaultNft   = Base16.decode(strField(fixJson, "vaultNftHex")).get
+    val merkleRoot = Base16.decode(strField(fixJson, "merkleRootHex")).get
+    val vaultTree  = ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(Base16.decode(strField(fixJson, "vaultErgoTreeHex")).get)
+    val inValue    = numField(fixJson, "inputValue")
+    val leafIndex  = numField(fixJson, "leafIndex").toInt
+    val height     = numField(fixJson, "height").toInt
+    val nftTok: (TokenId, Long) = (Digest32Coll @@ vaultNft.toColl, 1L)
+
+    val inputBox = new ErgoBox(
+      inValue,
+      vaultTree,
+      Colls.fromItems(nftTok),
+      Map(R4 -> IntConstant(leafIndex), R5 -> ByteArrayConstant(merkleRoot)),
+      DummyTxId,
+      0.toShort,
+      height - 1
+    )
+
+    // Parse JS-serialized ContextExtension values ("0", "1", "2") via real Sigma ValueSerializer
+    val extBlock = """"extension"\s*:\s*\{([^}]*)\}""".r.findFirstMatchIn(txJson).map(_.group(1)).getOrElse(throw new RuntimeException("Missing extension"))
+    val extPairs = """"(\d+)"\s*:\s*"([0-9a-fA-F]+)"""".r.findAllMatchIn(extBlock).map { m =>
+      val k = m.group(1).toInt.toByte
+      val v = VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
+        ValueSerializer.deserialize(Base16.decode(m.group(2)).get).asInstanceOf[EvaluatedValue[SType]]
+      }
+      k -> v
+    }.toMap
+    val jsExt = ContextExtension(extPairs)
+
+    // Parse JS-serialized outputs array via real ErgoTreeSerializer & ValueSerializer
+    val outSection = txJson.substring(txJson.indexOf("\"outputs\""))
+    val outRegex = """"value"\s*:\s*(\d+)\s*,\s*"ergoTree"\s*:\s*"([0-9a-fA-F]+)"\s*,\s*"creationHeight"\s*:\s*(\d+)\s*,\s*"assets"\s*:\s*\[([^\]]*)\]\s*,\s*"additionalRegisters"\s*:\s*\{([^}]*)\}""".r
+    val jsOutputs = outRegex.findAllMatchIn(outSection).map { m =>
+      val v     = m.group(1).toLong
+      val tree  = ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(Base16.decode(m.group(2)).get)
+      val ch    = m.group(3).toInt
+      val aStr  = m.group(4)
+      val rStr  = m.group(5)
+      val toks = """"tokenId"\s*:\s*"([0-9a-fA-F]+)"\s*,\s*"amount"\s*:\s*(\d+)""".r.findAllMatchIn(aStr).map { tm =>
+        (Digest32Coll @@ Base16.decode(tm.group(1)).get.toColl, tm.group(2).toLong)
+      }.toArray
+      val regs: Map[ErgoBox.NonMandatoryRegisterId, EvaluatedValue[_ <: SType]] =
+        """"R([4-9])"\s*:\s*"([0-9a-fA-F]+)"""".r.findAllMatchIn(rStr).map { rm =>
+          val rid = ErgoBox.registerByIndex(rm.group(1).toInt.toByte).asInstanceOf[ErgoBox.NonMandatoryRegisterId]
+          val rv = VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
+            ValueSerializer.deserialize(Base16.decode(rm.group(2)).get).asInstanceOf[EvaluatedValue[_ <: SType]]
+          }
+          rid -> rv
+        }.toMap
+      new ErgoBoxCandidate(v, tree, ch, Colls.fromArray(toks), regs)
+    }.toIndexedSeq
+
+    require(jsOutputs.nonEmpty, "Failed to parse JS outputs")
+
+    // Verify outputsDigest parity AND full SigmaPropVerifier consensus execution!
+    val jsDigHex    = strField(txJson, "outsDigestHex")
+    val scalaDigHex = Base16.encode(WotsPlus.outputsDigest(jsOutputs))
+    require(jsDigHex.equalsIgnoreCase(scalaDigHex), s"outputsDigest mismatch! JS=$jsDigHex Scala=$scalaDigHex")
+
+    val (ok, cost, proofLen) = verifySpend(inputBox, jsOutputs, height, jsExt)
+    require(ok, "SigmaPropVerifier rejected JS-built transaction!")
+    require(proofLen == 0, s"Expected 0B Schnorr proof, got $proofLen")
+    println(
+      s"JS_TX_VERIFIED_BY_SIGMA_V6_JVM=true | tier=${strField(fixJson, "tierName")} | outputs=${jsOutputs.size} | outsDigestMatch=true | blockCost=$cost (${f"${cost / 10000.0}%.2f"}% of 1M) | schnorrProof=0B"
+    )
   }
 
   private def extBytes(ext: ContextExtension): Int = {

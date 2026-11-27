@@ -1,0 +1,359 @@
+package ergo.quantum
+
+import org.ergoplatform.ErgoBoxCandidate
+import scorex.crypto.hash.Blake2b256
+
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+
+/**
+  * Multi-tier randomized hash-based post-quantum signature engine (WOTS+ w=16 + Tweakable Binary Merkle Tree / XMSS)
+  * built strictly over Blake2b-256 for zero-fork ErgoScript v6 vault contracts.
+  *
+  * Cryptographic design (aligned with RFC 8391 / NIST FIPS 205 principles):
+  * - Three explicit security tiers parameterized by hash output length n in {16, 24, 32} bytes:
+  *     * L1_128 (n = 16 B): 32 msg + 3 csum = 35 chains -> 560 B signature (NIST Level 1; smaller than Falcon-512)
+  *     * L3_192 (n = 24 B): 48 msg + 3 csum = 51 chains -> 1,224 B signature (NIST Level 3; 96-bit Grover preimage)
+  *     * L5_256 (n = 32 B): 64 msg + 3 csum = 67 chains -> 2,144 B signature (NIST Level 5; 128-bit Grover preimage)
+  * - Per-signature message randomizer R (n bytes) mixed into the message hash so security reduces to
+  *   second-preimage resistance rather than collision resistance.
+  * - Tweakable domain separation on every chaining hash AND every Merkle internal node:
+  *   binds (vaultNftId || signerSlot || leafIndex || chainIdx || stepIdx) and (vaultNftId || signerSlot || level || nodeIdx),
+  *   defeating multi-target, cross-vault, cross-guardian, and second-preimage tree-extension attacks.
+  */
+object WotsPlus {
+
+  sealed abstract class SecurityTier(
+      val name: String,
+      val hashLen: Int,
+      val securityLabel: String
+  ) {
+    val w: Int           = 16
+    val maxStep: Int     = w - 1 // 15
+    val msgChains: Int   = hashLen * 2
+    val csumChains: Int  = 3     // max csum <= 64*15 = 960 < 16^3 = 4096
+    val totalChains: Int = msgChains + csumChains
+    val sigBytesLen: Int = totalChains * hashLen
+    val rPlusSigLen: Int = hashLen + sigBytesLen
+
+    def fullWitnessLen(treeDepth: Int): Int = rPlusSigLen + treeDepth * hashLen
+
+    /** Truncate Blake2b-256 to `hashLen` bytes (identity copy for L5_256). */
+    def hashN(input: Array[Byte]): Array[Byte] = {
+      val full = Blake2b256.hash(input)
+      if (hashLen == 32) full else java.util.Arrays.copyOf(full, hashLen)
+    }
+  }
+
+  case object L1_128 extends SecurityTier("L1-128", 16, "128-bit randomized (NIST L1 / 64-bit Grover)")
+  case object L3_192 extends SecurityTier("L3-192", 24, "192-bit randomized (NIST L3 / 96-bit Grover)")
+  case object L5_256 extends SecurityTier("L5-256", 32, "256-bit randomized (NIST L5 / 128-bit Grover)")
+
+  val AllTiers: Seq[SecurityTier] = Seq(L1_128, L3_192, L5_256)
+
+  val OutputsInitSeed: Array[Byte] = Blake2b256.hash("ERGO_PQ_VAULT_OUTS_V2".getBytes("UTF-8"))
+  val WotsDomainTag: Array[Byte]   = "ERGO_PQ_WOTS_V2".getBytes("UTF-8")
+  val CommitDomainTag: Array[Byte] = "ERGO_PQ_COMMIT_V2".getBytes("UTF-8")
+  val LeafPrefix: Byte             = 0x00.toByte
+  val NodePrefix: Byte             = 0x01.toByte
+
+  def longToBytes(v: Long): Array[Byte] =
+    ByteBuffer.allocate(8).putLong(v).array()
+
+  /**
+    * Canonical fold over OUTPUTS matching ErgoScript:
+    *   OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b.bytesWithoutRef) })
+    */
+  def outputsDigest(outputs: Seq[ErgoBoxCandidate]): Array[Byte] =
+    outputs.foldLeft(OutputsInitSeed) { (acc, box) =>
+      Blake2b256.hash(acc ++ box.bytesWithNoRef)
+    }
+
+  /**
+    * Canonical randomized message digest signed by WOTS+ (truncated to tier.hashLen):
+    *   hashN(WotsDomainTag ++ R ++ vaultNftId ++ Array(signerSlot) ++ longToBytes(leafIndex) ++ outsDigest)
+    */
+  def wotsMessageDigest(
+      tier: SecurityTier,
+      randomizerR: Array[Byte],
+      vaultNftId: Array[Byte],
+      signerSlot: Byte,
+      leafIndex: Int,
+      outsDigest: Array[Byte]
+  ): Array[Byte] = {
+    require(randomizerR.length == tier.hashLen, s"Expected ${tier.hashLen}-byte R, got ${randomizerR.length}")
+    tier.hashN(
+      WotsDomainTag ++ randomizerR ++ vaultNftId ++ Array(signerSlot) ++ longToBytes(leafIndex.toLong) ++ outsDigest
+    )
+  }
+
+  /**
+    * Canonical commitment digest for Vault A (Commit-Reveal):
+    *   blake2b256(CommitDomainTag ++ secretS ++ vaultNftId ++ longToBytes(spendNonce) ++ outsDigest)
+    */
+  def commitRevealDigest(
+      secretS: Array[Byte],
+      vaultNftId: Array[Byte],
+      spendNonce: Int,
+      outsDigest: Array[Byte]
+  ): Array[Byte] =
+    Blake2b256.hash(CommitDomainTag ++ secretS ++ vaultNftId ++ longToBytes(spendNonce.toLong) ++ outsDigest)
+
+  /** Extract (2 * hashLen) message nibbles + 3 big-endian checksum nibbles in [0, 15]. */
+  def digestToDigits(tier: SecurityTier, digestN: Array[Byte]): Array[Int] = {
+    require(digestN.length == tier.hashLen, s"Expected ${tier.hashLen}-byte digest, got ${digestN.length}")
+    val digits = new Array[Int](tier.totalChains)
+    var csum   = 0
+    var i      = 0
+    while (i < tier.hashLen) {
+      val u  = digestN(i) & 0xff
+      val hi = u / 16
+      val lo = u % 16
+      digits(2 * i) = hi
+      digits(2 * i + 1) = lo
+      csum += (tier.maxStep - hi) + (tier.maxStep - lo)
+      i += 1
+    }
+    val base = tier.msgChains
+    digits(base) = (csum / 256) % 16
+    digits(base + 1) = (csum / 16) % 16
+    digits(base + 2) = csum % 16
+    digits
+  }
+
+  def seedPrefixFor(vaultNftId: Array[Byte], signerSlot: Byte, leafIndex: Int): Array[Byte] =
+    vaultNftId ++ Array(signerSlot) ++ longToBytes(leafIndex.toLong)
+
+  /** Tweakable single WOTS+ chaining hash step. */
+  def chainStep(
+      tier: SecurityTier,
+      seedPrefix: Array[Byte],
+      chainIdx: Int,
+      stepIdx: Int,
+      value: Array[Byte]
+  ): Array[Byte] = {
+    val buf = new Array[Byte](seedPrefix.length + 2 + value.length)
+    System.arraycopy(seedPrefix, 0, buf, 0, seedPrefix.length)
+    buf(seedPrefix.length) = chainIdx.toByte
+    buf(seedPrefix.length + 1) = stepIdx.toByte
+    System.arraycopy(value, 0, buf, seedPrefix.length + 2, value.length)
+    tier.hashN(buf)
+  }
+
+  def chainAdvance(
+      tier: SecurityTier,
+      seedPrefix: Array[Byte],
+      chainIdx: Int,
+      startStep: Int,
+      endStepExclusive: Int,
+      startVal: Array[Byte]
+  ): Array[Byte] = {
+    var acc = startVal
+    var s   = startStep
+    while (s < endStepExclusive) {
+      acc = chainStep(tier, seedPrefix, chainIdx, s, acc)
+      s += 1
+    }
+    acc
+  }
+
+  /** Deterministically derive all chain secrets for (signerSlot, leafIndex) from masterSeed. */
+  def deriveLeafSecrets(
+      tier: SecurityTier,
+      masterSeed: Array[Byte],
+      vaultNftId: Array[Byte],
+      signerSlot: Byte,
+      leafIndex: Int
+  ): Array[Array[Byte]] = {
+    val prefix = seedPrefixFor(vaultNftId, signerSlot, leafIndex)
+    Array.tabulate(tier.totalChains) { chainIdx =>
+      tier.hashN(masterSeed ++ prefix ++ Array(chainIdx.toByte))
+    }
+  }
+
+  /** Compress all public-key chain endpoints into an n-byte Merkle leaf matching ErgoScript fold. */
+  def compressLeafPk(tier: SecurityTier, seedPrefix: Array[Byte], pubEndpoints: Array[Array[Byte]]): Array[Byte] = {
+    require(pubEndpoints.length == tier.totalChains)
+    val init = Array(LeafPrefix) ++ seedPrefix
+    pubEndpoints.foldLeft(init) { (acc, pkChunk) =>
+      tier.hashN(acc ++ pkChunk)
+    }
+  }
+
+  /** Tweakable Merkle internal node hash binding (vaultNftId || signerSlot || level || parentIdx). */
+  def merkleParentHash(
+      tier: SecurityTier,
+      vaultNftId: Array[Byte],
+      signerSlot: Byte,
+      level: Int,
+      parentIdx: Int,
+      left: Array[Byte],
+      right: Array[Byte]
+  ): Array[Byte] =
+    tier.hashN(
+      Array(NodePrefix) ++ vaultNftId ++ Array(signerSlot, level.toByte) ++
+        longToBytes(parentIdx.toLong) ++ left ++ right
+    )
+
+  def computeLeafHash(
+      tier: SecurityTier,
+      masterSeed: Array[Byte],
+      vaultNftId: Array[Byte],
+      signerSlot: Byte,
+      leafIndex: Int
+  ): Array[Byte] = {
+    val prefix  = seedPrefixFor(vaultNftId, signerSlot, leafIndex)
+    val secrets = deriveLeafSecrets(tier, masterSeed, vaultNftId, signerSlot, leafIndex)
+    val pubEnds = Array.tabulate(tier.totalChains) { i =>
+      chainAdvance(tier, prefix, i, 0, tier.maxStep, secrets(i))
+    }
+    compressLeafPk(tier, prefix, pubEnds)
+  }
+
+  case class SignatureBundle(
+      randomizerR: Array[Byte],
+      sigFlat: Array[Byte],
+      authPathFlat: Array[Byte]
+  ) {
+    /** R ++ sigFlat (used as var 0 for single-signer vaults B & C). */
+    def rAndSig: Array[Byte] = randomizerR ++ sigFlat
+
+    /** R ++ sigFlat ++ authPathFlat (single packed witness used per guardian in Vault D 2-of-3). */
+    def packedAll: Array[Byte] = randomizerR ++ sigFlat ++ authPathFlat
+  }
+
+  case class XmssTree(
+      tier: SecurityTier,
+      depth: Int,
+      masterSeed: Array[Byte],
+      vaultNftId: Array[Byte],
+      signerSlot: Byte,
+      layers: Vector[Vector[Array[Byte]]]
+  ) {
+    val numLeaves: Int    = 1 << depth
+    val root: Array[Byte] = layers.last.head
+
+    def authPath(leafIndex: Int): Array[Byte] = {
+      require(leafIndex >= 0 && leafIndex < numLeaves)
+      val n   = tier.hashLen
+      val out = new Array[Byte](depth * n)
+      var idx = leafIndex
+      var lvl = 0
+      while (lvl < depth) {
+        val sibIdx  = idx ^ 1
+        val sibling = layers(lvl)(sibIdx)
+        System.arraycopy(sibling, 0, out, lvl * n, n)
+        idx = idx >> 1
+        lvl += 1
+      }
+      out
+    }
+
+    /**
+      * Deterministically derive a fresh per-spend randomizer R from (masterSeed, leafIndex, outsDigest)
+      * (hedged deterministic randomness — prevents RNG failure while still randomizing message hashing).
+      */
+    def deriveRandomizer(leafIndex: Int, outsDigest: Array[Byte]): Array[Byte] =
+      tier.hashN("ERGO_PQ_RAND_V2".getBytes("UTF-8") ++ masterSeed ++ seedPrefixFor(vaultNftId, signerSlot, leafIndex) ++ outsDigest)
+
+    /** Sign `outsDigest` using one-time key `leafIndex`. */
+    def signOutputs(leafIndex: Int, outsDigest: Array[Byte]): SignatureBundle = {
+      require(leafIndex >= 0 && leafIndex < numLeaves)
+      val r       = deriveRandomizer(leafIndex, outsDigest)
+      val msgDig  = wotsMessageDigest(tier, r, vaultNftId, signerSlot, leafIndex, outsDigest)
+      val digits  = digestToDigits(tier, msgDig)
+      val prefix  = seedPrefixFor(vaultNftId, signerSlot, leafIndex)
+      val secrets = deriveLeafSecrets(tier, masterSeed, vaultNftId, signerSlot, leafIndex)
+      val n       = tier.hashLen
+      val sigFlat = new Array[Byte](tier.sigBytesLen)
+      var i       = 0
+      while (i < tier.totalChains) {
+        val chunk = chainAdvance(tier, prefix, i, 0, digits(i), secrets(i))
+        System.arraycopy(chunk, 0, sigFlat, i * n, n)
+        i += 1
+      }
+      SignatureBundle(r, sigFlat, authPath(leafIndex))
+    }
+  }
+
+  /** Build a tweakable binary Merkle tree of 2^depth WOTS+ one-time keys. */
+  def buildXmssTree(
+      tier: SecurityTier,
+      depth: Int,
+      masterSeed: Array[Byte],
+      vaultNftId: Array[Byte],
+      signerSlot: Byte = 0.toByte
+  ): XmssTree = {
+    require(depth >= 1 && depth <= 16, s"Supported tree depth 1..16, got $depth")
+    val numLeaves = 1 << depth
+    val leafLayer = (0 until numLeaves).map(idx => computeLeafHash(tier, masterSeed, vaultNftId, signerSlot, idx)).toVector
+    val builder   = Vector.newBuilder[Vector[Array[Byte]]]
+    builder += leafLayer
+    var current = leafLayer
+    var lvl     = 0
+    while (lvl < depth) {
+      val next = (0 until current.length by 2).map { i =>
+        merkleParentHash(tier, vaultNftId, signerSlot, lvl, i / 2, current(i), current(i + 1))
+      }.toVector
+      builder += next
+      current = next
+      lvl += 1
+    }
+    XmssTree(tier, depth, masterSeed, vaultNftId, signerSlot, builder.result())
+  }
+
+  /** Off-chain mirror of the exact ErgoScript verifier (sanity check). */
+  def verifyOffchain(
+      tier: SecurityTier,
+      vaultNftId: Array[Byte],
+      signerSlot: Byte,
+      leafIndex: Int,
+      expectedRoot: Array[Byte],
+      depth: Int,
+      outsDigest: Array[Byte],
+      bundle: SignatureBundle
+  ): Boolean = {
+    val n = tier.hashLen
+    if (
+      bundle.randomizerR.length != n ||
+      bundle.sigFlat.length != tier.sigBytesLen ||
+      bundle.authPathFlat.length != depth * n
+    ) return false
+
+    val msgDig  = wotsMessageDigest(tier, bundle.randomizerR, vaultNftId, signerSlot, leafIndex, outsDigest)
+    val digits  = digestToDigits(tier, msgDig)
+    val prefix  = seedPrefixFor(vaultNftId, signerSlot, leafIndex)
+    val pubEnds = Array.tabulate(tier.totalChains) { i =>
+      val chunk = java.util.Arrays.copyOfRange(bundle.sigFlat, i * n, (i + 1) * n)
+      chainAdvance(tier, prefix, i, digits(i), tier.maxStep, chunk)
+    }
+    var curHash = compressLeafPk(tier, prefix, pubEnds)
+    var curIdx  = leafIndex
+    var lvl     = 0
+    while (lvl < depth) {
+      val sib       = java.util.Arrays.copyOfRange(bundle.authPathFlat, lvl * n, (lvl + 1) * n)
+      val isRight   = (curIdx % 2) == 1
+      val parentIdx = curIdx / 2
+      curHash =
+        if (isRight) merkleParentHash(tier, vaultNftId, signerSlot, lvl, parentIdx, sib, curHash)
+        else merkleParentHash(tier, vaultNftId, signerSlot, lvl, parentIdx, curHash, sib)
+      curIdx = parentIdx
+      lvl += 1
+    }
+    java.util.Arrays.equals(curHash, expectedRoot)
+  }
+
+  def randomBytes(len: Int, seed: Long): Array[Byte] = {
+    val r   = new java.util.Random(seed)
+    val out = new Array[Byte](len)
+    r.nextBytes(out)
+    out
+  }
+
+  def secureRandomBytes(len: Int): Array[Byte] = {
+    val r   = new SecureRandom()
+    val out = new Array[Byte](len)
+    r.nextBytes(out)
+    out
+  }
+}

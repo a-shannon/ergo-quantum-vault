@@ -10,6 +10,18 @@
 
 ---
 
+## Mined & Confirmed On-Chain Post-Quantum Proof (Ergo Testnet Block `#670,037` — `0 B` Schnorr!)
+
+A live **Single-Device Hash Vault (`L1-128`, `1,380 B` Sigma v6 `treeVersion = 3` ErgoTree)** was deployed with a freshly minted singleton NFT (`7cff9d475366163021e9995512c834e69a96f5fa33f48107906d8ed842e2e82f`, XMSS Merkle root `eadd930618a1e74c384927895eefe544`) and spent **twice consecutively with ZERO `secp256k1` / `0 B` Schnorr proof (`proofBytes = ""`)** on the real public Ergo Testnet:
+
+| Step | Real On-Chain Action | Mined Block | Schnorr Proof | Measured Cost | Ergo Testnet Explorer |
+| :---: | :--- | :---: | :---: | :---: | :--- |
+| **PQ-1** | Mint Singleton NFT & Lock `0.20 tERG` (`R4 = 0`) | **`#670,037`** | `56 B` (funding) | `403` | [`ab2dba21…`](https://testnet.ergoplatform.com/en/transactions/ab2dba212b174aefcc46fc51fdfe2bf2b844fad8fd8c8504af374b2d30943351) |
+| **PQ-2** | **Pure Blake2b-256 WOTS+ Partial Spend (Leaf `#0`, `R4: 0 → 1`)** | **`#670,037`** | **`0 B` (`""`)** | **`11,537` (`1.15%`)** | [`bb4162a3…`](https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675) |
+| **PQ-3** | **2nd Consecutive WOTS+ Spend (Leaf `#1`, `R4: 1 → 2`)** | **`#670,037`** | **`0 B` (`""`)** | **`11,742` (`1.17%`)** | [`ef77a683…`](https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b) |
+
+---
+
 ## Why This Matters
 
 Most UTXO and account-based blockchains cannot give users, DAOs, payment channels, atomic swaps, or cross-chain bridges post-quantum spend authorization without a contentious soft/hard fork. Even worse, stateful hash-based signature schemes (WOTS+ / XMSS) normally suffer from three operational bottlenecks: **accidental one-time leaf reuse**, **strictly sequential single-device signing**, and **fixed committees that cannot add/revoke/rotate guardians without redeployment**.

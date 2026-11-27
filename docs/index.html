@@ -447,28 +447,73 @@
 
     <!-- TAB 7: LIVE BROWSER ERGO NODE v6 TRANSACTION BUILDER (PURE JS SDK + LIVE TESTNET / NAUTILUS!) -->
     <section class="panel" id="tab-txsdk">
-      <div class="card" style="border-color:rgba(56,189,248,0.5);">
-        <h2>Live Ergo Testnet &amp; Nautilus EIP-12 Bridge (Zero Backend · Testnet Safety Guard)</h2>
+      <div class="card" style="border-color:rgba(34,197,94,0.55);background:linear-gradient(135deg,rgba(34,197,94,0.09),var(--panel));">
+        <h2>Live Block <code>#670,037</code> Zero-Schnorr PQ Vault Inspector (Read-Only · Zero Private Seed)</h2>
         <p class="sub">
-          Powered by <code>ergo-testnet-kit.js</code> (proven byte-for-byte against Scala <code>sigma-state 6.0.3</code>).
-          Sync live Ergo Testnet height directly into the Scala-proven PQ Tx Builder below, inspect the exact compiled Testnet P2S address on Explorer, and connect <strong>Nautilus (Testnet Only)</strong> to target your real Testnet P2PK recipient address in the WOTS+-signed spend transaction!
+          Inspects the real deployed <strong>Single-Device Hash Vault L1-128</strong> (<code>1,380 B</code>, Singleton NFT <code>7cff9d47…e82f</code>, XMSS Root <code>eadd9306…fe544</code>) that already executed <strong>2 consecutive <code>0 B</code> Schnorr WOTS+ spends</strong> in Block <code>#670,037</code>. Auto-selects the highest Testnet endpoint (local node <code>127.0.0.1:9052</code> or public Explorer) and never exposes any private seed.
         </p>
+        <div id="qvStaleBanner" style="display:none;margin:8px 0 10px;padding:9px 12px;border-radius:8px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.5);color:#fde68a;font-size:0.82rem;"></div>
+        <div id="qvLiveInspector" class="stage-box mono" style="font-size:0.81rem;margin-bottom:10px;">
+          Loading Block #670,037 Post-Quantum Hash Vault state…
+        </div>
         <div class="grid-2" style="margin-bottom:10px;">
           <div>
-            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Ergo Testnet Explorer or Local Node URL:</strong></label>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Ergo Testnet Local Node or Explorer URL (Auto-Failover):</strong></label>
             <input type="text" id="qvApiUrl" value="https://api-testnet.ergoplatform.com" />
           </div>
           <div>
-            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Recipient P2PK Address (optional — overrides demo recipient):</strong></label>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Recipient P2PK Address (auto-filled by Nautilus Testnet):</strong></label>
             <input type="text" id="qvRecipientAddr" placeholder="Connect Nautilus (Testnet) or paste 3W... Testnet P2PK address" />
           </div>
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px; align-items:center;">
-          <button class="btn info" id="qvSyncBtn">Sync Live Testnet Height &amp; Watch Vault Boxes</button>
+          <button class="btn info" id="qvSyncBtn">Auto-Sync Highest Endpoint &amp; Inspect #670,037 Vault</button>
+          <button class="btn" id="qvLocalNodeBtn">Use Local Node (127.0.0.1:9052)</button>
           <button class="btn success" id="qvNautilusBtn">Connect Nautilus (Testnet Only)</button>
           <span id="qvLiveStatus" class="mono" style="font-size:0.82rem;color:var(--blue);"></span>
         </div>
         <div id="qvP2SBox" class="stage-box mono" style="font-size:0.79rem;"></div>
+      </div>
+
+      <div class="card" style="border-color:rgba(56,189,248,0.5);">
+        <h2>Personal 1-Click Testnet PQ Vault (Browser-Local WOTS+ Seed + Nautilus EIP-12)</h2>
+        <p class="sub">
+          Generate your <strong>own</strong> 32-byte WOTS+ master seed locally in your browser (via <code>crypto.getRandomValues</code> — never transmitted).
+          Because the compiled <code>L1-128</code> Sigma v6 ErgoTree stores <code>vaultNftId</code> as Segregated Constant <code>#0</code> (<code>0e20&lt;32B&gt;</code>), this page patches your personal singleton NFT ID (<code>input0.boxId</code>) directly in pure JS to mint &amp; lock your own Testnet PQ Vault via <strong>Nautilus</strong>, then build a real <strong><code>proofBytes = ""</code> (0 B Schnorr!) WOTS+ Leaf #0 Spend</strong>!
+        </p>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Your Local Browser WOTS+ Seed (32 B hex — Testnet Only):</strong></label>
+            <input type="text" id="qvPersonalSeed" />
+          </div>
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Personal Singleton NFT ID (= Nautilus input0.boxId or 64-hex):</strong></label>
+            <input type="text" id="qvPersonalNft" />
+          </div>
+        </div>
+        <div class="grid-3" style="margin-bottom:10px;">
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Lock Amount (Testnet tERG):</strong></label>
+            <input type="text" id="qvPersonalLockErg" value="0.1" />
+          </div>
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Leaf #0 Spend Amount (tERG):</strong></label>
+            <input type="text" id="qvPersonalSpendErg" value="0.04" />
+          </div>
+          <div>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Vault Input BoxId (for Leaf #0 Spend):</strong></label>
+            <input type="text" id="qvPersonalVaultBoxId" placeholder="Auto-filled after Lock or paste boxId" />
+          </div>
+        </div>
+        <div id="qvPersonalSummary" class="stage-box mono" style="font-size:0.79rem;margin-bottom:10px;"></div>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <button class="btn" id="qvGenSeedBtn">Regenerate Random Browser Seed</button>
+          <button class="btn success" id="qvMintLockBtn">1. Mint &amp; Lock Personal PQ Vault (Nautilus Testnet)</button>
+          <button class="btn info" id="qvMintJsonBtn">1b. Export Lock EIP-12 JSON (Offline)</button>
+          <button class="btn primary" id="qvSpendPersonalBtn">2. Sign Leaf #0 (0 B Schnorr WOTS+) JSON</button>
+          <button class="btn" id="qvBroadcastPersonalBtn">2b. Broadcast 0-Schnorr Tx to Node API</button>
+        </div>
+        <div id="qvPersonalStatus" class="mono" style="font-size:0.82rem;color:var(--green);margin-bottom:6px;"></div>
       </div>
 
       <div class="card">
@@ -875,51 +920,248 @@
       }
     };
     let lastBuiltTxStr = "";
+    let lastPersonalSignedTx = null;
+    let qvWalletCtx = null;
+    let qvActiveApi = "https://api-testnet.ergoplatform.com";
     const TN_KIT = window.ErgoTestnetKit;
+    const LIVE_PQ_BLOCK670037 = {
+      nftId: "7cff9d475366163021e9995512c834e69a96f5fa33f48107906d8ed842e2e82f",
+      rootHex: "eadd930618a1e74c384927895eefe544",
+      maxLeaves: 16,
+      knownLeaf: 2,
+      knownValNano: 96000000
+    };
+
+    function patchL1ErgoTreeForNft(nftHex64) {
+      const clean = String(nftHex64 || "").trim().toLowerCase().replace(/^0x/, "");
+      if (!/^[0-9a-f]{64}$/.test(clean)) throw new Error("Singleton NFT ID must be 64 hex chars (32 bytes).");
+      return TX_FIXTURES["L1-128"].vaultErgoTreeHex.replace(TX_FIXTURES["L1-128"].vaultNftHex, clean);
+    }
+
+    const LIVE_PQ_TREE_HEX = patchL1ErgoTreeForNft(LIVE_PQ_BLOCK670037.nftId);
+    const LIVE_PQ_P2S = TN_KIT ? TN_KIT.encodeP2S(LIVE_PQ_TREE_HEX, "testnet") : "";
+
+    function randomHex32() {
+      const b = new Uint8Array(32);
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(b);
+      else for (let i = 0; i < 32; i++) b[i] = Math.floor(Math.random() * 256);
+      return PQ.toHex(b);
+    }
+
+    function renderLiveInspector(boxOpt, heightStr, sourceLabel) {
+      const el = document.getElementById("qvLiveInspector");
+      const exp = TN_KIT ? TN_KIT.TESTNET_EXPLORER_WEB : "https://testnet.ergoplatform.com/en";
+      let leafIdx = LIVE_PQ_BLOCK670037.knownLeaf;
+      let valErg = (LIVE_PQ_BLOCK670037.knownValNano / 1e9).toFixed(4);
+      let boxNote = "Confirmed baseline @ Block #670,037 (sync local Testnet node 127.0.0.1:9052 for live tip UTXO)";
+      if (boxOpt) {
+        try { leafIdx = TN_KIT.Sigma.decodeInt(TN_KIT.regHex(boxOpt, "R4")); } catch (_) {}
+        valErg = (Number(boxOpt.value) / 1e9).toFixed(4);
+        boxNote = `LIVE UNSPENT BOX ${boxOpt.boxId.slice(0, 16)}… (created @ #${boxOpt.creationHeight}, ${sourceLabel})`;
+      }
+      const rem = Math.max(0, LIVE_PQ_BLOCK670037.maxLeaves - leafIdx);
+      const pct = Math.min(100, Math.round((leafIdx / LIVE_PQ_BLOCK670037.maxLeaves) * 100));
+      el.innerHTML =
+        `<div><strong>Block #670,037 Live Hash Vault L1-128 (Read-Only):</strong> <span style="color:var(--green);">${boxNote}</span></div>` +
+        `<div style="margin-top:4px;">Balance: <b>${valErg} tERG</b> · Singleton NFT: <code>${LIVE_PQ_BLOCK670037.nftId.slice(0, 16)}…${LIVE_PQ_BLOCK670037.nftId.slice(-8)}</code> · XMSS Root (R5): <code>${LIVE_PQ_BLOCK670037.rootHex}</code></div>` +
+        `<div style="margin-top:4px;">WOTS+ Leaf Budget (R4): <b>${leafIdx} / ${LIVE_PQ_BLOCK670037.maxLeaves} spent</b> → <b style="color:var(--green);">${rem} one-time keys remaining</b> · <a href="${exp}/addresses/${LIVE_PQ_P2S}" target="_blank" rel="noopener" style="color:var(--blue);">P2S Explorer ↗</a></div>` +
+        `<div style="height:8px;width:100%;background:#182442;border-radius:999px;overflow:hidden;margin-top:6px;border:1px solid #293c66;"><div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#22c55e,#38bdf8);"></div></div>`;
+    }
+
+    function updatePersonalSummary() {
+      const el = document.getElementById("qvPersonalSummary");
+      if (!el || !TN_KIT) return;
+      try {
+        const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
+        const nftHex  = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
+        if (!/^[0-9a-f]{64}$/.test(seedHex) || !/^[0-9a-f]{64}$/.test(nftHex)) {
+          el.textContent = "Enter a 64-hex local seed and 64-hex singleton NFT ID (auto-populated when Nautilus Testnet connects).";
+          return;
+        }
+        const treeHex = patchL1ErgoTreeForNft(nftHex);
+        const p2s = TN_KIT.encodeP2S(treeHex, "testnet");
+        const xmss = PQ.buildXmssTree(PQ.TIERS["L1-128"], 4, PQ.fromHex(seedHex), PQ.fromHex(nftHex), 0);
+        const rootHex = PQ.toHex(xmss.root);
+        el.innerHTML =
+          `<div><strong>Derived Personal L1-128 Vault (1,380 B Sigma v6):</strong> XMSS Merkle Root (R5): <code style="color:var(--green);">${rootHex}</code> (16 one-time WOTS+ keys)</div>` +
+          `<div style="margin-top:4px;">Personal Testnet P2S: <code style="color:var(--muted);">${p2s.slice(0, 56)}…${p2s.slice(-14)}</code></div>`;
+      } catch (e) {
+        el.textContent = "Personal vault derivation note: " + e.message;
+      }
+    }
+
     function renderQvP2S(l1Count = "?", l5Count = "?") {
       if (!TN_KIT) return;
       const p2s1 = TN_KIT.encodeP2S(TX_FIXTURES["L1-128"].vaultErgoTreeHex, "testnet");
       const p2s5 = TN_KIT.encodeP2S(TX_FIXTURES["L5-256"].vaultErgoTreeHex, "testnet");
       const exp = TN_KIT.TESTNET_EXPLORER_WEB;
       document.getElementById("qvP2SBox").innerHTML =
-        `<div><strong>L1-128 Hash Vault Testnet P2S</strong> (Live boxes: <b>${l1Count}</b>) · <a href="${exp}/addresses/${p2s1}" target="_blank" rel="noopener" style="color:var(--blue);">Explorer ↗</a><br><span style="color:var(--muted);">${p2s1.slice(0, 56)}…${p2s1.slice(-14)}</span></div>` +
-        `<div style="margin-top:6px;"><strong>L5-256 Hash Vault Testnet P2S</strong> (Live boxes: <b>${l5Count}</b>) · <a href="${exp}/addresses/${p2s5}" target="_blank" rel="noopener" style="color:var(--blue);">Explorer ↗</a><br><span style="color:var(--muted);">${p2s5.slice(0, 56)}…${p2s5.slice(-14)}</span></div>` +
-        `<div style="margin-top:6px;color:var(--amber);"><strong>Note:</strong> Single-Device Hash Vault binds a unique singleton <code>vaultNft</code> inside its compiled ErgoTree. Use <code>sbt "run keygen ..."</code> to mint a fresh singleton NFT before locking live Testnet funds.</div>`;
+        `<div><strong>CI Fixture L1-128 Testnet P2S</strong> (Live boxes: <b>${l1Count}</b>) · <a href="${exp}/addresses/${p2s1}" target="_blank" rel="noopener" style="color:var(--blue);">Explorer ↗</a><br><span style="color:var(--muted);">${p2s1.slice(0, 56)}…${p2s1.slice(-14)}</span></div>` +
+        `<div style="margin-top:6px;"><strong>CI Fixture L5-256 Testnet P2S</strong> (Live boxes: <b>${l5Count}</b>) · <a href="${exp}/addresses/${p2s5}" target="_blank" rel="noopener" style="color:var(--blue);">Explorer ↗</a><br><span style="color:var(--muted);">${p2s5.slice(0, 56)}…${p2s5.slice(-14)}</span></div>`;
     }
+
     async function syncQvTestnet() {
       if (!TN_KIT) return;
-      const apiBase = document.getElementById("qvApiUrl").value.trim() || TN_KIT.DEFAULT_TESTNET_API;
+      const inputBase = document.getElementById("qvApiUrl").value.trim() || TN_KIT.DEFAULT_TESTNET_API;
+      const staleEl = document.getElementById("qvStaleBanner");
       try {
-        const st = await TN_KIT.fetchNetworkState(apiBase);
+        const st = await TN_KIT.fetchBestNetworkState([inputBase, TN_KIT.DEFAULT_LOCAL_NODE, TN_KIT.DEFAULT_TESTNET_API]);
+        qvActiveApi = st.apiBase;
         document.getElementById("txHeight").value = String(st.height);
-        document.getElementById("qvLiveBadge").textContent = `LIVE Testnet #${st.height.toLocaleString()}`;
+        document.getElementById("qvLiveBadge").textContent = `LIVE Testnet #${st.height.toLocaleString()}${st.isStale ? " (Lag)" : ""}`;
+        if (st.isStale) {
+          staleEl.style.display = "block";
+          staleEl.innerHTML =
+            `<b>⚠ Public Testnet Indexer Lag (${st.lagMinutes} min behind tip):</b> <code>${st.apiBase}</code> is at <code>#${st.height.toLocaleString()}</code>. Click <b>Use Local Node (127.0.0.1:9052)</b> if you run a synced local Testnet node to inspect live Block #670,037+ UTXOs directly.`;
+        } else {
+          staleEl.style.display = "none";
+        }
         const p2s1 = TN_KIT.encodeP2S(TX_FIXTURES["L1-128"].vaultErgoTreeHex, "testnet");
         const p2s5 = TN_KIT.encodeP2S(TX_FIXTURES["L5-256"].vaultErgoTreeHex, "testnet");
-        const [b1, b5] = await Promise.all([
-          TN_KIT.fetchUnspentBoxes(p2s1, apiBase, 5),
-          TN_KIT.fetchUnspentBoxes(p2s5, apiBase, 5)
+        const [livePq, b1, b5] = await Promise.all([
+          TN_KIT.fetchUnspentBoxes(LIVE_PQ_P2S, qvActiveApi, 3).catch(() => ({ total: 0, items: [] })),
+          TN_KIT.fetchUnspentBoxes(p2s1, qvActiveApi, 5).catch(() => ({ total: 0, items: [] })),
+          TN_KIT.fetchUnspentBoxes(p2s5, qvActiveApi, 5).catch(() => ({ total: 0, items: [] }))
         ]);
+        renderLiveInspector(livePq.items && livePq.items[0] ? livePq.items[0] : null, String(st.height), st.source);
         renderQvP2S(b1.total, b5.total);
-        document.getElementById("qvLiveStatus").textContent = `Synced live Testnet height #${st.height.toLocaleString()} (${st.source})!`;
+        document.getElementById("qvLiveStatus").textContent = `Synced highest endpoint ${qvActiveApi} (#${st.height.toLocaleString()}, ${st.source})!`;
         buildBrowserTx();
       } catch (e) {
         document.getElementById("qvLiveBadge").textContent = "Testnet Offline";
         document.getElementById("qvLiveStatus").textContent = "Sync error: " + e.message;
+        renderLiveInspector(null, "?", "offline");
       }
     }
+
     async function connectQvNautilus() {
       if (!TN_KIT) return;
       try {
-        const ctx = await TN_KIT.connectNautilus({ requireTestnet: true });
-        document.getElementById("qvRecipientAddr").value = ctx.changeAddress;
-        if (ctx.height) document.getElementById("txHeight").value = String(ctx.height);
+        qvWalletCtx = await TN_KIT.connectNautilus({ requireTestnet: true });
+        document.getElementById("qvRecipientAddr").value = qvWalletCtx.changeAddress;
+        if (qvWalletCtx.height) document.getElementById("txHeight").value = String(qvWalletCtx.height);
+        if (qvWalletCtx.utxos && qvWalletCtx.utxos.length > 0) {
+          document.getElementById("qvPersonalNft").value = qvWalletCtx.utxos[0].boxId;
+        }
         document.getElementById("qvLiveStatus").textContent =
-          `Nautilus Testnet connected (${ctx.changeAddress.slice(0, 14)}… · ${(Number(ctx.balanceNano)/1e9).toFixed(3)} tERG) — recipient ErgoTree updated!`;
+          `Nautilus Testnet connected (${qvWalletCtx.changeAddress.slice(0, 14)}… · ${(Number(qvWalletCtx.balanceNano)/1e9).toFixed(3)} tERG) — recipient & personal NFT ID auto-filled!`;
+        updatePersonalSummary();
         buildBrowserTx();
       } catch (e) {
         document.getElementById("qvLiveStatus").textContent = e.message;
       }
     }
+
+    async function mintPersonalPqVault(submitViaNautilus) {
+      const statusEl = document.getElementById("qvPersonalStatus");
+      try {
+        const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
+        const lockNano = BigInt(Math.round(Number(document.getElementById("qvPersonalLockErg").value || 0.1) * 1e9));
+        const height = parseInt(document.getElementById("txHeight").value, 10) || 670000;
+        let nftHex = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
+        if (qvWalletCtx && qvWalletCtx.utxos && qvWalletCtx.utxos.length > 0) {
+          nftHex = qvWalletCtx.utxos[0].boxId;
+          document.getElementById("qvPersonalNft").value = nftHex;
+        }
+        const treeHex = patchL1ErgoTreeForNft(nftHex);
+        const xmss = PQ.buildXmssTree(PQ.TIERS["L1-128"], 4, PQ.fromHex(seedHex), PQ.fromHex(nftHex), 0);
+        const registers = {
+          R4: TN_KIT.Sigma.encodeInt(0),
+          R5: TN_KIT.Sigma.encodeByteArray(xmss.root)
+        };
+        let unsignedTx;
+        if (qvWalletCtx) {
+          unsignedTx = TN_KIT.buildEip12LockTx({
+            utxos: qvWalletCtx.utxos,
+            changeAddress: qvWalletCtx.changeAddress,
+            contractErgoTreeHex: treeHex,
+            lockNanoErg: lockNano,
+            registers,
+            creationHeight: height
+          });
+          // Mint singleton NFT (= inputs[0].boxId, amount 1) right inside output[0]!
+          const mintedId = unsignedTx.inputs[0].boxId;
+          unsignedTx.outputs[0].ergoTree = patchL1ErgoTreeForNft(mintedId);
+          unsignedTx.outputs[0].assets = [{ tokenId: mintedId, amount: "1" }];
+          const exactXmss = PQ.buildXmssTree(PQ.TIERS["L1-128"], 4, PQ.fromHex(seedHex), PQ.fromHex(mintedId), 0);
+          unsignedTx.outputs[0].additionalRegisters.R5 = TN_KIT.Sigma.encodeByteArray(exactXmss.root);
+          document.getElementById("qvPersonalNft").value = mintedId;
+          updatePersonalSummary();
+        } else {
+          if (submitViaNautilus) throw new Error("Connect Nautilus (Testnet Only) first before signing.");
+          unsignedTx = {
+            note: "Offline Personal PQ Vault Mint+Lock EIP-12 Preview (connect Nautilus Testnet to auto-select UTXOs)",
+            network: "ergo-testnet",
+            contractP2S: TN_KIT.encodeP2S(treeHex, "testnet"),
+            inputs: [], dataInputs: [],
+            outputs: [{
+              value: lockNano.toString(), ergoTree: treeHex, creationHeight: height,
+              assets: [{ tokenId: nftHex, amount: "1" }], additionalRegisters: registers
+            }]
+          };
+        }
+        lastBuiltTxStr = JSON.stringify(unsignedTx, null, 2);
+        document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
+        statusEl.textContent = `Built Personal PQ Vault Mint+Lock EIP-12 JSON (NFT=${nftHex.slice(0, 12)}…, Root=${PQ.toHex(xmss.root)})!`;
+        if (submitViaNautilus) {
+          const res = await TN_KIT.signAndSubmitNautilus(unsignedTx);
+          statusEl.innerHTML = `✔ MINTED & BROADCAST ON TESTNET! TxId: <a href="${res.explorerUrl}" target="_blank" rel="noopener" style="color:var(--blue);">${res.txId} ↗</a>`;
+        }
+      } catch (e) {
+        statusEl.textContent = "Personal Lock Error: " + e.message;
+      }
+    }
+
+    function buildPersonalZeroSchnorrSpend() {
+      const statusEl = document.getElementById("qvPersonalStatus");
+      try {
+        const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
+        const nftHex  = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
+        const boxId   = (document.getElementById("qvPersonalVaultBoxId").value || "").trim().toLowerCase() || nftHex;
+        const lockNano  = Math.round(Number(document.getElementById("qvPersonalLockErg").value || 0.1) * 1e9);
+        const spendNano = Math.round(Number(document.getElementById("qvPersonalSpendErg").value || 0.04) * 1e9);
+        const feeNano   = 2000000;
+        const height    = parseInt(document.getElementById("txHeight").value, 10) || 670000;
+        const customAddr = (document.getElementById("qvRecipientAddr").value || "").trim();
+        const recipTreeHex = customAddr ? TN_KIT.decodeAddress(customAddr).ergoTreeHex : TX_FIXTURES["L1-128"].recipientErgoTreeHex;
+        const treeHex = patchL1ErgoTreeForNft(nftHex);
+        const built = window.ErgoPqTxSdk.buildAndSignHashVaultTx({
+          tierName: "L1-128",
+          treeDepth: 4,
+          masterSeedHex: seedHex,
+          vaultNftHex: nftHex,
+          vaultErgoTreeHex: treeHex,
+          recipientErgoTreeHex: recipTreeHex,
+          feeErgoTreeHex: TN_KIT.MINER_FEE_ERGO_TREE,
+          inputBoxIdHex: boxId,
+          inputValue: lockNano,
+          leafIndex: 0,
+          sendAmount: spendNano,
+          feeAmount: feeNano,
+          height,
+          isTerminal: false
+        });
+        lastPersonalSignedTx = built.tx;
+        lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
+        document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
+        statusEl.textContent = `✔ Signed Personal Leaf #0 in pure JS! proofBytes="" (0 B Schnorr!) · outsDigest=${built.outsDigestHex.slice(0, 16)}… · Ready to copy or broadcast!`;
+      } catch (e) {
+        statusEl.textContent = "Personal WOTS+ Sign Error: " + e.message;
+      }
+    }
+
+    async function broadcastPersonalZeroSchnorrTx() {
+      const statusEl = document.getElementById("qvPersonalStatus");
+      try {
+        if (!lastPersonalSignedTx) buildPersonalZeroSchnorrSpend();
+        if (!lastPersonalSignedTx) return;
+        const res = await TN_KIT.submitSignedTx(lastPersonalSignedTx, qvActiveApi);
+        statusEl.innerHTML = `✔ ZERO-SCHNORR WOTS+ TX BROADCAST! TxId: <a href="${res.explorerUrl}" target="_blank" rel="noopener" style="color:var(--blue);">${res.txId} ↗</a>`;
+      } catch (e) {
+        statusEl.textContent = "Broadcast response (ensure your personal vault boxId is minted/unspent on the target node): " + e.message;
+      }
+    }
+
     function buildBrowserTx() {
       const t0 = performance.now();
       const tierKey = document.getElementById("txTier").value;
@@ -953,6 +1195,24 @@
         `Built & signed in ${ms} ms (${recipientNote}) · outsDigest=${built.outsDigestHex.slice(0, 16)}… · proofBytes="" (0 B Schnorr!)`;
       document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
     }
+
+    document.getElementById("qvPersonalSeed").value = randomHex32();
+    document.getElementById("qvPersonalNft").value = randomHex32();
+    document.getElementById("qvGenSeedBtn").addEventListener("click", () => {
+      document.getElementById("qvPersonalSeed").value = randomHex32();
+      if (!qvWalletCtx) document.getElementById("qvPersonalNft").value = randomHex32();
+      updatePersonalSummary();
+    });
+    document.getElementById("qvPersonalSeed").addEventListener("input", updatePersonalSummary);
+    document.getElementById("qvPersonalNft").addEventListener("input", updatePersonalSummary);
+    document.getElementById("qvMintLockBtn").addEventListener("click", () => mintPersonalPqVault(true));
+    document.getElementById("qvMintJsonBtn").addEventListener("click", () => mintPersonalPqVault(false));
+    document.getElementById("qvSpendPersonalBtn").addEventListener("click", buildPersonalZeroSchnorrSpend);
+    document.getElementById("qvBroadcastPersonalBtn").addEventListener("click", broadcastPersonalZeroSchnorrTx);
+    document.getElementById("qvLocalNodeBtn").addEventListener("click", () => {
+      document.getElementById("qvApiUrl").value = TN_KIT.DEFAULT_LOCAL_NODE;
+      syncQvTestnet();
+    });
     document.getElementById("qvSyncBtn").addEventListener("click", syncQvTestnet);
     document.getElementById("qvNautilusBtn").addEventListener("click", connectQvNautilus);
     document.getElementById("txBuildBtn").addEventListener("click", buildBrowserTx);
@@ -960,6 +1220,8 @@
       if (navigator.clipboard && lastBuiltTxStr) navigator.clipboard.writeText(lastBuiltTxStr);
       document.getElementById("txMetaInfo").textContent = "Copied Ergo Node v6 Signed Transaction JSON to clipboard!";
     });
+    renderLiveInspector(null, "670037", "baseline");
+    updatePersonalSummary();
     renderQvP2S();
     buildBrowserTx();
     syncQvTestnet();

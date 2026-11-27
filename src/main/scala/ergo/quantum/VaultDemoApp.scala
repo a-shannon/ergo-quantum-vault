@@ -155,7 +155,9 @@ object VaultDemoApp {
       "Vault B (L5-256)"        -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256).stripPrefix("{")),
       "Vault C (Hybrid L5-256)" -> (inlinePreambleWots("  val timelockDelay = 720\n") + QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L5_256).stripPrefix("{")),
       "Vault D 2-of-3 (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.thresholdDaoVaultScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault E 3-of-5 (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.bridgeGuardQuorum3of5Script(WotsPlus.L1_128).stripPrefix("{"))
+      "Vault E 3-of-5 (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.bridgeGuardQuorum3of5Script(WotsPlus.L1_128).stripPrefix("{")),
+      "Vault F AVL+ (L1-128)"   -> (inlinePreambleWots() + QuantumVaultContracts.avlNullifierWotsVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Vault G PQ-HTLC L1-128"  -> (s"""{\n  val outputsInitSeed = fromBase16("$outSeedHex")\n  val wotsDomainTag = fromBase16("$wotsDomHex")\n""" + QuantumVaultContracts.pqHtlcSwapScript(WotsPlus.L1_128).stripPrefix("{"))
     )
 
     contracts.foreach { case (label, src) =>

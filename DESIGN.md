@@ -99,6 +99,26 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
   - `INPUTS(1)` = `NftGatedTreasuryLockScript` verifying `INPUTS.exists(b => b.tokens.size > 0 && b.tokens(0)._1 == guardNftId && b.tokens(0)._2 == 1L)`.
 - **Security property:** All 3 distinct guardians sign `outsDigest` covering **every output** of the 2-input transaction (Guard successor + Treasury Lock Box change + recipient payout). The Lock Box never hardcodes a single key and requires zero redeployment when migrating from `secp256k1` multisig to a pure hash-only post-quantum guard quorum.
 
+### 2.6 Vault F — AVL+ Out-of-Order Multi-Device XMSS Vault
+- **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
+- **Registers:**
+  - `R4: Coll[Byte]` — `merkleRoot` ($n$ bytes, depth-10 XMSS = 1,024 one-time keys partitioned into disjoint ranges across multiple devices)
+  - `R5: AvlTree` — `usedLeavesTree` (`AvlTreeFlags.InsertOnly = 0x01`, `keyLength = 32`, `valueLengthOpt = Some(1)`, 33-byte constant digest)
+  - `R6: Int` — `usedCount` (`0 .. maxLeaves - 1`; enforces `usedCount + 1 < maxLeaves` on partial spends so the final unused key forces clean rotation)
+- **ContextExtension (4 vars):** `0 -> R || sigFlat`, `1 -> pathFlat`, `2 -> avlInsertProof`, `3 -> packedMeta: Long = leafIdx * 2L + isTerminal`.
+- **Consensus nullifier invariant:** On **both** partial and terminal spends, the script computes `nullifierKey = blake2b256(vaultNftId ++ longToByteArray(leafIdx.toLong))` and evaluates `usedLeavesTree.insert(Coll((nullifierKey, Coll(1.toByte))), avlProof)`. Under Sigma v6 (`treeVersion = 3`), inserting a duplicate key returns `None`, permanently preventing leaf replay across arbitrary out-of-order spends (`#777 -> #3 -> #512`) while preserving exact `digest`, `flags`, `keyLength`, and `valueLengthOpt` via `succ.R5[AvlTree].get == nextTree`.
+
+### 2.7 Vault G — Pure Hash-Only Post-Quantum Atomic Swap (PQ-HTLC)
+- **Single-use box (no Merkle tree or singleton NFT needed):**
+  - `R4: Coll[Byte]` — `swapHash = blake2b256(swapPreimage)` (32 bytes)
+  - `R5: Coll[Byte]` — `receiverWotsPkLeaf` ($n$ bytes, `roleSlot = 0`)
+  - `R6: Coll[Byte]` — `senderWotsPkLeaf` ($n$ bytes, `roleSlot = 1`)
+  - `R7: Int` — `refundDeadline`
+- **ContextExtension (2 vars):** `0 -> R || sigFlat`, `1 -> swapPreimage` (`32 B` for Claim, `0 B` for Refund).
+- **Resolving the `SELF.id` chicken-and-egg dependency:** Because `R5` and `R6` are hashed inside `SELF.id`, key derivation (`seedPrefix = swapHash ++ Coll(roleSlot) ++ be64(0)`) anchors to `swapHash` (known pre-funding), while the spend-time message digest additionally binds `SELF.id`:
+  $$M = H_n(\text{"ERGO\_PQ\_WOTS\_V2"} \parallel R \parallel \text{SELF.id} \parallel \text{seedPrefix} \parallel \text{outsDigest})$$
+  This guarantees cross-HTLC replay is impossible even when two HTLC boxes share the same `swapHash`.
+
 ---
 
 ## 3. Storage-Rent Refresh & Anti-Backdating Rule

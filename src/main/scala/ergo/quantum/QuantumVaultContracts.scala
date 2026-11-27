@@ -740,6 +740,238 @@ object QuantumVaultContracts {
        |}""".stripMargin
   }
 
+  // =================================================================================================
+  // VAULT F: AVL+ Out-of-Order Multi-Device Stateful WOTS+ / XMSS Vault
+  // =================================================================================================
+  // Solves XMSS's classic sequential-signing bottleneck using Ergo's native consensus AvlTree!
+  // Multiple independent devices (e.g., Laptop: leaves 0..255, Hardware Safe: 256..511,
+  // Watchtower: 512..1023) can spend in ANY order with ZERO off-chain state sync!
+  //
+  // Registers on Vault Box (carries singleton NFT in tokens(0)):
+  //   R4: Coll[Byte] merkleRoot      (n-byte XMSS Merkle root of 2^treeDepth WOTS+ keys)
+  //   R5: AvlTree    usedLeavesTree  (InsertOnly 0x01, keyLength = 32, valueLengthOpt = Some(1))
+  //   R6: Int        usedCount       (total consumed leaves; enforces usedCount + 1 < maxLeaves)
+  //
+  // Context extension vars (strictly <= 4 vars):
+  //   var 0: Coll[Byte] rAndSig       (n-byte randomizer R ++ sigFlat)
+  //   var 1: Coll[Byte] pathFlat      (treeDepth * n bytes Merkle authentication path)
+  //   var 2: Coll[Byte] avlProof      (BatchAVLProver serialized insert proof)
+  //   var 3: Long       packedMeta    = leafIdx.toLong * 2L + isTerminal.toLong
+  // =================================================================================================
+  def avlNullifierWotsVaultScript(tier: WotsPlus.SecurityTier): String =
+    s"""{
+       |  val hasSelfNft =
+       |    SELF.tokens.size > 0 &&
+       |    SELF.tokens(0)._1 == vaultNftId &&
+       |    SELF.tokens(0)._2 == 1L
+       |
+       |  val merkleRoot     = SELF.R4[Coll[Byte]].get
+       |  val usedLeavesTree = SELF.R5[AvlTree].get
+       |  val usedCount      = SELF.R6[Int].get
+       |
+       |  val hasSucc = OUTPUTS.size > 0
+       |  val succ    = if (hasSucc) OUTPUTS(0) else SELF
+       |
+       |  val succCoreOk =
+       |    hasSucc &&
+       |    succ.propositionBytes == SELF.propositionBytes &&
+       |    succ.tokens.size > 0 &&
+       |    succ.tokens(0)._1 == vaultNftId &&
+       |    succ.tokens(0)._2 == 1L &&
+       |    succ.R4[Coll[Byte]].isDefined &&
+       |    succ.R5[AvlTree].isDefined &&
+       |    succ.R6[Int].isDefined
+       |
+       |  // Branch 1: Permissionless Storage-Rent Refresh / Top-Up (preserves exact AvlTree & usedCount!)
+       |  val isRefreshOrTopUp =
+       |    hasSelfNft &&
+       |    succCoreOk &&
+       |    succ.tokens == SELF.tokens &&
+       |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.R4[Coll[Byte]].get == merkleRoot &&
+       |    succ.R5[AvlTree].get == usedLeavesTree &&
+       |    succ.R6[Int].get == usedCount &&
+       |    (
+       |      succ.value >= SELF.value + minTopUp ||
+       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
+       |    )
+       |
+       |  // Branch 2: Out-of-Order Multi-Device WOTS+ Spend with Consensus AVL+ Nullifier Insertion
+       |  val hasVars =
+       |    getVar[Coll[Byte]](0).isDefined &&
+       |    getVar[Coll[Byte]](1).isDefined &&
+       |    getVar[Coll[Byte]](2).isDefined &&
+       |    getVar[Long](3).isDefined
+       |
+       |  val isAvlWotsSpend = if (!isRefreshOrTopUp && hasSelfNft && hasVars) {
+       |    val packedMeta = getVar[Long](3).get
+       |    val metaValid  = packedMeta >= 0L
+       |    val leafIdx    = (packedMeta / 2L).toInt
+       |    val isTerminal = (packedMeta % 2L).toByte
+       |
+       |    if (metaValid && leafIdx >= 0 && leafIdx < maxLeaves) {
+       |      val avlProof     = getVar[Coll[Byte]](2).get
+       |      val nullifierKey = blake2b256(vaultNftId ++ longToByteArray(leafIdx.toLong))
+       |      // Consensus AVL+ insert: FAILS (returns None) if leafIdx was EVER used before!
+       |      val nextTreeOpt  = usedLeavesTree.insert(Coll((nullifierKey, Coll(1.toByte))), avlProof)
+       |
+       |      if (nextTreeOpt.isDefined) {
+       |        val nextTree = nextTreeOpt.get
+       |        val continuationOk = if (isTerminal == 1.toByte) {
+       |          true
+       |        } else if (isTerminal == 0.toByte) {
+       |          usedCount + 1 < maxLeaves &&
+       |          succCoreOk &&
+       |          succ.R4[Coll[Byte]].get == merkleRoot &&
+       |          succ.R5[AvlTree].get == nextTree &&
+       |          succ.R6[Int].get == usedCount + 1
+       |        } else {
+       |          false
+       |        }
+       |
+       |        if (continuationOk) {
+       |          val outsDigest = OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |            blake2b256(acc ++ b.bytesWithoutRef)
+       |          })
+       |          val wRAndSig      = getVar[Coll[Byte]](0).get
+       |          val wPathFlat     = getVar[Coll[Byte]](1).get
+       |          val wSignerSlot   = 0.toByte
+       |          val wLeafIdx      = leafIdx
+       |          val wExpectedRoot = merkleRoot
+       |${wotsCheckExpr(tier, "          ")}
+       |        } else {
+       |          false
+       |        }
+       |      } else {
+       |        false
+       |      }
+       |    } else {
+       |      false
+       |    }
+       |  } else {
+       |    false
+       |  }
+       |
+       |  sigmaProp(isRefreshOrTopUp || isAvlWotsSpend)
+       |}""".stripMargin
+
+  // =================================================================================================
+  // VAULT G: Pure Hash-Only Post-Quantum Atomic Swap (PQ-HTLC — Zero secp256k1, Zero Merkle Tree!)
+  // =================================================================================================
+  // Single-use cross-chain or on-chain atomic swap box protected strictly by Blake2b-256 WOTS+.
+  // Registers:
+  //   R4: Coll[Byte] swapHash           = blake2b256(swapPreimage) (32 bytes)
+  //   R5: Coll[Byte] receiverWotsPkLeaf = n-byte 1-time WOTS+ public key (roleSlot = 0)
+  //   R6: Coll[Byte] senderWotsPkLeaf   = n-byte 1-time WOTS+ public key (roleSlot = 1)
+  //   R7: Int        refundDeadline     = block height after which sender can reclaim
+  // Context extension vars (only 2 vars!):
+  //   var 0: Coll[Byte] rAndSig      (n-byte randomizer R ++ sigFlat)
+  //   var 1: Coll[Byte] swapPreimage (32 bytes for Claim; empty Coll[Byte]() for Refund)
+  // =================================================================================================
+  def pqHtlcSwapScript(tier: WotsPlus.SecurityTier): String = {
+    val n          = tier.hashLen
+    val msgChains  = tier.msgChains
+    val rPlusSig   = tier.rPlusSigLen
+    val byteIdxLit = (0 until n).mkString(", ")
+    def h(expr: String): String =
+      if (n == 32) s"blake2b256($expr)" else s"blake2b256($expr).slice(0, $n)"
+
+    s"""{
+       |  val swapHash           = SELF.R4[Coll[Byte]].get
+       |  val receiverWotsPkLeaf = SELF.R5[Coll[Byte]].get
+       |  val senderWotsPkLeaf   = SELF.R6[Coll[Byte]].get
+       |  val refundDeadline     = SELF.R7[Int].get
+       |
+       |  val hasVars =
+       |    getVar[Coll[Byte]](0).isDefined &&
+       |    getVar[Coll[Byte]](1).isDefined
+       |
+       |  val validSwap = if (hasVars) {
+       |    val rAndSig      = getVar[Coll[Byte]](0).get
+       |    val swapPreimage = getVar[Coll[Byte]](1).get
+       |
+       |    val isClaim  = swapPreimage.size == 32 && blake2b256(swapPreimage) == swapHash
+       |    val isRefund = swapPreimage.size == 0 && HEIGHT >= refundDeadline
+       |
+       |    if ((isClaim || isRefund) && rAndSig.size == $rPlusSig) {
+       |      val roleSlot   = if (isClaim) 0.toByte else 1.toByte
+       |      val expectedPk = if (isClaim) receiverWotsPkLeaf else senderWotsPkLeaf
+       |
+       |      if (expectedPk.size == $n) {
+       |        val outsDigest = OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |          blake2b256(acc ++ b.bytesWithoutRef)
+       |        })
+       |
+       |        // Key derivation anchors to swapHash (known pre-funding); msgDigest binds SELF.id (prevents cross-HTLC replay!)
+       |        val randR      = rAndSig.slice(0, $n)
+       |        val sigFlat    = rAndSig.slice($n, $rPlusSig)
+       |        val seedPrefix = swapHash ++ Coll(roleSlot) ++ longToByteArray(0L)
+       |        val msgDigest  = ${h("wotsDomainTag ++ randR ++ SELF.id ++ seedPrefix ++ outsDigest")}
+       |
+       |        val byteIndices = Coll($byteIdxLit)
+       |        val stepIndices = Coll(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)
+       |        val leafInit    = Coll(0.toByte) ++ seedPrefix
+       |
+       |        val msgRes = byteIndices.fold((leafInit, 0), { (st: (Coll[Byte], Int), byteIdx: Int) =>
+       |          val leafAcc0 = st._1
+       |          val csum0    = st._2
+       |          val rawB     = msgDigest(byteIdx)
+       |          val u        = if (rawB < 0) rawB.toInt + 256 else rawB.toInt
+       |          val hi       = u / 16
+       |          val lo       = u % 16
+       |          val cIdxHi   = byteIdx * 2
+       |          val sigHi    = sigFlat.slice(cIdxHi * $n, (cIdxHi + 1) * $n)
+       |          val pkHi     = stepIndices.fold(sigHi, { (cur: Coll[Byte], s: Int) =>
+       |            if (s >= hi) ${h("seedPrefix ++ Coll(cIdxHi.toByte, s.toByte) ++ cur")} else cur
+       |          })
+       |          val leafAcc1 = ${h("leafAcc0 ++ pkHi")}
+       |          val cIdxLo   = cIdxHi + 1
+       |          val sigLo    = sigFlat.slice(cIdxLo * $n, (cIdxLo + 1) * $n)
+       |          val pkLo     = stepIndices.fold(sigLo, { (cur: Coll[Byte], s: Int) =>
+       |            if (s >= lo) ${h("seedPrefix ++ Coll(cIdxLo.toByte, s.toByte) ++ cur")} else cur
+       |          })
+       |          val leafAcc2 = ${h("leafAcc1 ++ pkLo")}
+       |          (leafAcc2, csum0 + (15 - hi) + (15 - lo))
+       |        })
+       |
+       |        val leafAccAfterMsg = msgRes._1
+       |        val csum            = msgRes._2
+       |        val csDigits        = Coll((csum / 256) % 16, (csum / 16) % 16, csum % 16)
+       |        val csPositions     = Coll(0, 1, 2)
+       |
+       |        val leafHash = csPositions.fold(leafAccAfterMsg, { (acc: Coll[Byte], pos: Int) =>
+       |          val d    = csDigits(pos)
+       |          val cIdx = $msgChains + pos
+       |          val sigC = sigFlat.slice(cIdx * $n, (cIdx + 1) * $n)
+       |          val pkC  = stepIndices.fold(sigC, { (cur: Coll[Byte], s: Int) =>
+       |            if (s >= d) ${h("seedPrefix ++ Coll(cIdx.toByte, s.toByte) ++ cur")} else cur
+       |          })
+       |          ${h("acc ++ pkC")}
+       |        })
+       |
+       |        leafHash == expectedPk
+       |      } else {
+       |        false
+       |      }
+       |    } else {
+       |      false
+       |    }
+       |  } else {
+       |    false
+       |  }
+       |
+       |  sigmaProp(validSwap)
+       |}""".stripMargin
+  }
+
+  def pqHtlcEnv(): ScriptEnv = {
+    import sigma.Extensions.ArrayOps
+    Map(
+      "outputsInitSeed" -> CAnyValue(WotsPlus.OutputsInitSeed.toColl),
+      "wotsDomainTag"   -> CAnyValue(WotsPlus.WotsDomainTag.toColl)
+    )
+  }
+
   def nftGatedLockEnv(guardNftId: Array[Byte]): ScriptEnv = {
     import sigma.Extensions.ArrayOps
     Map("guardNftId" -> CAnyValue(guardNftId.toColl))

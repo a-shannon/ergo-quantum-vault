@@ -210,6 +210,48 @@ object WotsPlus {
     compressLeafPk(tier, prefix, pubEnds)
   }
 
+  /**
+    * Single-use WOTS+ public key leaf for 1-time boxes (e.g., Vault G PQ-HTLC Atomic Swap)
+    * where no Merkle tree is required. Anchors key derivation to `swapAnchor` (e.g., `swapHash`,
+    * known before box creation) and `roleSlot` (0 = claim receiver, 1 = refund sender).
+    */
+  def computeOneTimeLeafPk(
+      tier: SecurityTier,
+      secretSeed: Array[Byte],
+      swapAnchor: Array[Byte],
+      roleSlot: Byte
+  ): Array[Byte] =
+    computeLeafHash(tier, secretSeed, swapAnchor, roleSlot, leafIndex = 0)
+
+  /**
+    * Sign `outsDigest` for a specific HTLC `boxId` using a single-use WOTS+ key.
+    * Chain tweak uses `swapAnchor` (known at keygen); message digest additionally binds `boxId`
+    * (`SELF.id`) to prevent cross-box replay even if two HTLCs share the same `swapHash`.
+    */
+  def signOneTimeLeaf(
+      tier: SecurityTier,
+      secretSeed: Array[Byte],
+      swapAnchor: Array[Byte],
+      boxId: Array[Byte],
+      roleSlot: Byte,
+      outsDigest: Array[Byte]
+  ): Array[Byte] = {
+    val prefix  = seedPrefixFor(swapAnchor, roleSlot, 0)
+    val r       = tier.hashN("ERGO_PQ_RAND_V2".getBytes("UTF-8") ++ secretSeed ++ boxId ++ prefix ++ outsDigest)
+    val msgDig  = tier.hashN(WotsDomainTag ++ r ++ boxId ++ prefix ++ outsDigest)
+    val digits  = digestToDigits(tier, msgDig)
+    val secrets = deriveLeafSecrets(tier, secretSeed, swapAnchor, roleSlot, 0)
+    val n       = tier.hashLen
+    val sigFlat = new Array[Byte](tier.sigBytesLen)
+    var i       = 0
+    while (i < tier.totalChains) {
+      val chunk = chainAdvance(tier, prefix, i, 0, digits(i), secrets(i))
+      System.arraycopy(chunk, 0, sigFlat, i * n, n)
+      i += 1
+    }
+    r ++ sigFlat
+  }
+
   case class SignatureBundle(
       randomizerR: Array[Byte],
       sigFlat: Array[Byte],

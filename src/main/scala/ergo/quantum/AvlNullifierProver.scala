@@ -9,7 +9,7 @@ import sigma.data.{AvlTreeData, AvlTreeFlags}
 import scala.util.Try
 
 /**
-  * Off-chain AVL+ authenticated nullifier tree manager for Vault F (Out-of-Order Multi-Device XMSS).
+  * Off-chain AVL+ authenticated nullifier tree manager for the Multi-Device Hash Vault (Out-of-Order XMSS).
   *
   * Parameters pinned to exact Ergo Sigma v6 consensus rules:
   *   - Hash: Blake2b-256

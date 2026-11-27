@@ -5,7 +5,7 @@
  *   - Unsigned VLQ & ZigZag32 / ZigZag64 codecs
  *   - Sigma `ValueSerializer` constants (SByte, SInt, SLong, Coll[Byte], Coll[Int], Coll[Long])
  *   - `ErgoBoxCandidate.bytesWithoutRef` canonical serializer (for exact `WotsPlus.outputsDigest`)
- *   - Complete Ergo Node v6 `/transactions` Signed Transaction JSON builder for Vault B & Vault G
+ *   - Complete Ergo Node v6 `/transactions` Signed Transaction JSON builder for Single-Device Hash Vault & Atomic Swap Escrow
  *
  * Proven end-to-end in CI: transactions built and signed 100% by this pure JavaScript module
  * are parsed and cryptographically verified by Ergo's real Scala `SigmaPropVerifier` (`sigma-state 6.0.3`)!
@@ -144,10 +144,10 @@
   }
 
   /**
-   * Build and sign a complete Vault B (Stateful WOTS+ / XMSS) Ergo Node v6 `/transactions` JSON
+   * Build and sign a complete Single-Device Hash Vault (Stateful WOTS+ / XMSS) Ergo Node v6 `/transactions` JSON
    * completely in pure JavaScript (zero Scala / zero WASM / zero external dependencies!).
    */
-  function buildAndSignVaultBTx(params) {
+  function buildAndSignHashVaultTx(params) {
     const pq = getPq();
     const tier = pq.TIERS[params.tierName];
     if (!tier) throw new Error("Unknown tier: " + params.tierName);
@@ -241,7 +241,7 @@
     encodeLongArrayConst,
     serializeBoxCandidateBytesWithoutRef,
     computeOutputsDigest,
-    buildAndSignVaultBTx
+    buildAndSignHashVaultTx
   };
 
   if (typeof module !== "undefined" && module.exports) {

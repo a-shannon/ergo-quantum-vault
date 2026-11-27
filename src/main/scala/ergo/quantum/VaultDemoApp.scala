@@ -19,8 +19,8 @@ import java.nio.file.Paths
 
 /**
   * Multi-command Ergo Zero-Fork Quantum Vault CLI (`sbt run` / `sbt "run <cmd> ..."`):
-  *   - `demo` (default): compiles Vaults A-E (mainnet P2S), simulates 'The Day secp256k1 Broke' with
-  *     EscapeWatchtower, runs 2-of-3 PQ DAO spend, and simulates zero-downtime Bridge Guard rotation!
+  *   - `demo` (default): compiles core PQ architectures (mainnet P2S), simulates 'The Day secp256k1 Broke' with
+  *     EscapeWatchtower (Hybrid Escape Vault -> Single-Device Hash Vault), runs Fixed 2-of-3 DAO spend, and more!
   *   - `keygen <outDir> <L1-128|L3-192|L5-256> <passphrase> [vaultNftHex]`:
   *     generates an AES-256-GCM encrypted XMSS keystore + public watch-only Vault Descriptor JSON.
   *   - `verify-backup <dir> <passphrase>`:
@@ -69,7 +69,7 @@ object VaultDemoApp {
       QuantumVaultContracts.wotsEnv(vaultNft, TreeDepth)
     )
     val desc = EncryptedXmssKeystore.WatchOnlyDescriptor(
-      vaultType = "VaultB-StatefulWOTS+",
+      vaultType = "SingleDeviceHashVault",
       tierName = tier.name,
       treeDepth = TreeDepth,
       maxLeaves = 1 << TreeDepth,
@@ -152,22 +152,22 @@ object VaultDemoApp {
 
     val chStateTagHex = Base16.encode(WotsPlus.ChannelStateTag)
     val contracts: Seq[(String, String)] = Seq(
-      "NftGatedTreasuryLock"    -> lockSrc,
-      "Vault A (Commit-Reveal)" -> vaultASrc,
-      "Vault B (L1-128)"        -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault B (L3-192)"        -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L3_192).stripPrefix("{")),
-      "Vault B (L5-256)"        -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256).stripPrefix("{")),
-      "Vault C (Hybrid L5-256)" -> (inlinePreambleWots("  val timelockDelay = 720\n") + QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L5_256).stripPrefix("{")),
-      "Vault D 2-of-3 (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.thresholdDaoVaultScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault E 3-of-5 (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.bridgeGuardQuorum3of5Script(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault F AVL+ (L1-128)"   -> (inlinePreambleWots() + QuantumVaultContracts.avlNullifierWotsVaultScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault G PQ-HTLC L1-128"  -> (s"""{\n  val outputsInitSeed = fromBase16("$outSeedHex")\n  val wotsDomainTag = fromBase16("$wotsDomHex")\n""" + QuantumVaultContracts.pqHtlcSwapScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault H DynDAO (L1-128)" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault H DynDAO (L5-256)" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L5_256).stripPrefix("{")),
-      "Vault I Eltoo (L1-128)"  -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault I Eltoo (L5-256)"  -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L5_256).stripPrefix("{")),
-      "Vault J Inherit (L1)"    -> (inlinePreambleWots("  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Vault J Inherit (L5)"    -> (inlinePreambleWots("  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L5_256).stripPrefix("{"))
+      "NftGatedTreasuryLock"     -> lockSrc,
+      "Commit-Reveal Vault"      -> vaultASrc,
+      "Single-Device Hash (L1)"  -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Single-Device Hash (L3)"  -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L3_192).stripPrefix("{")),
+      "Single-Device Hash (L5)"  -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256).stripPrefix("{")),
+      "Hybrid Escape Vault (L5)" -> (inlinePreambleWots("  val timelockDelay = 720\n") + QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L5_256).stripPrefix("{")),
+      "Fixed 2-of-3 DAO (L1)"    -> (inlinePreambleWots() + QuantumVaultContracts.thresholdDaoVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "3-of-5 Bridge Guard (L1)" -> (inlinePreambleWots() + QuantumVaultContracts.bridgeGuardQuorum3of5Script(WotsPlus.L1_128).stripPrefix("{")),
+      "Multi-Device Hash (L1)"   -> (inlinePreambleWots() + QuantumVaultContracts.avlNullifierWotsVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Atomic Swap Escrow (L1)"  -> (s"""{\n  val outputsInitSeed = fromBase16("$outSeedHex")\n  val wotsDomainTag = fromBase16("$wotsDomHex")\n""" + QuantumVaultContracts.pqHtlcSwapScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Dynamic Unlimited DAO L1" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Dynamic Unlimited DAO L5" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L5_256).stripPrefix("{")),
+      "Eltoo Payment Channel L1" -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Eltoo Payment Channel L5" -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L5_256).stripPrefix("{")),
+      "Inheritance Vault (L1)"   -> (inlinePreambleWots("  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Inheritance Vault (L5)"   -> (inlinePreambleWots("  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L5_256).stripPrefix("{"))
     )
 
     contracts.foreach { case (label, src) =>
@@ -226,7 +226,7 @@ object VaultDemoApp {
   }
 
   /**
-    * Export a Vault B UTXO fixture JSON so the pure-JS browser SDK (`docs/ergo-pq-tx-sdk.js`)
+    * Export a Single-Device Hash Vault UTXO fixture JSON so the pure-JS browser SDK (`docs/ergo-pq-tx-sdk.js`)
     * can construct and sign a complete Ergo Node v6 transaction without touching Scala/JVM.
     */
   private def runExportJsTxFixture(args: Array[String]): Unit = {
@@ -422,7 +422,7 @@ object VaultDemoApp {
       QuantumVaultContracts.CommitRevealVaultScript,
       QuantumVaultContracts.commitRevealEnv(sampleNft)
     )
-    println(f"[Vault A: Commit-Reveal]      ErgoTree = ${bytesA.length}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeA, mainnet = true).take(26)}...")
+    println(f"[Commit-Reveal Vault]         ErgoTree = ${bytesA.length}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeA, mainnet = true).take(26)}...")
 
     WotsPlus.AllTiers.foreach { tier =>
       val (treeB, bytesB) = QuantumVaultContracts.compileV6(
@@ -430,7 +430,7 @@ object VaultDemoApp {
         QuantumVaultContracts.wotsEnv(sampleNft, TreeDepth)
       )
       println(
-        f"[Vault B: Stateful ${tier.name}%-6s]    ErgoTree = ${bytesB.length}%4d B | Sig = ${tier.sigBytesLen}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeB, mainnet = true).take(26)}..."
+        f"[Single-Device Hash ${tier.name}%-6s]   ErgoTree = ${bytesB.length}%4d B | Sig = ${tier.sigBytesLen}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeB, mainnet = true).take(26)}..."
       )
     }
 
@@ -438,14 +438,14 @@ object VaultDemoApp {
       QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L5_256),
       QuantumVaultContracts.hybridVaultEnv(sampleNft, TreeDepth)
     )
-    println(f"[Vault C: Hybrid Veto L5-256] ErgoTree = ${bytesC.length}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeC, mainnet = true).take(26)}...")
+    println(f"[Hybrid Escape Vault L5-256]  ErgoTree = ${bytesC.length}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeC, mainnet = true).take(26)}...")
 
     Seq(WotsPlus.L1_128, WotsPlus.L3_192).foreach { tier =>
       val (treeD, bytesD) = QuantumVaultContracts.compileV6(
         QuantumVaultContracts.thresholdDaoVaultScript(tier),
         QuantumVaultContracts.wotsEnv(sampleNft, TreeDepth)
       )
-      println(f"[Vault D: 2-of-3 DAO ${tier.name}%-6s]  ErgoTree = ${bytesD.length}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeD, mainnet = true).take(26)}...")
+      println(f"[Fixed 2-of-3 DAO ${tier.name}%-6s]     ErgoTree = ${bytesD.length}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeD, mainnet = true).take(26)}...")
     }
 
     Seq(WotsPlus.L1_128, WotsPlus.L3_192).foreach { tier =>
@@ -453,7 +453,7 @@ object VaultDemoApp {
         QuantumVaultContracts.bridgeGuardQuorum3of5Script(tier),
         QuantumVaultContracts.wotsEnv(sampleNft, TreeDepth)
       )
-      println(f"[Vault E: 3-of-5 Brg ${tier.name}%-6s]  ErgoTree = ${bytesE.length}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeE, mainnet = true).take(26)}...")
+      println(f"[3-of-5 Bridge Guard ${tier.name}%-6s]  ErgoTree = ${bytesE.length}%4d B | Mainnet P2S: ${QuantumVaultContracts.p2sAddress(treeE, mainnet = true).take(26)}...")
     }
 
     println()
@@ -494,10 +494,10 @@ object VaultDemoApp {
       .evaluateAndProtect(trappedBox, h0 + 3, Set.empty, ksC, pass, treeBL5, xmssB.root)
       .get
       .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
-    println(s"  2) Watchtower fires hash-only PQ Panic Button 3 blocks later: cost=${rescued.verifyBlockCost}, schnorrProof=0B -> 1,000 ERG RESCUED into pure Vault B!")
+    println(s"  2) Watchtower fires hash-only PQ Panic Button 3 blocks later: cost=${rescued.verifyBlockCost}, schnorrProof=0B -> 1,000 ERG RESCUED into Single-Device Hash Vault!")
 
     println()
-    println("--- Live Simulation 2: 2-of-3 Post-Quantum DAO Treasury (Vault D @ L1-128, zero ECC/Paillier!) ---")
+    println("--- Live Simulation 2: Fixed 2-of-3 Post-Quantum DAO Treasury (L1-128, zero ECC/Paillier!) ---")
     val daoNft = WotsPlus.randomBytes(32, 3030L)
     val (treeDL1, _) = QuantumVaultContracts.compileV6(
       QuantumVaultContracts.thresholdDaoVaultScript(WotsPlus.L1_128),

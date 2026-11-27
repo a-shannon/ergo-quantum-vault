@@ -23,10 +23,10 @@ import java.nio.file.Files
   * End-to-end operational hardening test suite proving:
   *   1. EncryptedXmssKeystore: AES-256-GCM + PBKDF2-SHA256 round-trip, AAD tamper rejection,
   *      wrong-passphrase rejection, and persistent same-leaf anti-double-signing lock.
-  *   2. EscapeWatchtower: autonomous Hybrid Vault C protection (resting, storage-rent refresh,
-  *      authorized withdrawal, and live secp256k1 compromise -> instant PQ WOTS+ rescue to Vault B).
+  *   2. EscapeWatchtower: autonomous Hybrid Escape Vault protection (resting, storage-rent refresh,
+  *      authorized withdrawal, and live secp256k1 compromise -> instant PQ WOTS+ rescue to Single-Device Hash Vault).
   *   3. Live Zero-Downtime Bridge Guard Rotation:
-  *      Existing Secp256k1 2-of-3 Guard Sign Box -> rotates guardNftId into Vault E (3-of-5 pure WOTS+)
+  *      Existing Secp256k1 2-of-3 Guard Sign Box -> rotates guardNftId into 3-of-5 Bridge Guard (pure WOTS+)
   *      -> immediately unlocks and disburses from the UNTOUCHED NFT-Gated Treasury Lock Box!
   *   4. NodeRestSerializer: exact Sigma v6 register/extension hex round-trip & Node REST API JSON output.
   */
@@ -148,7 +148,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
   }
 
   // =================================================================================================
-  // 2. AUTONOMOUS ESCAPE WATCHTOWER (HYBRID VAULT C -> PURE HASH VAULT B)
+  // 2. AUTONOMOUS ESCAPE WATCHTOWER (HYBRID ESCAPE VAULT -> SINGLE-DEVICE HASH VAULT)
   // =================================================================================================
   "EscapeWatchtower" should "handle resting, 3-year rent refresh, authorized pending spend, and rescue unauthorized secp256k1 drains" in {
     val nft      = WotsPlus.randomBytes(32, 811L)
@@ -228,9 +228,9 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
   }
 
   // =================================================================================================
-  // 3. LIVE ZERO-DOWNTIME BRIDGE GUARD MIGRATION (Old Secp256k1 2-of-3 -> Vault E 3-of-5 PQ -> Lock Box)
+  // 3. LIVE ZERO-DOWNTIME BRIDGE GUARD MIGRATION (Old Secp256k1 2-of-3 -> 3-of-5 Bridge Guard PQ -> Lock Box)
   // =================================================================================================
-  "Bridge zero-downtime migration" should "rotate a legacy secp256k1 Guard NFT into Vault E 3-of-5 PQ and spend an untouched Lock Box" in {
+  "Bridge zero-downtime migration" should "rotate a legacy secp256k1 Guard NFT into the 3-of-5 PQ Bridge Guard and spend an untouched Lock Box" in {
     val guardNft = WotsPlus.randomBytes(32, 901L)
     val h0       = 1_300_000
 

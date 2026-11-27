@@ -15,9 +15,9 @@ import sigmastate.eval.CPreHeader
 import scala.util.Try
 
 /**
-  * Autonomous Hybrid Vault C Watchtower ("Escape Pod Controller").
+  * Autonomous Hybrid Escape Vault Watchtower ("Escape Pod Controller").
   *
-  * Continuously evaluates an on-chain Hybrid Vault C box against the owner's local allowlist
+  * Continuously evaluates an on-chain Hybrid Escape Vault box against the owner's local allowlist
   * of authorized pending withdrawal digests:
   *   - State 0 (Resting) & young      -> SafeResting
   *   - State 0 (Resting) & >= 3 years -> StorageRentRefreshNeeded (builds zero-key refresh tx!)
@@ -26,7 +26,7 @@ import scala.util.Try
   *       UNAUTHORIZED_SECP256K1_DRAIN_DETECTED!
   *       Automatically builds, signs via EncryptedXmssKeystore (pure WOTS+, 0 B Schnorr),
   *       verifies on Sigma v6, and exports a ready-to-broadcast Ergo Node REST JSON transaction
-  *       sweeping 100% of ERG & native tokens straight into a pure hash-only Vault B shelter!
+  *       sweeping 100% of ERG & native tokens straight into a pure hash-only Single-Device Hash Vault shelter!
   */
 object EscapeWatchtower {
 
@@ -99,7 +99,7 @@ object EscapeWatchtower {
   }
 
   /**
-    * Inspect a live Hybrid Vault C box and take deterministic protective action.
+    * Inspect a live Hybrid Escape Vault box and take deterministic protective action.
     */
   def evaluateAndProtect(
       vaultBox: ErgoBox,
@@ -107,8 +107,8 @@ object EscapeWatchtower {
       authorizedPendingDigestsHex: Set[String],
       pqKeystore: EncryptedXmssKeystore.KeystoreEnvelope,
       passphrase: Array[Char],
-      shelterVaultBTree: ErgoTree,
-      shelterVaultBRoot: Array[Byte],
+      shelterVaultTree: ErgoTree,
+      shelterVaultRoot: Array[Byte],
       storageRentRefreshAge: Int = QuantumVaultContracts.DefaultStorageRentAge
   ): Try[WatchtowerVerdict] = Try {
     val state = vaultBox.additionalRegisters(R5).asInstanceOf[Constant[SInt.type]].value
@@ -147,12 +147,12 @@ object EscapeWatchtower {
         // ALERT: Unauthorized secp256k1 withdrawal detected! Fire Branch 3 Instant PQ WOTS+ Veto!
         val shelterCand = new ErgoBoxCandidate(
           vaultBox.value,
-          shelterVaultBTree,
+          shelterVaultTree,
           currentHeight,
           vaultBox.additionalTokens,
           Map(
             R4 -> IntConstant(0),
-            R5 -> ByteArrayConstant(shelterVaultBRoot)
+            R5 -> ByteArrayConstant(shelterVaultRoot)
           )
         )
         val outs = IndexedSeq(shelterCand)
@@ -164,7 +164,7 @@ object EscapeWatchtower {
           Map(
             0.toByte -> ByteArrayConstant(bundle.rAndSig),
             1.toByte -> ByteArrayConstant(bundle.authPathFlat),
-            2.toByte -> ByteConstant(1.toByte) // Terminal escape into pure hash-only Vault B
+            2.toByte -> ByteConstant(1.toByte) // Terminal escape into pure hash-only Single-Device Hash Vault
           )
         )
         val (stx, cost) = proveAndBuildTx(vaultBox, outs, ext, currentHeight)
@@ -179,7 +179,7 @@ object EscapeWatchtower {
         )
       }
     } else {
-      throw new IllegalStateException(s"Unexpected Hybrid Vault C state: $state")
+      throw new IllegalStateException(s"Unexpected Hybrid Escape Vault state: $state")
     }
   }
 }

@@ -59,7 +59,7 @@ object WotsPlus {
   val NodePrefix: Byte              = 0x01.toByte
 
   /**
-    * Canonical off-chain channel state commitment for Vault I (PQ Eltoo Payment Channel):
+    * Canonical off-chain channel state commitment for the Eltoo Payment Channel:
     *   blake2b256(ChannelStateTag ++ channelNftId ++ be64(seq) ++ be64(aliceBal) ++ be64(bobBal))
     */
   def channelStateDigest(
@@ -103,7 +103,7 @@ object WotsPlus {
   }
 
   /**
-    * Canonical commitment digest for Vault A (Commit-Reveal):
+    * Canonical commitment digest for the Commit-Reveal Vault:
     *   blake2b256(CommitDomainTag ++ secretS ++ vaultNftId ++ longToBytes(spendNonce) ++ outsDigest)
     */
   def commitRevealDigest(
@@ -226,7 +226,7 @@ object WotsPlus {
   }
 
   /**
-    * Single-use WOTS+ public key leaf for 1-time boxes (e.g., Vault G PQ-HTLC Atomic Swap)
+    * Single-use WOTS+ public key leaf for 1-time boxes (e.g., Atomic Swap Escrow)
     * where no Merkle tree is required. Anchors key derivation to `swapAnchor` (e.g., `swapHash`,
     * known before box creation) and `roleSlot` (0 = claim receiver, 1 = refund sender).
     */
@@ -272,10 +272,10 @@ object WotsPlus {
       sigFlat: Array[Byte],
       authPathFlat: Array[Byte]
   ) {
-    /** R ++ sigFlat (used as var 0 for single-signer vaults B & C). */
+    /** R ++ sigFlat (used as var 0 for single-signer vaults). */
     def rAndSig: Array[Byte] = randomizerR ++ sigFlat
 
-    /** R ++ sigFlat ++ authPathFlat (single packed witness used per guardian in Vault D 2-of-3). */
+    /** R ++ sigFlat ++ authPathFlat (single packed witness used per guardian in multi-signer DAOs, bridges & channels). */
     def packedAll: Array[Byte] = randomizerR ++ sigFlat ++ authPathFlat
   }
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ergo Zero-Fork Quantum Vaults — Interactive Sigma v6 Playground (Vaults A–I + FROST)</title>
+  <title>Ergo Zero-Fork Quantum Vaults — Interactive Sigma v6 Playground</title>
   <style>
     :root {
       --bg: #080c14;
@@ -148,15 +148,15 @@
         <span class="pill green">16/16 Parity on ergo-6.0.3.jar</span>
         <span class="pill purple">Pure-JS Browser Tx SDK → SigmaPropVerifier</span>
         <span class="pill">Sigma v6 (treeVersion = 3)</span>
-        <span class="pill">Vaults A–J + Factoring-Free FROST</span>
+        <span class="pill">10 Architectures + Factoring-Free FROST</span>
       </div>
       <h1>Ergo Zero-Fork Quantum Vaults (v4.0)</h1>
       <p class="lead">
         Interactive playground &amp; verified Sigma v6 benchmarks for <strong>ten</strong> hash-only and hybrid post-quantum
-        architectures running on Ergo today — including <strong>Unlimited AVL+ Dynamic PQ DAOs (H)</strong>,
-        <strong>Post-Quantum Eltoo Payment Channels (I)</strong>, <strong>Sovereign PQ Inheritance / Dead-Man's Switch (J)</strong>,
-        <strong>Factoring-Free Bitcoin Taproot FROST</strong>, and a <strong>zero-dependency Pure-JS Browser Tx Builder</strong>
-        proven end-to-end against Ergo's real Scala <code>SigmaPropVerifier</code>!
+        architectures running on Ergo today — including <strong>Dynamic Unlimited DAOs</strong>,
+        <strong>Eltoo Payment Channels</strong>, <strong>Inheritance Vaults (Dead-Man's Switch)</strong>,
+        <strong>Multi-Device Hash Vaults</strong>, <strong>Factoring-Free Bitcoin Taproot FROST</strong>, and a
+        <strong>zero-dependency Pure-JS Browser Tx Builder</strong> proven end-to-end against Ergo's real Scala <code>SigmaPropVerifier</code>!
       </p>
       <div class="hero-links">
         <a class="btn primary" href="https://github.com/a-shannon/ergo-quantum-vault" target="_blank" rel="noopener">GitHub Repository</a>
@@ -167,12 +167,12 @@
     </header>
 
     <nav class="tabs">
-      <button class="tab active" data-tab="bench">1. Benchmarks (A–J)</button>
+      <button class="tab active" data-tab="bench">1. Benchmarks (All 10)</button>
       <button class="tab" data-tab="wots">2. Real Blake2b WOTS+ &amp; Keygen</button>
-      <button class="tab" data-tab="escape">3. Watchtower (C→B) &amp; Inheritance (J)</button>
-      <button class="tab" data-tab="avl">4. AVL+ Multi-Device &amp; Dynamic DAO (F &amp; H)</button>
-      <button class="tab" data-tab="eltoo">5. PQ Eltoo Channel (Vault I)</button>
-      <button class="tab" data-tab="bridge">6. Factoring-Free Bridge (E + FROST)</button>
+      <button class="tab" data-tab="escape">3. Escape &amp; Inheritance Vaults</button>
+      <button class="tab" data-tab="avl">4. Multi-Device Vault &amp; Dynamic DAO</button>
+      <button class="tab" data-tab="eltoo">5. Eltoo Payment Channel</button>
+      <button class="tab" data-tab="bridge">6. Factoring-Free Bridge (FROST)</button>
       <button class="tab" data-tab="txsdk">7. Live Browser Ergo v6 Tx Builder</button>
     </nav>
 
@@ -198,16 +198,16 @@
           <p class="sub" style="margin:0;">Smaller than Falcon-512 (~666 B) and 4.3× smaller than ML-DSA-44 (~2,420 B), using only native <code>blake2b256</code>.</p>
         </div>
         <div class="card">
-          <h3 style="color:var(--purple);">2.51% Unlimited PQ DAO (H)</h3>
+          <h3 style="color:var(--purple);">2.39% Dynamic Unlimited DAO</h3>
           <p class="sub" style="margin:0;"><code>AvlTree 0x07</code> stores unlimited guardians in 33 bytes with on-chain Add, Revoke, and Infinite Root Rotation.</p>
         </div>
         <div class="card">
-          <h3 style="color:var(--blue);">2.23% PQ Eltoo Channel (I)</h3>
+          <h3 style="color:var(--blue);">2.29% Eltoo Payment Channel</h3>
           <p class="sub" style="margin:0;">Instant hash-only off-chain payments with zero toxic state and <strong>0.02%</strong> (0-signature!) timeout finalization.</p>
         </div>
         <div class="card">
           <h3 style="color:var(--amber);">0 Paillier / 0 RSA Bridge</h3>
-          <p class="sub" style="margin:0;">3-of-5 Bitcoin Taproot FROST (BIP-340) + Ergo Vault E eliminates the real GG18/GG20 classical factoring attack vector.</p>
+          <p class="sub" style="margin:0;">3-of-5 Bitcoin Taproot FROST (BIP-340) + Ergo 3-of-5 Bridge Guard eliminates the real GG18/GG20 classical factoring attack vector.</p>
         </div>
       </div>
     </section>
@@ -272,23 +272,23 @@
     <!-- TAB 3: ESCAPE WATCHTOWER SIMULATOR -->
     <section class="panel" id="tab-escape">
       <div class="card">
-        <h2>Interactive Simulation: "The Day <code>secp256k1</code> Broke Silently" (Vault C → Vault B)</h2>
+        <h2>Interactive Simulation: "The Day <code>secp256k1</code> Broke Silently" (Hybrid Escape Vault)</h2>
         <p class="sub">
-          Step through a live attack on <strong>Vault C (Hybrid Timelock + Instant PQ Veto)</strong> protected by
+          Step through a live attack on the <strong>Hybrid Escape Vault (Timelock + Instant PQ Veto)</strong> protected by
           <code>EscapeWatchtower</code>. All cost numbers match our verified Sigma v6 test suite.
         </p>
         <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
-          <button class="btn" id="escReset">1. Reset Vault C (1,000 ERG Resting)</button>
+          <button class="btn" id="escReset">1. Reset Hybrid Escape Vault (1,000 ERG)</button>
           <button class="btn danger" id="escHack">2. Thief Steals secp256k1 Key &amp; Arms Drain</button>
           <button class="btn danger" id="escEarly">3. Thief Tries Early Drain (Block +5)</button>
-          <button class="btn success" id="escVeto">4. Watchtower Fires Instant WOTS+ PQ Veto → Vault B</button>
+          <button class="btn success" id="escVeto">4. Watchtower Fires Instant PQ Escape → Hash Vault</button>
         </div>
         <div id="escState" class="stage-box safe"></div>
         <div id="escLog" class="log-box"></div>
       </div>
 
       <div class="card">
-        <h2>Vault J: Post-Quantum Sovereign Inheritance / Dead-Man's Switch (Pure Blake2b-256!)</h2>
+        <h2>Inheritance Vault: Post-Quantum Sovereign Dead-Man's Switch (Pure Blake2b-256!)</h2>
         <p class="sub">
           Owner checks in periodically (or rotates their will on-chain). Permissionless 3-year storage-rent refresh <strong>never</strong>
           resets the heartbeat timer! After 1 year of silence, the designated PQ heir triggers a 30-day grace veto window — owner can cancel in 1 block, or anyone finalizes with <strong>0 signatures (0.02% cost)</strong>!
@@ -300,7 +300,7 @@
           <button class="btn danger" id="inhClaim">1 Year Elapsed → Heir Initiates Claim (30d Grace)</button>
           <button class="btn success" id="inhVeto">Owner Returns → Instant 1-Block Veto!</button>
           <button class="btn primary" id="inhFinalize">30d Grace Elapsed → 0-Sig Heir Finalize (0.02%!)</button>
-          <button class="btn" id="inhReset">Reset Vault J</button>
+          <button class="btn" id="inhReset">Reset Inheritance Vault</button>
         </div>
         <div id="inhState" class="stage-box safe"></div>
         <div id="inhLog" class="log-box"></div>
@@ -310,7 +310,7 @@
     <!-- TAB 4: AVL+ MULTI-DEVICE (VAULT F) & DYNAMIC UNLIMITED PQ DAO (VAULT H) -->
     <section class="panel" id="tab-avl">
       <div class="card">
-        <h2>Vault H: Unlimited-Committee Dynamic PQ DAO (<code>AvlTree 0x07</code>)</h2>
+        <h2>Dynamic Unlimited DAO (<code>AvlTree 0x07</code>)</h2>
         <p class="sub">
           Store an unlimited committee of post-quantum guardians in ONE constant <strong>33-byte <code>AvlTree</code></strong>.
           Add new members, revoke compromised guardians, and rotate roots to fresh 1,024-key XMSS trees — all enforced on-chain at ~2.4% of a block!
@@ -332,7 +332,7 @@
       </div>
 
       <div class="card">
-        <h2>Vault F: AVL+ Out-of-Order Multi-Device XMSS (<code>InsertOnly 0x01</code>)</h2>
+        <h2>Multi-Device Hash Vault (<code>AvlTree InsertOnly 0x01</code>)</h2>
         <p class="sub">
           Three unsynced devices share one XMSS root. Consensus <code>AvlTree.insert</code> accepts any leaf order and permanently rejects replays!
         </p>
@@ -356,7 +356,7 @@
         <div class="stage-box" style="margin-top:12px;">
           <div><strong><code>R5: AvlTree</code> Digest:</strong> <span id="avlDigest" class="mono" style="color:var(--green);"></span></div>
           <div style="margin-top:4px;"><strong>Consumed (<code>R6</code>):</strong> <span id="avlUsed" class="mono"></span></div>
-          <button class="btn" id="avlReset" style="margin-top:8px;">Reset Vault F</button>
+          <button class="btn" id="avlReset" style="margin-top:8px;">Reset Multi-Device Hash Vault</button>
         </div>
         <div id="avlLog" class="log-box"></div>
       </div>
@@ -365,7 +365,7 @@
     <!-- TAB 5: VAULT I — PQ ELTOO PAYMENT CHANNEL -->
     <section class="panel" id="tab-eltoo">
       <div class="card">
-        <h2>Vault I: Post-Quantum Eltoo Bidirectional Payment Channel (Zero-Fork, Pure Blake2b-256!)</h2>
+        <h2>Eltoo Payment Channel (Post-Quantum Bidirectional L2 — Pure Blake2b-256!)</h2>
         <p class="sub">
           Alice &amp; Bob lock <strong>100 ERG</strong> in one Ergo channel box. They exchange instant off-chain payments using WOTS+ state updates
           (<code>0 L1 fees</code>, zero <code>secp256k1</code>, zero toxic revocation state!). Try simulating a cheat attempt and watch Bob's watchtower crush it:
@@ -391,7 +391,7 @@
     <!-- TAB 6: FACTORING-FREE BRIDGE ARCHITECTURE -->
     <section class="panel" id="tab-bridge">
       <div class="card">
-        <h2>Track 2: End-to-End Factoring-Free Cross-Chain Bridge (Ergo Vault E + Bitcoin Taproot FROST)</h2>
+        <h2>End-to-End Factoring-Free Cross-Chain Bridge (Ergo 3-of-5 Bridge Guard + Bitcoin Taproot FROST)</h2>
         <p class="sub">
           Pure classical integer factoring does <strong>not</strong> break Ergo L1 or Bitcoin L1 (<code>secp256k1</code> ECDLP is distinct from factoring).
           The real bridge vulnerability is <strong>GG18/GG20 ECDSA TSS</strong>, which relies on <strong>Paillier &amp; safe-prime RSA moduli</strong>!
@@ -417,7 +417,7 @@
               <td><strong>Ergo Guard Quorum</strong></td>
               <td>Hardcoded <code>secp256k1</code> threshold box</td>
               <td style="color:var(--amber);">Safe vs factoring, vulnerable to future CRQC</td>
-              <td style="color:var(--green);font-weight:700;">Vault E: 3-of-5 Pure-Hash WOTS+/XMSS Guard Box (3.54% block · 0 B Schnorr · zero Lock Box change!)</td>
+              <td style="color:var(--green);font-weight:700;">3-of-5 Bridge Guard: Pure-Hash WOTS+/XMSS Guard Box (3.54% block · 0 B Schnorr · zero Lock Box change!)</td>
             </tr>
             <tr>
               <td><strong>Ergo Treasury Lock Box</strong></td>
@@ -429,7 +429,7 @@
               <td><strong>Dynamic Governance</strong></td>
               <td>Fixed committee size / redeploy on churn</td>
               <td style="color:var(--amber);">Operational key-rotation bottleneck</td>
-              <td style="color:var(--purple);font-weight:700;">Vault H: Unlimited-Committee <code>AvlTree 0x07</code> PQ DAO (on-chain Add / Revoke / Rotate!)</td>
+              <td style="color:var(--purple);font-weight:700;">Dynamic Unlimited DAO: <code>AvlTree 0x07</code> PQ DAO (on-chain Add / Revoke / Rotate!)</td>
             </tr>
           </tbody>
         </table>
@@ -441,7 +441,7 @@
       <div class="card">
         <h2>Live Zero-Dependency Browser Ergo Node v6 Transaction Builder (<code>ergo-pq-tx-sdk.js</code>)</h2>
         <p class="sub">
-          Constructs and signs a <strong>real Ergo Node v6 <code>POST /transactions</code> JSON</strong> for <strong>Vault B (Stateful WOTS+ / XMSS)</strong>
+          Constructs and signs a <strong>real Ergo Node v6 <code>POST /transactions</code> JSON</strong> for the <strong>Single-Device Hash Vault (Stateful WOTS+ / XMSS)</strong>
           100% client-side in pure JavaScript (VLQ + ZigZag + Sigma <code>ValueSerializer</code> + canonical <code>ErgoBoxCandidate.bytesWithoutRef</code>
           + RFC 7693 <code>Blake2b-256</code> WOTS+ signing). Every CI commit feeds transactions built by this exact JS module directly into
           Ergo's real Scala <code>SigmaPropVerifier</code> (<code>sigma-state 6.0.3</code>) and verifies <code>ok = true</code> with <code>0 B</code> Schnorr proof!
@@ -450,8 +450,8 @@
           <div>
             <label class="sub" style="display:block;margin-bottom:4px;"><strong>Security Tier (Compiled Sigma v6 Tree):</strong></label>
             <select id="txTier">
-              <option value="L1-128">Vault B L1-128 (560 B sig · 1.14% block)</option>
-              <option value="L5-256">Vault B L5-256 (2,144 B sig · 2.08% block)</option>
+              <option value="L1-128">Single-Device Hash Vault L1-128 (560 B sig · 1.14% block)</option>
+              <option value="L5-256">Single-Device Hash Vault L5-256 (2,144 B sig · 2.08% block)</option>
             </select>
           </div>
           <div>
@@ -486,33 +486,33 @@
   <script>
     const PQ = window.ErgoPqBlake2b;
 
-    // --- TAB 1: REAL MEASURED SIGMA v6 BENCHMARKS (VAULTS A–I) ---
+    // --- TAB 1: REAL MEASURED SIGMA v6 BENCHMARKS (ALL 10 ARCHITECTURES) ---
     const DATA = [
-      { label: "Vault B — Zero-Key Rent Refresh",        cost: 169,   ext: 0,    tree: 1372, color: "#22c55e" },
-      { label: "Vault H — Dynamic DAO Rent Refresh",     cost: 189,   ext: 0,    tree: 2666, color: "#22c55e" },
-      { label: "Vault J — PQ Inheritance 0-Sig Finalize",cost: 190,   ext: 0,    tree: 2113, color: "#22c55e" },
-      { label: "Vault I — PQ Eltoo Timeout Finalize",    cost: 243,   ext: 0,    tree: 2312, color: "#38bdf8" },
-      { label: "Vault A — Commit-Reveal (Tx2)",          cost: 364,   ext: 39,   tree: 887,  color: "#22c55e" },
-      { label: "Vault C — Normal proveDlog Execute",     cost: 902,   ext: 0,    tree: 1810, color: "#38bdf8" },
-      { label: "Vault G — PQ-HTLC Claim (L1-128)",       cost: 10747, ext: 616,  tree: 890,  color: "#38bdf8" },
-      { label: "Vault J — PQ Inheritance Heartbeat (L1)",cost: 11626, ext: 750,  tree: 2113, color: "#ff6b35" },
-      { label: "Vault F — AVL+ Out-of-Order (L1-128)",   cost: 11789, ext: 819,  tree: 1524, color: "#a78bfa" },
-      { label: "Vault B — Stateful WOTS+ (L1-128)",      cost: 12510, ext: 748,  tree: 1388, color: "#ff6b35" },
-      { label: "Vault B — Stateful WOTS+ (L3-192)",      cost: 17078, ext: 1500, tree: 1420, color: "#ff6b35" },
-      { label: "Vault C — EMERGENCY PQ Veto (L5-256)",   cost: 20001, ext: 2508, tree: 1810, color: "#ef4444" },
-      { label: "Vault G — PQ-HTLC Claim (L5-256)",       cost: 20548, ext: 2216, tree: 892,  color: "#38bdf8" },
-      { label: "Vault F — AVL+ Out-of-Order (L5-256)",   cost: 20884, ext: 2579, tree: 1508, color: "#a78bfa" },
-      { label: "Vault J — PQ Inheritance Heartbeat (L5)",cost: 21424, ext: 2510, tree: 2095, color: "#ff6b35" },
-      { label: "Vault B — Stateful WOTS+ (L5-256)",      cost: 21514, ext: 2508, tree: 1372, color: "#ff6b35" },
-      { label: "Vault I — PQ Eltoo CoopClose (L1-128)",  cost: 22322, ext: 1499, tree: 2312, color: "#38bdf8" },
-      { label: "Vault I — PQ Eltoo Supersede (L1-128)",  cost: 22915, ext: 1499, tree: 2312, color: "#38bdf8" },
-      { label: "Vault D — 2-of-3 PQ DAO (L1-128)",       cost: 23846, ext: 1487, tree: 1729, color: "#f59e0b" },
-      { label: "Vault H — Dynamic AVL DAO (L1-128)",     cost: 25138, ext: 2016, tree: 2666, color: "#a78bfa" },
-      { label: "Vault D — 2-of-3 PQ DAO (L3-192)",       cost: 33489, ext: 2991, tree: 1769, color: "#f59e0b" },
-      { label: "Vault E — 3-of-5 PQ Bridge (L1-128)",    cost: 35442, ext: 2228, tree: 1802, color: "#22c55e" },
-      { label: "Vault I — PQ Eltoo CoopClose (L5-256)",  cost: 39886, ext: 5019, tree: 2294, color: "#38bdf8" },
-      { label: "Vault H — Dynamic AVL DAO (L5-256)",     cost: 42172, ext: 5468, tree: 2648, color: "#a78bfa" },
-      { label: "Vault E — 3-of-5 PQ Bridge (L3-192)",    cost: 51013, ext: 4484, tree: 1842, color: "#22c55e" }
+      { label: "Single-Device Hash — Rent Refresh",       cost: 169,   ext: 0,    tree: 1372, color: "#22c55e" },
+      { label: "Dynamic Unlimited DAO — Rent Refresh",    cost: 189,   ext: 0,    tree: 2666, color: "#22c55e" },
+      { label: "Inheritance Vault — 0-Sig Finalize",      cost: 190,   ext: 0,    tree: 2113, color: "#22c55e" },
+      { label: "Eltoo Payment Channel — 0-Sig Finalize",  cost: 243,   ext: 0,    tree: 2312, color: "#38bdf8" },
+      { label: "Commit-Reveal Vault — Tx2 Reveal",        cost: 364,   ext: 39,   tree: 887,  color: "#22c55e" },
+      { label: "Hybrid Escape — Normal proveDlog",        cost: 902,   ext: 0,    tree: 1810, color: "#38bdf8" },
+      { label: "Atomic Swap Escrow — Claim (L1-128)",     cost: 10959, ext: 616,  tree: 890,  color: "#38bdf8" },
+      { label: "Multi-Device Hash — Spend (L1-128)",      cost: 11576, ext: 819,  tree: 1524, color: "#a78bfa" },
+      { label: "Inheritance Vault — Heartbeat (L1-128)",  cost: 11626, ext: 750,  tree: 2113, color: "#ff6b35" },
+      { label: "Single-Device Hash — Spend (L1-128)",     cost: 12720, ext: 748,  tree: 1388, color: "#ff6b35" },
+      { label: "Single-Device Hash — Spend (L3-192)",     cost: 17084, ext: 1500, tree: 1420, color: "#ff6b35" },
+      { label: "Atomic Swap Escrow — Claim (L5-256)",     cost: 18856, ext: 2216, tree: 892,  color: "#38bdf8" },
+      { label: "Hybrid Escape — EMERGENCY PQ Escape",     cost: 20001, ext: 2508, tree: 1810, color: "#ef4444" },
+      { label: "Multi-Device Hash — Spend (L5-256)",      cost: 20698, ext: 2579, tree: 1508, color: "#a78bfa" },
+      { label: "Single-Device Hash — Spend (L5-256)",     cost: 21136, ext: 2508, tree: 1372, color: "#ff6b35" },
+      { label: "Inheritance Vault — Heartbeat (L5-256)",  cost: 21424, ext: 2510, tree: 2095, color: "#ff6b35" },
+      { label: "Eltoo Payment Channel — Supersede (L1)",  cost: 22915, ext: 1499, tree: 2312, color: "#38bdf8" },
+      { label: "Eltoo Payment Channel — CoopClose (L1)",  cost: 23777, ext: 1499, tree: 2312, color: "#38bdf8" },
+      { label: "Fixed 2-of-3 DAO — Spend (L1-128)",       cost: 23841, ext: 1487, tree: 1729, color: "#f59e0b" },
+      { label: "Dynamic Unlimited DAO — Spend (L1-128)",  cost: 23882, ext: 2016, tree: 2666, color: "#a78bfa" },
+      { label: "Fixed 2-of-3 DAO — Spend (L3-192)",       cost: 33284, ext: 2991, tree: 1769, color: "#f59e0b" },
+      { label: "3-of-5 Bridge Guard — Release (L1-128)",  cost: 35435, ext: 2228, tree: 1802, color: "#22c55e" },
+      { label: "Eltoo Payment Channel — CoopClose (L5)",  cost: 40646, ext: 5019, tree: 2294, color: "#38bdf8" },
+      { label: "Dynamic Unlimited DAO — Spend (L5-256)",  cost: 40671, ext: 5468, tree: 2648, color: "#a78bfa" },
+      { label: "3-of-5 Bridge Guard — Release (L3-192)",  cost: 50602, ext: 4484, tree: 1842, color: "#22c55e" }
     ];
 
     let activeMetric = "cost";
@@ -606,13 +606,13 @@
       const box = document.getElementById("escState");
       if (escPhase === "resting") {
         box.className = "stage-box safe";
-        box.innerHTML = `<strong>STATE 0 — RESTING (Vault C Hybrid):</strong> 1,000 ERG + Vault NFT safely held.<br/><span class="sub">Hot key: secp256k1 · Offline Panic Key: L5-256 XMSS (1,024 leaves) · Normal day cost: 0.09%</span>`;
+        box.innerHTML = `<strong>STATE 0 — RESTING (Hybrid Escape Vault):</strong> 1,000 ERG + Vault NFT safely held.<br/><span class="sub">Hot key: secp256k1 · Offline Panic Key: L5-256 XMSS (1,024 leaves) · Normal day cost: 0.09%</span>`;
       } else if (escPhase === "armed") {
         box.className = "stage-box alert";
-        box.innerHTML = `<strong>STATE 1 — ALERT! UNAUTHORIZED secp256k1 DRAIN DETECTED:</strong> 1,000 ERG TRAPPED in 720-block (~24h) staging box!<br/><span class="sub">Thief forged proveDlog (cost: 868), but Vault C forces 100% of ERG to remain locked until HEIGHT >= +720. Watchtower sees rogue digest in R9!</span>`;
+        box.innerHTML = `<strong>STATE 1 — ALERT! UNAUTHORIZED secp256k1 DRAIN DETECTED:</strong> 1,000 ERG TRAPPED in 720-block (~24h) staging box!<br/><span class="sub">Thief forged proveDlog (cost: 868), but the Hybrid Escape Vault forces 100% of ERG to remain locked until HEIGHT >= +720. Watchtower sees rogue digest in R9!</span>`;
       } else {
         box.className = "stage-box safe";
-        box.innerHTML = `<strong>RESCUED — FUNDS IN PURE HASH-ONLY VAULT B:</strong> 1,000 ERG teleported to Vault B (L5-256 WOTS+ / XMSS)!<br/><span class="sub">Branch 3 fired at block +3 (717 blocks before unlock), 0 B Schnorr proof, cost 20,001 (2.00% of 1M block). Thief gets 0 nanoERG!</span>`;
+        box.innerHTML = `<strong>RESCUED — FUNDS IN SINGLE-DEVICE HASH VAULT:</strong> 1,000 ERG teleported to a pure hash-only Single-Device Hash Vault (L5-256)!<br/><span class="sub">Branch 3 fired at block +3 (717 blocks before unlock), 0 B Schnorr proof, cost 20,001 (2.00% of 1M block). Thief gets 0 nanoERG!</span>`;
       }
       if (logLine) {
         const lg = document.getElementById("escLog");
@@ -620,11 +620,11 @@
         lg.scrollTop = lg.scrollHeight;
       }
     }
-    document.getElementById("escReset").addEventListener("click", () => { escPhase = "resting"; document.getElementById("escLog").textContent = ""; renderEsc("[Block 1,500,000] Vault C initialized: 1,000 ERG locked (R5=0 Resting)."); });
+    document.getElementById("escReset").addEventListener("click", () => { escPhase = "resting"; document.getElementById("escLog").textContent = ""; renderEsc("[Block 1,500,000] Hybrid Escape Vault initialized: 1,000 ERG locked (R5=0 Resting)."); });
     document.getElementById("escHack").addEventListener("click", () => { if (escPhase !== "resting") return renderEsc("[Info] Reset first."); escPhase = "armed"; renderEsc("[Block 1,500,000] THIEF compromises secp256k1 key & submits Branch 1 Arm (cost=868) -> 1,000 ERG TRAPPED 720 blocks!"); });
     document.getElementById("escEarly").addEventListener("click", () => { if (escPhase !== "armed") return renderEsc("[Info] Arm first."); renderEsc("[Block 1,500,005] THIEF attempts Branch 2 Execute early -> REJECTED by consensus (HEIGHT < R8)!"); });
-    document.getElementById("escVeto").addEventListener("click", () => { if (escPhase !== "armed") return renderEsc("[Info] Arm first."); escPhase = "rescued"; renderEsc("[Block 1,500,003] WATCHTOWER fires Branch 3 Instant WOTS+ Veto (0B Schnorr, cost=20,001) -> 1,000 ERG SAFE in Vault B!"); });
-    renderEsc("[Block 1,500,000] Vault C initialized: 1,000 ERG locked (R5=0 Resting).");
+    document.getElementById("escVeto").addEventListener("click", () => { if (escPhase !== "armed") return renderEsc("[Info] Arm first."); escPhase = "rescued"; renderEsc("[Block 1,500,003] WATCHTOWER fires Branch 3 Instant WOTS+ Veto (0B Schnorr, cost=20,001) -> 1,000 ERG SAFE in Single-Device Hash Vault!"); });
+    renderEsc("[Block 1,500,000] Hybrid Escape Vault initialized: 1,000 ERG locked (R5=0 Resting).");
 
     // --- TAB 4A: VAULT H DYNAMIC AVL+ PQ DAO ---
     let daoMembers, daoRevoked, daoErg;
@@ -637,7 +637,7 @@
       daoRevoked = new Set();
       daoErg = 10000;
       document.getElementById("daoLog").textContent = "";
-      renderDao("[Init] Vault H DAO bootstrapped with 3 guardians (#100, #200, #300) in R4: AvlTree(0x07), 10,000 ERG.");
+      renderDao("[Init] Dynamic Unlimited DAO bootstrapped with 3 guardians (#100, #200, #300) in R4: AvlTree(0x07), 10,000 ERG.");
     }
     function renderDao(msg) {
       const stateStr = Array.from(daoMembers.entries()).sort((a,b)=>a[0]-b[0]).map(([id,s])=>`${id}:e${s.epoch}:l${s.leaf}`).join("|");
@@ -706,7 +706,7 @@
       chOnChainSeq = -1; chOnChainA = 0; chOnChainB = 0;
       chHistory = [{ seq: 0, a: 60, b: 40 }];
       document.getElementById("chLog").textContent = "";
-      renderChannel("[Block 1,700,000] Vault I Channel opened: 100 ERG locked (Alice 60 / Bob 40 · R8=[0, -1, 0]).");
+      renderChannel("[Block 1,700,000] Eltoo Payment Channel opened: 100 ERG locked (Alice 60 / Bob 40 · R8=[0, -1, 0]).");
     }
     function renderChannel(msg) {
       const dispA = chStatus === "contested" ? chOnChainA : chAlice;
@@ -772,7 +772,7 @@
     function resetInh() {
       inhStatus = "active"; inhLastCheck = 1800000; inhWillVer = 1; inhOwnerLeaf = 0; inhHeirLeaf = 0;
       document.getElementById("inhLog").textContent = "";
-      renderInh("[Block 1,800,000] Vault J initialized: 5,000 ERG · Owner alive · Will v1 · inactivityTimeout=262,800 (~1 yr) · grace=21,600 (~30d).");
+      renderInh("[Block 1,800,000] Inheritance Vault initialized: 5,000 ERG · Owner alive · Will v1 · inactivityTimeout=262,800 (~1 yr) · grace=21,600 (~30d).");
     }
     function renderInh(msg) {
       const el = document.getElementById("inhState");
@@ -789,7 +789,7 @@
       if (msg) { const lg = document.getElementById("inhLog"); lg.textContent += msg + "\n"; lg.scrollTop = lg.scrollHeight; }
     }
     document.getElementById("inhHeartbeat").addEventListener("click", () => {
-      if (inhStatus === "finalized") return renderInh("[Info] Reset Vault J first.");
+      if (inhStatus === "finalized") return renderInh("[Info] Reset Inheritance Vault first.");
       inhStatus = "active"; inhOwnerLeaf++; inhWillVer++; inhLastCheck += 50000;
       renderInh(`[ACCEPTED] Owner signed heartbeat (leaf #${inhOwnerLeaf - 1}) & rotated Will -> v${inhWillVer}, lastCheckIn=${inhLastCheck.toLocaleString()} (L1-128 cost=11,626 / 1.16%)!`);
     });
@@ -847,7 +847,7 @@
       const fix = TX_FIXTURES[tierKey];
       const sendErg = Math.max(1, Math.min(99, parseInt(document.getElementById("txAmountErg").value, 10) || 25));
       const height = parseInt(document.getElementById("txHeight").value, 10) || 1900001;
-      const built = window.ErgoPqTxSdk.buildAndSignVaultBTx({
+      const built = window.ErgoPqTxSdk.buildAndSignHashVaultTx({
         ...fix,
         inputValue: 100_000_000_000,
         leafIndex: 0,

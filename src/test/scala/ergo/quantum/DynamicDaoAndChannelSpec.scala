@@ -21,10 +21,10 @@ import scala.util.Try
 
 /**
   * End-to-end Sigma v6 (treeVersion=3) benchmark & adversarial verification for:
-  *   - Vault H: Unlimited-Committee Dynamic Post-Quantum DAO (`AvlTree` AllOperationsAllowed 0x07)
-  *   - Vault I: Post-Quantum Eltoo Bidirectional Payment Channel (Zero-Fork, Pure Blake2b-256)
+  *   - Dynamic Unlimited DAO (`AvlTree` AllOperationsAllowed 0x07)
+  *   - Eltoo Payment Channel (Zero-Fork, Pure Blake2b-256)
   */
-class VaultHAndISpec extends AnyFlatSpec with Matchers {
+class DynamicDaoAndChannelSpec extends AnyFlatSpec with Matchers {
 
   private val CostLimit: Long       = 1_000_000L
   private val TreeDepth: Int        = 10
@@ -91,9 +91,9 @@ class VaultHAndISpec extends AnyFlatSpec with Matchers {
       DLogProverInput.random().publicImage
     )
 
-  "Vault H (Unlimited-Committee Dynamic PQ DAO via AvlTree 0x07)" should
+  "Dynamic Unlimited DAO (AvlTree 0x07)" should
     "support spend, dynamic Add Guardian, Revoke Compromised Guardian, Rotate Root, rent refresh, and reject revoked/replay attacks" in {
-      println("\n=== VAULT H: UNLIMITED-COMMITTEE DYNAMIC PQ DAO (AvlTree 0x07, L1-128 & L5-256) ===")
+      println("\n=== DYNAMIC UNLIMITED DAO (AvlTree 0x07, L1-128 & L5-256) ===")
 
       Seq(WotsPlus.L1_128, WotsPlus.L5_256).foreach { tier =>
         val daoNft = WotsPlus.randomBytes(32, 8000L + tier.hashLen)
@@ -259,14 +259,14 @@ class VaultHAndISpec extends AnyFlatSpec with Matchers {
         okRef shouldBe true
 
         println(
-          f"[Vault H | ${tier.name}%-6s] ErgoTree=${bytesH.length}%4d B | Spend=$cost1%5d (${cost1 / 10000.0}%.2f%%, ext=${extBytes(ext1)}%4d B) | Add=$cost2%5d | Revoke=$cost3%5d | Rotate=$cost4%5d | PostRot=$cost5%5d | RentRefresh=$costRef%3d"
+          f"[Dynamic Unlimited DAO | ${tier.name}%-6s] ErgoTree=${bytesH.length}%4d B | Spend=$cost1%5d (${cost1 / 10000.0}%.2f%%, ext=${extBytes(ext1)}%4d B) | Add=$cost2%5d | Revoke=$cost3%5d | Rotate=$cost4%5d | PostRot=$cost5%5d | RentRefresh=$costRef%3d"
         )
       }
     }
 
-  "Vault I (Post-Quantum Eltoo Bidirectional Payment Channel)" should
+  "Eltoo Payment Channel (Pure Blake2b-256)" should
     "support instant Cooperative Close, Unilateral Close, Watchtower Eltoo Supersede, Timeout Finalize, and reject early/stale/griefing cheats" in {
-      println("\n=== VAULT I: POST-QUANTUM ELTOO BIDIRECTIONAL PAYMENT CHANNEL (L1-128 & L5-256) ===")
+      println("\n=== ELTOO PAYMENT CHANNEL (Pure Blake2b-256, L1-128 & L5-256) ===")
 
       Seq(WotsPlus.L1_128, WotsPlus.L5_256).foreach { tier =>
         val channelNft = WotsPlus.randomBytes(32, 9000L + tier.hashLen)
@@ -457,7 +457,7 @@ class VaultHAndISpec extends AnyFlatSpec with Matchers {
         refOk shouldBe true
 
         println(
-          f"[Vault I | ${tier.name}%-6s] ErgoTree=${bytesI.length}%4d B | CoopClose=$coopCost%5d (${coopCost / 10000.0}%.2f%%, ext=${extBytes(coopExt)}%4d B) | Unilat=$unilatCost%5d | Supersede=$supCost%5d | TimeoutFinalize=$finCost%3d (0B ext!) | RentRefresh=$refCost%3d"
+          f"[Eltoo Payment Channel | ${tier.name}%-6s] ErgoTree=${bytesI.length}%4d B | CoopClose=$coopCost%5d (${coopCost / 10000.0}%.2f%%, ext=${extBytes(coopExt)}%4d B) | Unilat=$unilatCost%5d | Supersede=$supCost%5d | TimeoutFinalize=$finCost%3d (0B ext!) | RentRefresh=$refCost%3d"
         )
       }
     }

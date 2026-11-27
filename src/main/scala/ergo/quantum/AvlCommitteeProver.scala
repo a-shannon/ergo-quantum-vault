@@ -9,7 +9,7 @@ import sigma.data.{AvlTreeData, AvlTreeFlags}
 import scala.util.Try
 
 /**
-  * Off-chain AVL+ authenticated committee registry prover for Vault H
+  * Off-chain AVL+ authenticated committee registry prover for the Dynamic Unlimited DAO
   * (Unlimited-Committee Dynamic Post-Quantum DAO, `AllOperationsAllowed = 0x07`).
   *
   * Each entry in the AVL+ dictionary maps:

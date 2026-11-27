@@ -20,9 +20,9 @@ import scala.util.Try
 
 /**
   * End-to-end Sigma v6 (treeVersion=3) benchmark & adversarial verification for:
-  *   - Vault J: Post-Quantum Sovereign Inheritance / Dead-Man's Switch (Pure Blake2b-256)
+  *   - Inheritance Vault: Post-Quantum Sovereign Dead-Man's Switch (Pure Blake2b-256)
   */
-class VaultJSpec extends AnyFlatSpec with Matchers {
+class InheritanceVaultSpec extends AnyFlatSpec with Matchers {
 
   private val CostLimit: Long       = 1_000_000L
   private val TreeDepth: Int        = 10
@@ -89,9 +89,9 @@ class VaultJSpec extends AnyFlatSpec with Matchers {
       DLogProverInput.random().publicImage
     )
 
-  "Vault J (Post-Quantum Sovereign Inheritance / Dead-Man's Switch)" should
+  "Inheritance Vault (Sovereign PQ Dead-Man's Switch)" should
     "support owner heartbeat + will rotation, instant veto of premature heir claim, non-resetting rent refresh, and 0-signature heir finalization" in {
-      println("\n=== VAULT J: POST-QUANTUM SOVEREIGN INHERITANCE / DEAD-MAN'S SWITCH (L1-128 & L5-256) ===")
+      println("\n=== INHERITANCE VAULT: SOVEREIGN PQ DEAD-MAN'S SWITCH (L1-128 & L5-256) ===")
 
       Seq(WotsPlus.L1_128, WotsPlus.L5_256).foreach { tier =>
         val vaultNft = WotsPlus.randomBytes(32, 10200L + tier.hashLen)
@@ -278,7 +278,7 @@ class VaultJSpec extends AnyFlatSpec with Matchers {
         finPf shouldBe 0
 
         println(
-          f"[Vault J | ${tier.name}%-6s] ErgoTree=${bytesJ.length}%4d B | Heartbeat=$hbCost%5d (${hbCost / 10000.0}%.2f%%, ext=${extBytes(hbExt)}%4d B) | HeirClaim=$claimCost%5d | OwnerVeto=$vetoCost%5d | HeirFinalize=$finCost%3d (0B ext!) | RentRefresh=$rentCost%3d"
+          f"[Inheritance Vault | ${tier.name}%-6s] ErgoTree=${bytesJ.length}%4d B | Heartbeat=$hbCost%5d (${hbCost / 10000.0}%.2f%%, ext=${extBytes(hbExt)}%4d B) | HeirClaim=$claimCost%5d | OwnerVeto=$vetoCost%5d | HeirFinalize=$finCost%3d (0B ext!) | RentRefresh=$rentCost%3d"
         )
       }
     }

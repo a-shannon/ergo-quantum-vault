@@ -56,7 +56,7 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
 
 ## 2. eUTXO Box Topology & Register ABIs
 
-### 2.1 Vault A — Consensus-Height Commit-Reveal ("Guy Fawkes")
+### 2.1 Commit-Reveal Vault (Consensus-Height "Guy Fawkes")
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
 - **Registers:**
   - `R4: Coll[Byte]` — `secretHash = blake2b256(S)` (must rotate on partial reveal: `succ.R4 != SELF.R4`)
@@ -65,16 +65,16 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
   - `R7: Int` — `revealAfterHeight` (`0` in Idle, `>= HEIGHT + minDelay` enforced by consensus in Tx 1)
   - `R8: Int` — `spendNonce` (strictly increments on reveal and timeout slash)
   - `R9: Long` — `preBondValue` (records pre-bond ERG balance when Armed)
-- **Why not `dataInput.creationInfo._1`?** On Ergo, a box's `creationHeight` (`creationInfo._1`) is self-declared by the creator and constrained only by `<= blockHeight`, so a standalone commit box could be backdated to the past in the same block as a reveal. Vault A eliminates this trap by anchoring maturity directly to consensus `HEIGHT` in the `Idle -> Armed` transition.
+- **Why not `dataInput.creationInfo._1`?** On Ergo, a box's `creationHeight` (`creationInfo._1`) is self-declared by the creator and constrained only by `<= blockHeight`, so a standalone commit box could be backdated to the past in the same block as a reveal. The Commit-Reveal Vault eliminates this trap by anchoring maturity directly to consensus `HEIGHT` in the `Idle -> Armed` transition.
 
-### 2.2 Vault B — Consensus-Enforced Stateful WOTS+ / XMSS
+### 2.2 Single-Device Hash Vault (Consensus-Enforced Stateful WOTS+ / XMSS)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
 - **Registers:**
   - `R4: Int` — `leafIndex` (`0 .. maxLeaves - 1`; consensus requires `succ.R4 == SELF.R4 + 1` and `leafIndex + 1 < maxLeaves` on partial spends so the final leaf `1023` cannot brick the vault)
   - `R5: Coll[Byte]` — `merkleRoot` ($n$ bytes)
 - **ContextExtension (3 vars):** `0 -> R || sigFlat`, `1 -> pathFlat`, `2 -> isTerminal (0 | 1)`.
 
-### 2.3 Vault C — Timelocked `proveDlog` + Instant PQ WOTS+ Veto Hybrid
+### 2.3 Hybrid Escape Vault (Timelocked `proveDlog` + Instant PQ WOTS+ Veto)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
 - **Registers:**
   - `R4: GroupElement` — `hotOwnerPk` (validated `!= groupGenerator.exp(0)`)
@@ -85,7 +85,7 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
   - `R9: Coll[Byte]` — `pendingOutputsDigest` (`32 B` locked withdrawal digest)
 - **Lazy cost isolation:** `isPqVeto` is guarded by `if (hasSelfNft && hasPqVars)` so normal everyday `proveDlog` transitions incur **zero** WOTS+ reduction cost (`868` / `902` block-cost units).
 
-### 2.4 Vault D — 2-of-3 Post-Quantum Threshold DAO Treasury
+### 2.4 Fixed 2-of-3 DAO Vault (Post-Quantum Threshold Treasury)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
 - **Registers:**
   - `R4: Coll[Coll[Byte]]` — 3 guardian XMSS roots `[root_0, root_1, root_2]`
@@ -93,13 +93,13 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
 - **ContextExtension (3 vars):** `0 -> packedWitnessA`, `1 -> packedWitnessB`, `2 -> Coll(gA, gB, isTerminal)`.
 - **Consensus guarantees:** `gA != gB`, both in `[0, 2]`, `nextIndices(gA) == idxA + 1`, `nextIndices(gB) == idxB + 1`, and `nextIndices(3 - gA - gB) == indices(3 - gA - gB)`. Single-copy ErgoTree verification via `Coll(0, 1).forall`.
 
-### 2.5 Vault E — 3-of-5 Post-Quantum Bridge Guard Sign + NFT-Gated Treasury Lock Box
+### 2.5 3-of-5 Bridge Guard + NFT-Gated Treasury Lock Box
 - **Cooperating 2-input composition:**
   - `INPUTS(0)` = `BridgeGuardQuorum3of5Script` carrying `guardNftId`, `R4 = [root_0..root_4]`, `R5 = [idx_0..idx_4]`, `ContextExtension` vars `0..2` (3 guardian witnesses) + var `3` (`Coll(gA, gB, gC, isTerminal)`).
   - `INPUTS(1)` = `NftGatedTreasuryLockScript` verifying `INPUTS.exists(b => b.tokens.size > 0 && b.tokens(0)._1 == guardNftId && b.tokens(0)._2 == 1L)`.
 - **Security property:** All 3 distinct guardians sign `outsDigest` covering **every output** of the 2-input transaction (Guard successor + Treasury Lock Box change + recipient payout). The Lock Box never hardcodes a single key and requires zero redeployment when migrating from `secp256k1` multisig to a pure hash-only post-quantum guard quorum.
 
-### 2.6 Vault F — AVL+ Out-of-Order Multi-Device XMSS Vault
+### 2.6 Multi-Device Hash Vault (AVL+ Out-of-Order XMSS)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
 - **Registers:**
   - `R4: Coll[Byte]` — `merkleRoot` ($n$ bytes, depth-10 XMSS = 1,024 one-time keys partitioned into disjoint ranges across multiple devices)
@@ -108,7 +108,7 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
 - **ContextExtension (4 vars):** `0 -> R || sigFlat`, `1 -> pathFlat`, `2 -> avlInsertProof`, `3 -> packedMeta: Long = leafIdx * 2L + isTerminal`.
 - **Consensus nullifier invariant:** On **both** partial and terminal spends, the script computes `nullifierKey = blake2b256(vaultNftId ++ longToByteArray(leafIdx.toLong))` and evaluates `usedLeavesTree.insert(Coll((nullifierKey, Coll(1.toByte))), avlProof)`. Under Sigma v6 (`treeVersion = 3`), inserting a duplicate key returns `None`, permanently preventing leaf replay across arbitrary out-of-order spends (`#777 -> #3 -> #512`) while preserving exact `digest`, `flags`, `keyLength`, and `valueLengthOpt` via `succ.R5[AvlTree].get == nextTree`.
 
-### 2.7 Vault G — Pure Hash-Only Post-Quantum Atomic Swap (PQ-HTLC)
+### 2.7 Atomic Swap Escrow (Pure Hash-Only PQ-HTLC)
 - **Single-use box (no Merkle tree or singleton NFT needed):**
   - `R4: Coll[Byte]` — `swapHash = blake2b256(swapPreimage)` (32 bytes)
   - `R5: Coll[Byte]` — `receiverWotsPkLeaf` ($n$ bytes, `roleSlot = 0`)
@@ -119,7 +119,7 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
   $$M = H_n(\text{"ERGO\_PQ\_WOTS\_V2"} \parallel R \parallel \text{SELF.id} \parallel \text{seedPrefix} \parallel \text{outsDigest})$$
   This guarantees cross-HTLC replay is impossible even when two HTLC boxes share the same `swapHash`.
 
-### 2.8 Vault H — Unlimited-Committee Dynamic PQ DAO (`AvlTree 0x07`)
+### 2.8 Dynamic Unlimited DAO (`AvlTree 0x07`)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
 - **Registers:**
   - `R4: AvlTree` — `committeeTree` (`AvlTreeFlags.AllOperationsAllowed = 0x07`, `keyLength = 32`, `valueLengthOpt = Some(n + 8)`), storing arbitrary unlimited guardians:
@@ -133,7 +133,7 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
   - `Action 2` (Revoke Compromised Guardian): requires `memberCount > 2 && targetG != gA && targetG != gB`, executes `remove(targetKey)`, preserves value & tokens, decrements `R5 = memberCount - 1`.
   - `Action 3` (Rotate Guardian Root): looks up `(keyA, keyB, targetKey)`, enforces `newRoot != oldTargetRoot` (preventing leaf-reset replay!), executes `update(targetKey -> newRoot || 0)` — giving the DAO infinite post-quantum lifetime!
 
-### 2.9 Vault I — Post-Quantum Eltoo Bidirectional Payment Channel
+### 2.9 Eltoo Payment Channel (Post-Quantum Bidirectional L2)
 - **Singleton anchor:** `tokens(0) == (channelNftId, 1L)`
 - **Registers:**
   - `R4: Coll[Byte]` — `aliceRoot` ($n$ bytes, `signerSlot = 0`)
@@ -146,7 +146,7 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
 - **Anti-griefing deadline pin:** Both Unilateral Close (`mode = 1`) and Eltoo Supersede (`mode = 2`) enforce `HEIGHT + contestPeriod <= nextDeadline <= HEIGHT + contestPeriod + 5`, preventing deadline-extension DoS while allowing 5-block mempool tolerance.
 - **Zero-signature Timeout Finalize:** Once `status == 1 && HEIGHT >= disputeDeadline`, anyone can finalize with `ContextExtension.empty` (`243` block cost = `0.02%`) to pinned output positions (`OUTPUTS(0)` -> Alice, `OUTPUTS(1)` -> Bob), eliminating double-satisfaction.
 
-### 2.10 Vault J — Post-Quantum Sovereign Inheritance / Dead-Man's Switch
+### 2.10 Inheritance Vault (Post-Quantum Sovereign Dead-Man's Switch)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
 - **Registers:**
   - `R4: Coll[Byte]` — `ownerRoot` ($n$ bytes, `signerSlot = 0`)
@@ -163,6 +163,6 @@ Aligned with RFC 8391 / NIST FIPS 205 (SLH-DSA) design principles:
 
 ## 3. Storage-Rent Refresh & Anti-Backdating Rule
 
-All stateful vault families (A, B, C, D, E, F, H, Open Vault I, and Active Vault J) expose a permissionless zero-key Refresh / Top-Up branch preserving exact `propositionBytes`, `tokens`, and state registers while enforcing:
+All stateful architectures (Commit-Reveal, Single-Device Hash, Hybrid Escape, Fixed 2-of-3 DAO, 3-of-5 Bridge Guard, Multi-Device Hash, Dynamic Unlimited DAO, Open Eltoo Payment Channel, and Active Inheritance Vault) expose a permissionless zero-key Refresh / Top-Up branch preserving exact `propositionBytes`, `tokens`, and state registers while enforcing:
 1. `OUTPUTS(0).creationInfo._1 >= HEIGHT - 5` — prevents a griefer from backdating the refreshed box's `creationHeight` to trigger infinite refresh chains while avoiding 1-block mempool expiration.
 2. `(OUTPUTS(0).value >= SELF.value + minTopUp) || (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && OUTPUTS(0).value >= SELF.value)` — either caller donates `>= 0.1 ERG` into the vault, or the box is at least ~3 years old (1 full year ahead of Ergo's 4-year storage-rent window).

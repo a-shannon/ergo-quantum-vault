@@ -15,7 +15,7 @@ import java.security.{MessageDigest, SecureRandom}
   *     Pedersen DKG + 2-round FROST threshold Schnorr signer producing standard **64-byte
   *     BIP-340 Bitcoin Taproot signatures** verifiable by Bitcoin consensus with a single 32-byte
   *     x-only aggregate key.
-  *   - Paired with Ergo Vault E (3-of-5 Post-Quantum Guard Sign Box), this demonstrates an
+  *   - Paired with Ergo's 3-of-5 Bridge Guard (Post-Quantum Guard Sign Box), this demonstrates an
   *     end-to-end **factoring-free Ergo <-> Bitcoin cross-chain bridge custody architecture**.
   *
   * Educational / reference specification implementation — not audited for production custody.

@@ -11,14 +11,23 @@ import sigma.serialization.ErgoTreeSerializer
 import sigmastate.interpreter.Interpreter.ScriptEnv
 
 /**
-  * Four zero-fork post-quantum / hash-protected ErgoScript v6 vault contracts.
+  * Ten zero-fork post-quantum / hash-protected ErgoScript v6 architectures.
   *
-  * All four compile and execute natively on Ergo mainnet Sigma v6 (ErgoTree version 3)
+  * All ten compile and execute natively on Ergo mainnet Sigma v6 (ErgoTree version 3)
   * with ZERO consensus fork:
-  *   1. Vault A: Consensus-Height Commit-Reveal ("Guy Fawkes") Hash Vault with Anti-Griefing Bond + Storage-Rent Refresh
-  *   2. Vault B: Consensus-Enforced Stateful Randomized WOTS+ / XMSS 1-Tx Vault (L1-128 / L3-192 / L5-256) + Storage-Rent Refresh
-  *   3. Vault C: Timelocked proveDlog + Instant Stateful WOTS+ PQ Veto Hybrid Vault + Storage-Rent Refresh
-  *   4. Vault D: 2-of-3 Post-Quantum Threshold DAO / Bridge Treasury (Independent Per-Guardian XMSS Counters) + Storage-Rent Refresh
+  *   Personal Custody:
+  *     1. Commit-Reveal Vault: Consensus-height Commit-Reveal ("Guy Fawkes") + Anti-Griefing Bond + Rent Refresh
+  *     2. Single-Device Hash Vault: Sequential Randomized WOTS+ / XMSS 1-Tx Vault (L1-128 / L3-192 / L5-256)
+  *     3. Hybrid Escape Vault: Timelocked proveDlog + Instant Stateful WOTS+ PQ Veto
+  *     4. Multi-Device Hash Vault: AVL+ Out-of-Order Multi-Device XMSS (`AvlTree InsertOnly 0x01`)
+  *     5. Inheritance Vault: Sovereign PQ Dead-Man's Switch (heartbeat, will rotation, 1-block veto, 0-sig finalize)
+  *   DAOs & Bridges:
+  *     6. Fixed 2-of-3 DAO Vault: Independent per-guardian XMSS counters
+  *     7. Dynamic Unlimited DAO: Unlimited rotatable committee in a 33-byte `AvlTree (0x07)` (Spend/Add/Revoke/Rotate)
+  *     8. 3-of-5 Bridge Guard + NFT-Gated Lock Box: Zero-downtime PQ guard quorum over untouched Lock Box
+  *   Payments & Swaps:
+  *     9. Atomic Swap Escrow: Pure-hash 1-time WOTS+ HTLC (`swapHash` keygen + `SELF.id` spend binding)
+  *    10. Eltoo Payment Channel: Pure-hash bidirectional L2 channel (1,023 off-chain updates, 0-sig timeout finalize)
   */
 object QuantumVaultContracts {
 
@@ -137,7 +146,7 @@ object QuantumVaultContracts {
   }
 
   // =================================================================================================
-  // VAULT A: Consensus-Height Commit-Reveal ("Guy Fawkes") Hash Vault with Anti-Griefing Bond
+  // 1. COMMIT-REVEAL VAULT: Consensus-Height Commit-Reveal ("Guy Fawkes") + Anti-Griefing Bond
   // =================================================================================================
   val CommitRevealVaultScript: String =
     """{
@@ -259,7 +268,7 @@ object QuantumVaultContracts {
       |}""".stripMargin
 
   // =================================================================================================
-  // VAULT B: Consensus-Enforced Stateful Randomized WOTS+ / XMSS 1-Tx Vault + Storage-Rent Refresh
+  // 2. SINGLE-DEVICE HASH VAULT: Consensus-Enforced Sequential WOTS+ / XMSS 1-Tx Vault + Rent Refresh
   // =================================================================================================
   def statefulWotsVaultScript(tier: WotsPlus.SecurityTier): String =
     s"""{
@@ -336,7 +345,7 @@ object QuantumVaultContracts {
        |}""".stripMargin
 
   // =================================================================================================
-  // VAULT C: Timelocked proveDlog + Instant Stateful WOTS+ PQ Veto Hybrid Vault + Storage-Rent Refresh
+  // 3. HYBRID ESCAPE VAULT: Timelocked proveDlog + Instant Stateful WOTS+ PQ Veto + Rent Refresh
   // =================================================================================================
   def hybridTimelockVetoVaultScript(tier: WotsPlus.SecurityTier): String =
     s"""{
@@ -469,7 +478,7 @@ object QuantumVaultContracts {
        |}""".stripMargin
 
   // =================================================================================================
-  // VAULT D: 2-of-3 Post-Quantum Threshold DAO / Bridge Treasury (Single-Copy Verifier via forall!)
+  // 4. FIXED 2-OF-3 DAO VAULT: Post-Quantum Threshold Treasury (Single-Copy Verifier via forall!)
   // =================================================================================================
   def thresholdDaoVaultScript(tier: WotsPlus.SecurityTier): String = {
     val n        = tier.hashLen
@@ -593,7 +602,7 @@ object QuantumVaultContracts {
   }
 
   // =================================================================================================
-  // VAULT E: 3-of-5 Post-Quantum Bridge Guard Sign Box + Rosen-Style NFT-Gated Treasury Lock Box
+  // 5. 3-OF-5 BRIDGE GUARD + ROSEN-STYLE NFT-GATED TREASURY LOCK BOX
   // =================================================================================================
   // Demonstrates how an existing NFT-gated bridge treasury Lock Box can be upgraded to a pure
   // hash-only 3-of-5 post-quantum Guard quorum with ZERO consensus fork and ZERO changes to the
@@ -747,7 +756,7 @@ object QuantumVaultContracts {
   }
 
   // =================================================================================================
-  // VAULT F: AVL+ Out-of-Order Multi-Device Stateful WOTS+ / XMSS Vault
+  // 6. MULTI-DEVICE HASH VAULT: AVL+ Out-of-Order Stateful WOTS+ / XMSS (`InsertOnly 0x01`)
   // =================================================================================================
   // Solves XMSS's classic sequential-signing bottleneck using Ergo's native consensus AvlTree!
   // Multiple independent devices (e.g., Laptop: leaves 0..255, Hardware Safe: 256..511,
@@ -862,7 +871,7 @@ object QuantumVaultContracts {
        |}""".stripMargin
 
   // =================================================================================================
-  // VAULT G: Pure Hash-Only Post-Quantum Atomic Swap (PQ-HTLC — Zero secp256k1, Zero Merkle Tree!)
+  // 7. ATOMIC SWAP ESCROW: Pure Hash-Only Post-Quantum HTLC (Zero secp256k1, Zero Merkle Tree!)
   // =================================================================================================
   // Single-use cross-chain or on-chain atomic swap box protected strictly by Blake2b-256 WOTS+.
   // Registers:
@@ -971,7 +980,7 @@ object QuantumVaultContracts {
   }
 
   // =================================================================================================
-  // VAULT H: Unlimited-Committee Dynamic Post-Quantum DAO (`AvlTree` AllOperationsAllowed = 0x07)
+  // 8. DYNAMIC UNLIMITED DAO: Unlimited-Committee Post-Quantum DAO (`AvlTree 0x07`)
   // =================================================================================================
   // Stores an unlimited, dynamically rotatable committee of post-quantum guardians inside a constant
   // 33-byte on-chain AvlTree register! Each entry maps:
@@ -1204,7 +1213,7 @@ object QuantumVaultContracts {
   }
 
   // =================================================================================================
-  // VAULT I: Post-Quantum Eltoo Bidirectional Payment Channel (Zero-Fork, Pure Blake2b-256!)
+  // 9. ELTOO PAYMENT CHANNEL: Post-Quantum Bidirectional L2 Channel (Zero-Fork, Pure Blake2b-256!)
   // =================================================================================================
   // Two parties (Alice slot 0, Bob slot 1) exchange up to `maxLeaves - 1` (1,023) instant off-chain
   // micropayments with ZERO secp256k1, ZERO toxic revocation state, and O(1) watchtower storage!
@@ -1400,7 +1409,7 @@ object QuantumVaultContracts {
   }
 
   // =================================================================================================
-  // VAULT J: Post-Quantum Sovereign Inheritance / Dead-Man's Switch (Pure Blake2b-256!)
+  // 10. INHERITANCE VAULT: Post-Quantum Sovereign Dead-Man's Switch (Pure Blake2b-256!)
   // =================================================================================================
   // Sovereign, lawyer-free post-quantum inheritance vault with heartbeat liveness + 30-day grace veto:
   //   - Owner (signerSlot = 0) can spend, check-in (reset heartbeat), update will (`heirRoot`), or

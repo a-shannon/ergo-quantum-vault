@@ -22,10 +22,10 @@ import scala.util.{Failure, Success, Try}
 
 /**
   * Test, benchmark, and adversarial security suite for:
-  *   - Vault F: AVL+ Out-of-Order Multi-Device Stateful WOTS+ / XMSS (L1-128 & L5-256)
-  *   - Vault G: Pure Hash-Only Post-Quantum Atomic Swap HTLC (L1-128 & L5-256)
+  *   - Multi-Device Hash Vault: AVL+ Out-of-Order Stateful WOTS+ / XMSS (L1-128 & L5-256)
+  *   - Atomic Swap Escrow: Pure Hash-Only Post-Quantum HTLC (L1-128 & L5-256)
   */
-class VaultFAndGSpec extends AnyFlatSpec with Matchers {
+class MultiDeviceAndSwapSpec extends AnyFlatSpec with Matchers {
 
   private val CostLimit: Long       = 1_000_000L
   private val TreeDepth: Int        = 10
@@ -104,9 +104,9 @@ class VaultFAndGSpec extends AnyFlatSpec with Matchers {
   }
 
   // =================================================================================================
-  // 1. VAULT F: AVL+ Out-of-Order Multi-Device XMSS Vault (L1-128 & L5-256)
+  // 1. MULTI-DEVICE HASH VAULT: AVL+ Out-of-Order XMSS (L1-128 & L5-256)
   // =================================================================================================
-  "Vault F (AVL+ Out-of-Order Multi-Device XMSS)" should "spend arbitrary leaves (#777 -> #3 -> #512) out-of-order and reject AVL+ replays at consensus" in {
+  "Multi-Device Hash Vault (AVL+ Out-of-Order XMSS)" should "spend arbitrary leaves (#777 -> #3 -> #512) out-of-order and reject AVL+ replays at consensus" in {
     Seq(WotsPlus.L1_128, WotsPlus.L5_256).foreach { tier =>
       val env                     = QuantumVaultContracts.wotsEnv(VaultNftF, TreeDepth)
       val (vaultTree, vaultBytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.avlNullifierWotsVaultScript(tier), env)
@@ -159,7 +159,7 @@ class VaultFAndGSpec extends AnyFlatSpec with Matchers {
       val res1 = proveAndVerify(box0, outs1, h0, ext1)
       res1.isSuccess shouldBe true
       res1.get._1 shouldBe true
-      rows += Row(s"Vault F AVL+ (${tier.name})", "Out-of-Order Spend (leaf #777)", vaultBytes.length, extBytes(ext1), res1.get._2)
+      rows += Row(s"Multi-Device Hash (${tier.name})", "Out-of-Order Spend (leaf #777)", vaultBytes.length, extBytes(ext1), res1.get._2)
 
       // --- OUT-OF-ORDER SPEND #2: Laptop / Device A spends leaf #3 SECOND (jumping backwards!) ---
       val box1 = next1.toBox(DummyTxId1, 0.toShort)
@@ -196,7 +196,7 @@ class VaultFAndGSpec extends AnyFlatSpec with Matchers {
       val res3 = proveAndVerify(box2, outs3, h0 + 2, ext3)
       res3.isSuccess shouldBe true
       res3.get._1 shouldBe true
-      rows += Row(s"Vault F AVL+ (${tier.name})", "3rd Spend (leaf #512, 3 keys)", vaultBytes.length, extBytes(ext3), res3.get._2)
+      rows += Row(s"Multi-Device Hash (${tier.name})", "3rd Spend (leaf #512, 3 keys)", vaultBytes.length, extBytes(ext3), res3.get._2)
 
       // --- ADVERSARIAL ATTACK F1: REPLAYING ALREADY-USED LEAF #777 MUST BE REJECTED BY AVL+ CONSENSUS! ---
       val box3       = next3.toBox(DummyTxId1, 0.toShort)
@@ -260,9 +260,9 @@ class VaultFAndGSpec extends AnyFlatSpec with Matchers {
   }
 
   // =================================================================================================
-  // 2. VAULT G: Pure Hash-Only Post-Quantum Atomic Swap (PQ-HTLC — L1-128 & L5-256)
+  // 2. ATOMIC SWAP ESCROW: Pure Hash-Only Post-Quantum HTLC (L1-128 & L5-256)
   // =================================================================================================
-  "Vault G (Pure-Hash PQ-HTLC Atomic Swap)" should "execute claim & refund with zero ECC and defeat preimage/deadline/replay attacks" in {
+  "Atomic Swap Escrow (Pure-Hash PQ-HTLC)" should "execute claim & refund with zero ECC and defeat preimage/deadline/replay attacks" in {
     Seq(WotsPlus.L1_128, WotsPlus.L5_256).foreach { tier =>
       val (htlcTree, htlcBytes) = QuantumVaultContracts.compileV6(
         QuantumVaultContracts.pqHtlcSwapScript(tier),
@@ -297,7 +297,7 @@ class VaultFAndGSpec extends AnyFlatSpec with Matchers {
       claimRes.isSuccess shouldBe true
       claimRes.get._1 shouldBe true
       claimRes.get._3 shouldBe 0
-      rows += Row(s"Vault G PQ-HTLC (${tier.name})", "Atomic Swap Claim (0B Schnorr)", htlcBytes.length, extBytes(claimExt), claimRes.get._2)
+      rows += Row(s"Atomic Swap Escrow (${tier.name})", "Atomic Swap Claim (0B Schnorr)", htlcBytes.length, extBytes(claimExt), claimRes.get._2)
 
       // --- Happy Path 2: Sender Refunds after HEIGHT >= refundDeadline via 1-Time WOTS+ ---
       val refundOuts = IndexedSeq(new ErgoBoxCandidate(50L * OneErg, SenderTree, deadline))
@@ -306,7 +306,7 @@ class VaultFAndGSpec extends AnyFlatSpec with Matchers {
       val refundRes  = proveAndVerify(htlcBox1, refundOuts, deadline, refundExt)
       refundRes.isSuccess shouldBe true
       refundRes.get._1 shouldBe true
-      rows += Row(s"Vault G PQ-HTLC (${tier.name})", "Atomic Swap Refund (0B Schnorr)", htlcBytes.length, extBytes(refundExt), refundRes.get._2)
+      rows += Row(s"Atomic Swap Escrow (${tier.name})", "Atomic Swap Refund (0B Schnorr)", htlcBytes.length, extBytes(refundExt), refundRes.get._2)
 
       // --- Adversarial Attack G1: Mempool thief steals swapPreimage and redirects payout to AttackerTree! ---
       val hijackOuts = IndexedSeq(new ErgoBoxCandidate(50L * OneErg, AttackerTree, h0 + 2))
@@ -334,7 +334,7 @@ class VaultFAndGSpec extends AnyFlatSpec with Matchers {
 
     println()
     println("=====================================================================================================")
-    println("  VAULT F (AVL+ OUT-OF-ORDER XMSS) & VAULT G (PQ-HTLC ATOMIC SWAP) SIGMA v6 BENCHMARKS")
+    println("  MULTI-DEVICE HASH VAULT (AVL+ XMSS) & ATOMIC SWAP ESCROW (PQ-HTLC) SIGMA v6 BENCHMARKS")
     println("=====================================================================================================")
     println(f"  ${"Vault"}%-28s | ${"Operation"}%-31s | ${"Tree B"}%6s | ${"Ext B"}%6s | ${"BlockCost"}%9s | ${"% 1M"}%6s")
     println("-----------------------------------------------------------------------------------------------------")

@@ -47,7 +47,7 @@ OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b
 
 ## 3. Canonical Register & ContextExtension ABIs
 
-### 3.1 Single-Owner Stateful WOTS+ Vault (Vault B)
+### 3.1 Single-Device Hash Vault (Sequential Stateful WOTS+ / XMSS)
 - **Token `0`:** `(vaultNftId, 1L)` singleton anchor.
 - **Registers:** `R4: Int = leafIndex` (`0 .. maxLeaves - 1`), `R5: Coll[Byte] = merkleRoot` ($n$ bytes).
 - **ContextExtension (`<= 3` vars):** `0 -> R || sigFlat`, `1 -> pathFlat`, `2 -> isTerminal (0 | 1)`.
@@ -55,7 +55,7 @@ OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b
   - Partial spend (`isTerminal == 0`) MUST enforce `leafIndex + 1 < maxLeaves`, `OUTPUTS(0).R4 == leafIndex + 1`, exact `propositionBytes`, `vaultNftId`, and `merkleRoot`.
   - Storage-rent refresh MUST enforce exact clone of script/tokens/registers AND `OUTPUTS(0).creationInfo._1 >= HEIGHT - 5`.
 
-### 3.2 Hybrid Timelocked `proveDlog` + Instant PQ Veto Vault (Vault C)
+### 3.2 Hybrid Escape Vault (Timelocked `proveDlog` + Instant PQ Veto)
 - **Token `0`:** `(vaultNftId, 1L)` singleton anchor.
 - **Registers:**
   - `R4: GroupElement = hotOwnerPk` (MUST NOT equal point-at-infinity `groupGenerator.exp(0)`),
@@ -66,7 +66,7 @@ OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b
   - `R9: Coll[Byte] = pendingOutputsDigest` (32 bytes on Arm).
 - **Lazy cost rule:** `verifyWots` MUST be gated behind `if (getVar[Coll[Byte]](0).isDefined && ...)` so normal `proveDlog` transitions incur zero WOTS+ JIT cost.
 
-### 3.3 Threshold $t$-of-$n$ PQ DAO / Bridge Guard Sign Box (Vaults D & E)
+### 3.3 Fixed Threshold DAO & 3-of-5 Bridge Guard Sign Box
 - **Token `0`:** `(guardNftId, 1L)` singleton anchor.
 - **Registers:**
   - `R4: Coll[Coll[Byte]]` — $n$ guardian XMSS Merkle roots `[root_0 .. root_{n-1}]`,
@@ -83,7 +83,7 @@ OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b
 
 1. **Encrypted Keystore:** Offline XMSS seeds MUST be encrypted at rest (minimum AES-256-GCM + PBKDF2-HMAC-SHA256 with `>= 310,000` iterations, or Argon2id) with public vault metadata bound as GCM AAD.
 2. **Unconfirmed Same-Leaf Reuse Lock:** While consensus prevents reusing any *confirmed* `leafIndex`, off-chain signing software MUST persist `(leafIndex -> outputsDigest)` locally before releasing a signature and MUST refuse to sign a conflicting `outputsDigest` at the same `leafIndex`.
-3. **Hybrid Vault Watchtower:** Owners of Vault C SHOULD run an automated watchtower monitoring `state == 1` transitions against a local allowlist of authorized withdrawal digests, holding a pre-configured escape policy to sweep into Vault B before `HEIGHT >= R8`.
+3. **Hybrid Escape Watchtower:** Owners of a **Hybrid Escape Vault** SHOULD run an automated watchtower monitoring `state == 1` transitions against a local allowlist of authorized withdrawal digests, holding a pre-configured escape policy to sweep into a pure **Single-Device Hash Vault** before `HEIGHT >= R8`.
 
 ---
 
@@ -91,6 +91,6 @@ OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b
 
 | Horizon | Mechanism | Fork Required? | Measured / Expected Profile | Role |
 | --- | --- | --- | --- | --- |
-| **Horizon 1 (Today)** | **Zero-Fork Vaults A–J** (cold, hybrid, AVL+ multi-device, PQ-HTLC, dynamic AVL DAO, PQ Eltoo channels, PQ inheritance, bridge guards + pure-JS browser Tx SDK) | **None** (runs on Sigma v6 today) | 1.05%–2.15% (single/HTLC/AVL/Inherit), 2.23%–4.22% (Eltoo/DAO/Bridge) | Immediate cold vaults, inheritance, hybrid escape pods, payment channels, DAOs & bridge treasuries |
+| **Horizon 1 (Today)** | **10 Zero-Fork Sigma v6 Architectures** (Personal Custody, DAOs & Bridges, Payments & Swaps + pure-JS browser Tx SDK) | **None** (runs on Sigma v6 today) | 1.05%–2.15% (single/swap/multi-device/inheritance), 2.29%–4.19% (channel/DAO/bridge) | Immediate cold vaults, inheritance, escape pods, payment channels, DAOs & bridge treasuries |
 | **Horizon 2 (Proposed)** | **EIP-0045 (`VerifyStark`)** (proposal-bound, not active consensus) | Soft fork (when finalized & activated) | Constant-size hash-based STARK proof | **Crypto-agility & PQ signature aggregation** — verify arbitrary PQ schemes or batch dozens of bulky PQ signatures in one proof without recurring hard forks |
 | **Horizon 3 (Long-Term)** | **Native L1 PQ Spend Opcode** (SLH-DSA / ML-DSA / Falcon + hash-committed addresses) | Soft fork | Compact native everyday P2PK replacement + hybrid `secp256k1 && PQ` | Seamless everyday retail wallets once NIST PQ ecosystem & hardware signers mature |

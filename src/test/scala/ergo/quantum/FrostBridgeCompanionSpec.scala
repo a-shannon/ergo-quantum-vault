@@ -22,7 +22,7 @@ import sigmastate.eval.CPreHeader
   *   - Cross-check of secp256k1 generator multiplication against Ergo `CryptoConstants.dlogGroup`
   *   - 3-of-5 Pedersen DKG + 2-round FROST BIP-340 threshold signing (ZERO Paillier, ZERO RSA!)
   *   - Fault attribution on corrupted partial signatures
-  *   - Dual-chain settlement: Bitcoin Taproot 3-of-5 FROST paired with Ergo Vault E 3-of-5 PQ Guard Sign
+  *   - Dual-chain settlement: Bitcoin Taproot 3-of-5 FROST paired with Ergo's 3-of-5 Bridge Guard
   *     unlocking an untouched 50,000 ERG Rosen-style NFT-Gated Treasury Lock Box!
   */
 class FrostBridgeCompanionSpec extends AnyFlatSpec with Matchers {
@@ -58,9 +58,9 @@ class FrostBridgeCompanionSpec extends AnyFlatSpec with Matchers {
     ourPt.compressed33 shouldBe ergoEnc33
   }
 
-  "3-of-5 Factoring-Free FROST + Ergo Vault E Bridge" should
-    "run zero-Paillier DKG, sign valid BIP-340 Taproot signatures across multiple quorums, catch faulty guards, and co-settle with Ergo Vault E" in {
-      println("\n=== TRACK 2: FACTORING-FREE BITCOIN TAPROOT FROST (3-of-5) + ERGO VAULT E BRIDGE ===")
+  "3-of-5 Factoring-Free FROST + Ergo 3-of-5 Bridge Guard" should
+    "run zero-Paillier DKG, sign valid BIP-340 Taproot signatures across multiple quorums, catch faulty guards, and co-settle with Ergo's 3-of-5 Bridge Guard" in {
+      println("\n=== FACTORING-FREE BITCOIN TAPROOT FROST (3-of-5) + ERGO 3-OF-5 BRIDGE GUARD ===")
 
       // 1) 3-of-5 Pedersen DKG (ZERO Paillier, ZERO RSA, ZERO trusted dealer!)
       val seeds    = (1 to 5).map(i => WotsPlus.randomBytes(32, 5000L + i))
@@ -198,7 +198,7 @@ class FrostBridgeCompanionSpec extends AnyFlatSpec with Matchers {
           s"  BTC Taproot FROST (3-of-5): xOnlyPk=${Base16.encode(btcTaprootPk).take(16)}..., sig=64 B (BIP-340 verified, 0 Paillier / 0 RSA!)"
         )
         println(
-          f"  Ergo Vault E PQ   (3-of-5): ErgoTree=${guardBytesE.length} B, GuardCost=$c0, LockCost=$c1, Combined=${c0 + c1} (${(c0 + c1) / 10000.0}%.2f%% of 1M block)"
+          f"  Ergo 3-of-5 Bridge Guard PQ: ErgoTree=${guardBytesE.length} B, GuardCost=$c0, LockCost=$c1, Combined=${c0 + c1} (${(c0 + c1) / 10000.0}%.2f%% of 1M block)"
         )
       }
     }

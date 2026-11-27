@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Compile and run all 16 Sigma v6 tests (Vaults A-J, FROST BIP-340, Keystore & Watchtower)
+      - name: Compile and run all 16 Sigma v6 tests (10 PQ architectures, FROST BIP-340, Keystore & Watchtower)
         run: sbt test
 
       - name: Run live CLI demo

@@ -238,7 +238,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
   // =================================================================================================
   // 1. VAULT A: Consensus-Height Commit-Reveal + Anti-Grief Bond + Storage-Rent Refresh
   // =================================================================================================
-  "Vault A (Commit-Reveal Hash Vault)" should "compile, run all transitions, enforce storage-rent refresh, and defeat attacks" in {
+  "Commit-Reveal Vault (Consensus-Height Guy Fawkes)" should "compile, run all transitions, enforce storage-rent refresh, and defeat attacks" in {
     val env                   = QuantumVaultContracts.commitRevealEnv(VaultNftA, CommitMinDelay, CommitRevealWindow, AntiGriefBond)
     val (vaultTree, rawBytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.CommitRevealVaultScript, env)
     rawBytes.length should be < 4096
@@ -296,7 +296,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     val armRes    = proveAndVerify(idleBox, IndexedSeq(armedCand), h0)
     armRes.isSuccess shouldBe true
     armRes.get._1 shouldBe true
-    benchmarks += BenchmarkRow("Vault A (Commit-Reveal)", "Tx1: Arm (Idle -> Armed)", rawBytes.length, 0, armRes.get._3, armRes.get._2)
+    benchmarks += BenchmarkRow("Commit-Reveal Vault", "Tx1: Arm (Idle -> Armed)", rawBytes.length, 0, armRes.get._3, armRes.get._2)
 
     // Attacks: backdated delay & missing bond
     assertRejected(proveAndVerify(idleBox, IndexedSeq(makeCandA(VaultInitialErg + AntiGriefBond, secretHash0, 1, commitDigest, h0 + CommitMinDelay - 1, 0, VaultInitialErg, h0)), h0), "Vault A backdated delay")
@@ -307,7 +307,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     val revRes    = proveAndVerify(armedBox, revealOuts, hReveal, revealExt)
     revRes.isSuccess shouldBe true
     revRes.get._1 shouldBe true
-    benchmarks += BenchmarkRow("Vault A (Commit-Reveal)", "Tx2: Reveal & Partial Spend", rawBytes.length, serializedExtBytes(revealExt), revRes.get._3, revRes.get._2)
+    benchmarks += BenchmarkRow("Commit-Reveal Vault", "Tx2: Reveal & Partial Spend", rawBytes.length, serializedExtBytes(revealExt), revRes.get._3, revRes.get._2)
 
     // Attacks: premature reveal, mempool hijack, secret reuse
     assertRejected(proveAndVerify(armedBox, revealOuts, h0 + CommitMinDelay - 1, revealExt), "Vault A premature reveal")
@@ -324,13 +324,13 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     val slashRes    = proveAndVerify(armedBox, IndexedSeq(slashedCand), hSlash)
     slashRes.isSuccess shouldBe true
     slashRes.get._1 shouldBe true
-    benchmarks += BenchmarkRow("Vault A (Commit-Reveal)", "Tx3: Timeout Slash Bond", rawBytes.length, 0, slashRes.get._3, slashRes.get._2)
+    benchmarks += BenchmarkRow("Commit-Reveal Vault", "Tx3: Timeout Slash Bond", rawBytes.length, 0, slashRes.get._3, slashRes.get._2)
   }
 
   // =================================================================================================
   // 2. VAULT B: Stateful Randomized WOTS+ / XMSS across ALL THREE Security Tiers (L1, L3, L5)
   // =================================================================================================
-  "Vault B (Stateful WOTS+ / XMSS)" should "benchmark L1-128, L3-192, and L5-256 on Sigma v6 and defeat all attacks" in {
+  "Single-Device Hash Vault (Stateful WOTS+ / XMSS)" should "benchmark L1-128, L3-192, and L5-256 on Sigma v6 and defeat all attacks" in {
     WotsPlus.AllTiers.foreach { tier =>
       val env                   = QuantumVaultContracts.wotsEnv(VaultNftB, TreeDepth)
       val (vaultTree, rawBytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(tier), env)
@@ -353,7 +353,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       topUpRes.isSuccess shouldBe true
       topUpRes.get._1 shouldBe true
       if (tier == WotsPlus.L5_256) {
-        benchmarks += BenchmarkRow(s"Vault B (${tier.name})", "Zero-Key TopUp / Rent Refresh", rawBytes.length, 0, topUpRes.get._3, topUpRes.get._2)
+        benchmarks += BenchmarkRow(s"Single-Device Hash (${tier.name})", "Zero-Key TopUp / Rent Refresh", rawBytes.length, 0, topUpRes.get._3, topUpRes.get._2)
       }
       // Storage-rent refresh at 3 years without extra ERG
       val rentCand = makeCandB(VaultInitialErg, 0, xmss.root, h0 + RentRefreshAge)
@@ -375,7 +375,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       val spend0Res = proveAndVerify(vaultBox0, outs1, h0, ext0)
       spend0Res.isSuccess shouldBe true
       spend0Res.get._1 shouldBe true
-      benchmarks += BenchmarkRow(s"Vault B (${tier.name})", "1-Tx Partial Spend (leaf 0->1)", rawBytes.length, serializedExtBytes(ext0), spend0Res.get._3, spend0Res.get._2)
+      benchmarks += BenchmarkRow(s"Single-Device Hash (${tier.name})", "1-Tx Partial Spend (leaf 0->1)", rawBytes.length, serializedExtBytes(ext0), spend0Res.get._3, spend0Res.get._2)
 
       // Consecutive spend (leaf 1 -> 2)
       val vaultBox1  = nextVault1.toBox(DummyTxId, 0.toShort)
@@ -433,14 +433,14 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
         r.get._1 shouldBe true
         r.get._2
       }
-      benchmarks += BenchmarkRow(s"Vault B (${tier.name})", s"10-Spend Peak (min=${costs.min})", rawBytes.length, serializedExtBytes(ext0), 0, costs.max)
+      benchmarks += BenchmarkRow(s"Single-Device Hash (${tier.name})", s"10-Spend Peak (min=${costs.min})", rawBytes.length, serializedExtBytes(ext0), 0, costs.max)
     }
   }
 
   // =================================================================================================
   // 3. VAULT C: Timelocked proveDlog + Instant PQ WOTS+ Veto Hybrid Vault
   // =================================================================================================
-  "Vault C (Hybrid Timelock + Instant PQ Veto)" should "support zero-PQ-cost everyday UX and rescue funds into Vault B on live secp256k1 break" in {
+  "Hybrid Escape Vault (Timelock + Instant PQ Veto)" should "support zero-PQ-cost everyday UX and rescue funds into Single-Device Hash Vault on live secp256k1 break" in {
     val tier                  = WotsPlus.L5_256
     val env                   = QuantumVaultContracts.hybridVaultEnv(VaultNftC, TreeDepth, HybridTimelock)
     val (vaultTree, rawBytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(tier), env)
@@ -482,7 +482,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     val armRes    = proveAndVerify(restingBox, IndexedSeq(armedCand), h0, secrets = Seq(HotOwnerSecret))
     armRes.isSuccess shouldBe true
     armRes.get._1 shouldBe true
-    benchmarks += BenchmarkRow("Vault C (Hybrid L5-256)", "Normal Day: proveDlog Arm", rawBytes.length, 0, armRes.get._3, armRes.get._2)
+    benchmarks += BenchmarkRow("Hybrid Escape (L5-256)", "Normal Day: proveDlog Arm", rawBytes.length, 0, armRes.get._3, armRes.get._2)
 
     val armedBox = armedCand.toBox(DummyTxId, 0.toShort)
 
@@ -495,7 +495,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     val execRes = proveAndVerify(armedBox, normalOuts, hExec, secrets = Seq(HotOwnerSecret))
     execRes.isSuccess shouldBe true
     execRes.get._1 shouldBe true
-    benchmarks += BenchmarkRow("Vault C (Hybrid L5-256)", "Normal Day: proveDlog Execute", rawBytes.length, 0, execRes.get._3, execRes.get._2)
+    benchmarks += BenchmarkRow("Hybrid Escape (L5-256)", "Normal Day: proveDlog Execute", rawBytes.length, 0, execRes.get._3, execRes.get._2)
 
     // Point-at-infinity attack on Branch 3 non-terminal key rotation
     val hEmergency = h0 + 5
@@ -522,7 +522,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     val escRes = proveAndVerify(armedBox, IndexedSeq(escapedCand), hEmergency, escExt)
     escRes.isSuccess shouldBe true
     escRes.get._1 shouldBe true
-    benchmarks += BenchmarkRow("Vault C (Hybrid L5-256)", "EMERGENCY: Instant PQ Veto->B", rawBytes.length, serializedExtBytes(escExt), escRes.get._3, escRes.get._2)
+    benchmarks += BenchmarkRow("Hybrid Escape (L5-256)", "EMERGENCY: Instant PQ Escape", rawBytes.length, serializedExtBytes(escExt), escRes.get._3, escRes.get._2)
 
     // Spend directly from the rescued Vault B using pure WOTS+
     val escapedBox  = escapedCand.toBox(DummyTxId, 0.toShort)
@@ -536,7 +536,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
   // =================================================================================================
   // 4. VAULT D: 2-of-3 Post-Quantum Threshold DAO / Bridge Treasury (L1-128 & L3-192)
   // =================================================================================================
-  "Vault D (2-of-3 PQ Threshold DAO Treasury)" should "enforce distinct guardian signing, independent leaf counters, and defeat threshold attacks" in {
+  "Fixed 2-of-3 DAO Vault (PQ Threshold Treasury)" should "enforce distinct guardian signing, independent leaf counters, and defeat threshold attacks" in {
     Seq(WotsPlus.L1_128, WotsPlus.L3_192).foreach { tier =>
       val env                   = QuantumVaultContracts.wotsEnv(VaultNftD, TreeDepth)
       val (vaultTree, rawBytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.thresholdDaoVaultScript(tier), env)
@@ -597,7 +597,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       val res1  = proveAndVerify(box0, outs1, h0, ext1)
       res1.isSuccess shouldBe true
       res1.get._1 shouldBe true
-      benchmarks += BenchmarkRow(s"Vault D 2-of-3 (${tier.name})", "2-of-3 DAO Spend (G0+G2)", rawBytes.length, serializedExtBytes(ext1), res1.get._3, res1.get._2)
+      benchmarks += BenchmarkRow(s"Fixed 2-of-3 DAO (${tier.name})", "2-of-3 DAO Spend (G0+G2)", rawBytes.length, serializedExtBytes(ext1), res1.get._3, res1.get._2)
 
       // --- Happy Path 2: Guardians (1, 2) disburse 30 ERG while Guardian 0 is offline -> [1,0,1] -> [1,1,2] ---
       val box1  = next1.toBox(DummyTxId, 0.toShort)
@@ -656,7 +656,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
   // =================================================================================================
   // 5. VAULT E: 3-of-5 Post-Quantum Bridge Guard Sign + Rosen-Style NFT-Gated Treasury Lock Box
   // =================================================================================================
-  "Vault E (3-of-5 PQ Bridge Guard + NFT-Gated Lock Box)" should "authorize a 2-input bridge release with zero ECC/Paillier and defeat quorum/NFT attacks" in {
+  "3-of-5 Bridge Guard + NFT-Gated Lock Box" should "authorize a 2-input bridge release with zero ECC/Paillier and defeat quorum/NFT attacks" in {
     val (lockTree, lockBytes) = QuantumVaultContracts.compileV6(
       QuantumVaultContracts.NftGatedTreasuryLockScript,
       QuantumVaultContracts.nftGatedLockEnv(VaultNftE)
@@ -724,7 +724,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       val (allOk, perInputCosts, totalCost) = multiRes.get
       allOk shouldBe true
       benchmarks += BenchmarkRow(
-        s"Vault E 3-of-5 (${tier.name})",
+        s"3-of-5 Bridge Guard (${tier.name})",
         s"2-In Bridge Release (Lock=${perInputCosts(1)})",
         guardBytes.length,
         serializedExtBytes(guardExt1),

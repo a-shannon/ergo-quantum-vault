@@ -22,7 +22,7 @@ if (!fixturePath || !outPath) {
 const raw = fs.readFileSync(fixturePath, "utf8");
 const fixture = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
 
-const built = sdk.buildAndSignVaultBTx({
+const built = sdk.buildAndSignHashVaultTx({
   tierName: fixture.tierName,
   treeDepth: fixture.treeDepth,
   masterSeedHex: fixture.masterSeedHex,

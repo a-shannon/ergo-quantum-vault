@@ -19,5 +19,9 @@ jobs:
           cache: 'sbt'
       - name: Set up sbt
         uses: sbt/setup-sbt@v1
-      - name: Run Sigma v6 vault benchmarks, adversarial tests, and CLI demo
-        run: sbt --batch test run
+      - name: Run all Sigma v6 suites, live CLI demo, and encrypted keystore round-trip
+        run: |
+          sbt --batch test "run demo"
+          TMP_KS=$(mktemp -d)
+          sbt --batch "run keygen $TMP_KS L1-128 ci-test-passphrase" "run verify-backup $TMP_KS ci-test-passphrase"
+          rm -rf "$TMP_KS"

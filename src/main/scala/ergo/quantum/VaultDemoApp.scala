@@ -45,9 +45,10 @@ object VaultDemoApp {
       case "export-vectors"       => runExportVectors()
       case "export-js-tx-fixture" => runExportJsTxFixture(args.drop(1))
       case "verify-js-tx"         => runVerifyJsTx(args.drop(1))
+      case "print-audit-templates" => runPrintAuditTemplates()
       case other =>
         System.err.println(s"Unknown command: $other")
-        System.err.println("Usage: sbt \"run [demo | keygen | verify-backup | node-parity | export-vectors | export-js-tx-fixture | verify-js-tx]\"")
+        System.err.println("Usage: sbt \"run [demo | keygen | verify-backup | node-parity | export-vectors | export-js-tx-fixture | verify-js-tx | print-audit-templates]\"")
         sys.exit(1)
     }
   }
@@ -358,6 +359,25 @@ object VaultDemoApp {
     println(
       s"JS_TX_VERIFIED_BY_SIGMA_V6_JVM=true | tier=${strField(fixJson, "tierName")} | outputs=${jsOutputs.size} | outsDigestMatch=true | blockCost=$cost (${f"${cost / 10000.0}%.2f"}% of 1M) | schnorrProof=0B"
     )
+  }
+
+  private def runPrintAuditTemplates(): Unit = {
+    val sentinel = Array.fill[Byte](32)(0xaa.toByte)
+    val sentinelHex = Base16.encode(sentinel)
+    val specs = Seq(
+      ("HASH_L1_D4",   "Single-Device Hash Vault L1-128 (16 leaves)",  QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),        QuantumVaultContracts.wotsEnv(sentinel, 4)),
+      ("HASH_L1_D6",   "Single-Device Hash Vault L1-128 (64 leaves)",  QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),        QuantumVaultContracts.wotsEnv(sentinel, 6)),
+      ("HYBRID_L1_D4", "Hybrid Escape Vault L1-128 (16 leaves, 720b)", QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128),  QuantumVaultContracts.hybridVaultEnv(sentinel, 4, 720)),
+      ("HASH_L5_D4",   "Single-Device Hash Vault L5-256 (16 leaves)",  QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),        QuantumVaultContracts.wotsEnv(sentinel, 4))
+    )
+    println(s"SENTINEL=$sentinelHex")
+    specs.foreach { case (id, label, script, env) =>
+      val (_, rawBytes) = QuantumVaultContracts.compileV6(script, env)
+      val hex = Base16.encode(rawBytes)
+      val occ = hex.sliding(sentinelHex.length).count(_ == sentinelHex)
+      require(occ == 1, s"Template $id expected 1 sentinel occurrence, found $occ")
+      println(s"TEMPLATE|$id|${rawBytes.length}|$occ|$label|$hex")
+    }
   }
 
   private def extBytes(ext: ContextExtension): Int = {

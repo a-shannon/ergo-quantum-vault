@@ -10,15 +10,18 @@
 
 ---
 
-## Mined & Confirmed On-Chain Post-Quantum Proof (Ergo Testnet Block `#670,037` — `0 B` Schnorr!)
+## Mined & Confirmed On-Chain Post-Quantum Proofs (Ergo Testnet Blocks `#670,037` & `#670,787` — `0 B` Schnorr!)
 
-A live **Single-Device Hash Vault (`L1-128`, `1,380 B` Sigma v6 `treeVersion = 3` ErgoTree)** was deployed with a freshly minted singleton NFT (`7cff9d475366163021e9995512c834e69a96f5fa33f48107906d8ed842e2e82f`, XMSS Merkle root `eadd930618a1e74c384927895eefe544`) and spent **twice consecutively with ZERO `secp256k1` / `0 B` Schnorr proof (`proofBytes = ""`)** on the real public Ergo Testnet:
+A live **Single-Device Hash Vault (`L1-128`, `1,380 B` Sigma v6 `treeVersion = 3` ErgoTree)** was deployed with a freshly minted singleton NFT (`7cff9d475366163021e9995512c834e69a96f5fa33f48107906d8ed842e2e82f`, XMSS Merkle root `eadd930618a1e74c384927895eefe544`), spent **twice consecutively with ZERO `secp256k1` / `0 B` Schnorr proof (`proofBytes = ""`)**, and **refreshed & topped up permissionlessly via EIP-39 (`+0.10 tERG`, `0 B` proof, `0 B` ext, `R4 = 2` unchanged — ZERO WOTS+ leaf burned!)** on the real public Ergo Testnet:
 
 | Step | Real On-Chain Action | Mined Block | Schnorr Proof | Measured Cost | Ergo Testnet Explorer |
 | :---: | :--- | :---: | :---: | :---: | :--- |
 | **PQ-1** | Mint Singleton NFT & Lock `0.20 tERG` (`R4 = 0`) | **`#670,037`** | `56 B` (funding) | `403` | [`ab2dba21…`](https://testnet.ergoplatform.com/en/transactions/ab2dba212b174aefcc46fc51fdfe2bf2b844fad8fd8c8504af374b2d30943351) |
 | **PQ-2** | **Pure Blake2b-256 WOTS+ Partial Spend (Leaf `#0`, `R4: 0 → 1`)** | **`#670,037`** | **`0 B` (`""`)** | **`11,537` (`1.15%`)** | [`bb4162a3…`](https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675) |
 | **PQ-3** | **2nd Consecutive WOTS+ Spend (Leaf `#1`, `R4: 1 → 2`)** | **`#670,037`** | **`0 B` (`""`)** | **`11,742` (`1.17%`)** | [`ef77a683…`](https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b) |
+| **PQ-4** | **Permissionless EIP-39 Rent Refresh & `+0.10 tERG` Top-Up (`R4 = 2` unchanged — 0 leaves burned!)** | **`#670,787`** | **`0 B` (`""`) + `0 B` ext** | **`169` (`0.02%`)** | [`c1d1c327…`](https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04) |
+
+> **Audit-Readiness Dossier:** See **[`SECURITY_AUDIT_PACK.md`](SECURITY_AUDIT_PACK.md)** for the full `ergo-redteam-lab v0.5.0` compiled AST self-audit (`0 ERROR` across all 4 browser templates: 16-leaf, 64-leaf, Hybrid Escape, and L5-256), EIP-39 anti-backdating proof, WebCrypto `AES-256-GCM` keystore spec, and pre-mainnet human audit checklist.
 
 ---
 
@@ -113,7 +116,7 @@ Verified via `sbt "run node-parity http://127.0.0.1:19054"` against an isolated 
 Requires **JDK 17+**, **sbt**, and (optionally) **Node.js 18+** for browser SDK parity & cross-verification.
 
 ```bash
-# Run all 16 Scala tests across 6 suites (all 10 architectures, FROST BIP-340, encrypted keystore, Watchtower, live bridge rotation)
+# Run all 21 Scala tests across 7 suites (all 10 architectures, FROST BIP-340, Watchtower, 64-leaf/Hybrid/EIP-39/WebCrypto JS<->Scala parity)
 sbt test
 
 # Run live interactive Sigma v6 demo
@@ -140,7 +143,7 @@ sbt --error "run verify-js-tx fix.json js-tx.json"
 
 This repository is a complete, reproducible **reference implementation and specification**, not an externally audited production wallet or bridge:
 
-1. **Verification scope:** All 16 Scala tests pass on `sigma-state 6.0.3` (`treeVersion = 3`), 16/16 contracts match official `ergo-6.0.3.jar` byte-for-byte, `FactoringFreeFrost` passes official Bitcoin BIP-340 Test Vectors #0 & #1, and transactions constructed & signed 100% by `docs/ergo-pq-tx-sdk.js` pass Scala `SigmaPropVerifier` in CI. Live mainnet custody requires an independent external security audit first.
+1. **Verification scope:** All 21 Scala tests across 7 suites pass on `sigma-state 6.0.3` (`treeVersion = 3`), 16/16 contracts match official `ergo-6.0.3.jar` byte-for-byte, 4/4 compiled browser templates pass `ergo-redteam-lab v0.5.0` with `0 ERROR`, 4/4 live Ergo Testnet proofs are confirmed in Blocks `#670,037` & `#670,787`, `FactoringFreeFrost` passes official Bitcoin BIP-340 Test Vectors #0 & #1, and transactions constructed & signed 100% by `docs/ergo-pq-tx-sdk.js` (16-leaf, 64-leaf, Hybrid Escape PQ Veto, EIP-39 Refresh/Top-Up, and L5-256) pass Scala `SigmaPropVerifier` in CI. Live mainnet custody requires an independent external security audit first (see [`SECURITY_AUDIT_PACK.md`](SECURITY_AUDIT_PACK.md)).
 2. **Stateful signing discipline:** Consensus permanently blocks reusing any *confirmed* leaf (sequentially in Single-Device, Hybrid Escape, Fixed DAO, Bridge Guard, and Inheritance vaults; via `AvlTree.insert` in Multi-Device Hash Vault; via `AvlTree.update` in Dynamic Unlimited DAO; or per monotonic `seq` in Eltoo Payment Channel), and `EncryptedXmssKeystore.signWithReuseGuard` blocks conflicting local re-signing before confirmation.
 3. **Commit-Reveal censorship trade-off:** The **Commit-Reveal Vault** is ultra-cheap (`0.04%`), but relies on absence of sustained `minDelay`-block 51% miner censorship; all nine WOTS+-based architectures eliminate this via 1-tx atomic signatures.
 
@@ -148,7 +151,8 @@ This repository is a complete, reproducible **reference implementation and speci
 
 ## Documentation & Specifications
 
-- **[Interactive Visual Playground](https://a-shannon.github.io/ergo-quantum-vault/)** (`docs/index.html`, `docs/ergo-pq-blake2b.js`, `docs/ergo-pq-tx-sdk.js`) — Live benchmarks, real browser Blake2b-256 XMSS keygen, Watchtower & Inheritance simulators, Dynamic Unlimited DAO, Eltoo Payment Channel & **Live Ergo Node v6 Tx JSON Builder**.
+- **[SECURITY_AUDIT_PACK.md](SECURITY_AUDIT_PACK.md)** — Formal pre-audit evidence pack (`ergo-redteam-lab v0.5.0` `0 ERROR` bytecode audit, EIP-39 anti-backdating proof, OTS statefulness rules, live `#670,037`/`#670,787` proofs, and pre-mainnet audit checklist).
+- **[Interactive Visual Playground](https://a-shannon.github.io/ergo-quantum-vault/)** (`docs/index.html`, `docs/ergo-pq-blake2b.js`, `docs/ergo-pq-tx-sdk.js`) — Live benchmarks, real browser Blake2b-256 XMSS keygen, Watchtower & Inheritance simulators, Dynamic Unlimited DAO, Eltoo Payment Channel, **16/64-leaf & Hybrid Escape Nautilus Vault**, **EIP-39 0 B Top-Up**, and **WebCrypto AES-256-GCM Keystore**.
 - **[DESIGN.md](DESIGN.md)** — Exact cryptographic formulas, register ABIs across all 10 architectures, context-extension layouts, and storage-rent anti-backdating proofs.
 - **[docs/DRAFT-EIP-PQ-VAULT-STANDARD.md](docs/DRAFT-EIP-PQ-VAULT-STANDARD.md)** — Interoperable wallet/explorer ABI specification + 3-horizon Ergo PQ roadmap.
 - **[docs/BRIDGE-FACTORING-HARDENING.md](docs/BRIDGE-FACTORING-HARDENING.md)** — Eliminating Paillier/RSA moduli from cross-chain bridge custody (`FactoringFreeFrost.scala`, `DKLs23`, and Ergo's 3-of-5 Bridge Guard).

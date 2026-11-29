@@ -26,6 +26,7 @@
 
   const DEFAULT_TESTNET_API = "https://api-testnet.ergoplatform.com";
   const DEFAULT_LOCAL_NODE = "http://127.0.0.1:9052";
+  const DEFAULT_PUBLIC_NODE = "http://176.9.15.237:9052";
   const TESTNET_EXPLORER_WEB = "https://testnet.ergoplatform.com/en";
   // Official Ergo consensus Miner Fee ErgoTree (fee proposition):
   const MINER_FEE_ERGO_TREE =
@@ -471,6 +472,23 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(address)
       });
+      const list = Array.isArray(arr) ? arr : (arr.items || []);
+      return { total: list.length, items: list.map(b => normalizeBoxForEip12(b)) };
+    }
+  }
+
+  async function fetchUnspentByTokenId(tokenId, apiBase = DEFAULT_TESTNET_API, limit = 10) {
+    const base = apiBase.replace(/\/+$/, "");
+    const clean = encodeURIComponent(String(tokenId || "").trim().toLowerCase());
+    try {
+      const data = await fetchJson(`${base}/api/v1/boxes/unspent/byTokenId/${clean}?limit=${limit}`);
+      const list = Array.isArray(data) ? data : (data.items || []);
+      return {
+        total: Number(data.total != null ? data.total : list.length),
+        items: list.map(b => normalizeBoxForEip12(b))
+      };
+    } catch (_) {
+      const arr = await fetchJson(`${base}/blockchain/box/unspent/byTokenId/${clean}?offset=0&limit=${limit}`);
       const list = Array.isArray(arr) ? arr : (arr.items || []);
       return { total: list.length, items: list.map(b => normalizeBoxForEip12(b)) };
     }
@@ -938,9 +956,10 @@
   }
 
   const api = {
-    VERSION: "1.2.0",
+    VERSION: "1.2.1",
     DEFAULT_TESTNET_API,
     DEFAULT_LOCAL_NODE,
+    DEFAULT_PUBLIC_NODE,
     TESTNET_EXPLORER_WEB,
     MINER_FEE_ERGO_TREE,
     blake2b256,
@@ -958,6 +977,7 @@
     fetchNetworkState,
     fetchBestNetworkState,
     fetchUnspentBoxes,
+    fetchUnspentByTokenId,
     submitSignedTx,
     connectNautilus,
     buildEip12LockTx,

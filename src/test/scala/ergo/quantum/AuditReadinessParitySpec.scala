@@ -24,9 +24,9 @@ import scala.sys.process._
   * Audit-Readiness & Pure-JS <-> Scala (`sigma-state 6.0.3`, `treeVersion = 3`) Parity Suite:
   *   1. Byte-for-byte compiled ErgoTree parity for all 4 embedded browser templates
   *      (HASH_L1_D4 16-leaf, HASH_L1_D6 64-leaf, HYBRID_L1_D4 16-leaf, HASH_L5_D4 16-leaf).
-  *   2. Pure-JS EIP-39 Storage-Rent Refresh & +0.10 ERG Top-Up (`0 B` proof, `0 B` ext, ZERO leaf burned!)
-  *      PLUS negative anti-backdating test (`creationHeight < HEIGHT - 5` REJECTED!) — empirically falsifying
-  *      `ERGO-AST-004` CSE hoisting crash risk on `extension = {}`.
+  *   2. Pure-JS Storage-Rent Refresh & +0.10 ERG Top-Up (`0 B` proof, `0 B` ext, ZERO leaf burned!)
+  *      PLUS negative stale-creationHeight tests (both `HEIGHT - 6` AND EIP-39-legal unchanged `SELF.creationHeight` REJECTED!) —
+  *      empirically falsifying `ERGO-AST-004` CSE hoisting crash risk on `extension = {}`.
   *   3. Pure-JS 64-leaf (`depth = 6`) WOTS+ non-zero leaf `#37` spend verified by Scala `SigmaPropVerifier`.
   *   4. Pure-JS Hybrid Escape Vault instant PQ Emergency Veto from armed `state = 1` (`0 B` Schnorr!) —
   *      both Rotating (`R4` hot-key rotation + `R5: 1 -> 0`) and Terminal Sweep (`isTerminal = true`).
@@ -168,7 +168,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     }
   }
 
-  test("2. Pure-JS EIP-39 Storage-Rent Refresh & +0.10 ERG Top-Up pass Scala 6.0.3 (0 B proof, 0 B ext, R4 unchanged) & reject backdating") {
+  test("2. Pure-JS Storage-Rent Refresh & +0.10 ERG Top-Up pass Scala 6.0.3 (0 B proof, 0 B ext, R4 unchanged) & reject stale creationHeight") {
     val nft      = WotsPlus.randomBytes(32, 4001L)
     val nftHex   = Base16.encode(nft)
     val seed     = WotsPlus.randomBytes(32, 4002L)
@@ -211,7 +211,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     val (okA, costA, pLenA) = verifySpend(vaultBox, outsA, 670_786, extA)
     assert(okA && pLenA == 0, s"Top-up failed: ok=$okA pLen=$pLenA")
     assert(outsA.head.additionalRegisters(R4) == IntConstant(2), "WOTS+ leafIndex must NOT advance on Top-Up!")
-    info(s"[JS EIP-39 TOP-UP <-> SCALA 6.0.3] ok=true | cost=$costA | proof=0B | ext=0B | R4=2 (0 leaves burned)")
+    info(s"[JS RENT TOP-UP <-> SCALA 6.0.3] ok=true | cost=$costA | proof=0B | ext=0B | R4=2 (0 leaves burned)")
 
     // 2b. 3-Year Storage-Rent Refresh (+788,400 blocks, 0 ERG top-up, 0 B proof, 0 B ext!)
     val refreshH = createdH + QuantumVaultContracts.DefaultStorageRentAge
@@ -235,9 +235,9 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     val (extB, outsB, _) = parseJsTx(rentJson)
     val (okB, costB, pLenB) = verifySpend(vaultBox, outsB, refreshH, extB)
     assert(okB && pLenB == 0, s"3-year rent refresh failed: ok=$okB")
-    info(s"[JS EIP-39 3-YR RENT REFRESH <-> SCALA 6.0.3] ok=true | cost=$costB | proof=0B | ext=0B")
+    info(s"[JS 3-YR RENT REFRESH <-> SCALA 6.0.3] ok=true | cost=$costB | proof=0B | ext=0B")
 
-    // 2c. Negative test: EIP-39 backdated creationHeight (HEIGHT - 6) MUST BE REJECTED!
+    // 2c. Negative tests: BOTH backdated (HEIGHT - 6) AND EIP-39-legal stale (creationHeight == SELF.creationHeight) MUST BE REJECTED!
     val badJson = runNode(s"""
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
@@ -259,7 +259,31 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     """)
     val (extC, outsC, _) = parseJsTx(badJson)
     val (okC, _, _) = verifySpend(vaultBox, outsC, 670_786, extC)
-    assert(!okC, "Backdated creationHeight (HEIGHT - 6) MUST be rejected by EIP-39 guard!")
+    assert(!okC, "Stale creationHeight (HEIGHT - 6) MUST be rejected by creationHeight freshness guard!")
+
+    // 2d. EIP-39-compliant stale refresh (creationHeight == SELF.creationHeight, legal under consensus EIP-39!)
+    val staleSelfJson = runNode(s"""
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      const sdk = require("$sdkAbsPath");
+      const res = sdk.buildRentRefreshOrTopUpTx({
+        kind: "hash",
+        vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: "$treeHex",
+        merkleRootHex: "$rootHex",
+        inputBoxIdHex: "$boxIdHex",
+        inputValue: 96000000,
+        leafIndex: 2,
+        topUpAmount: 0,
+        height: $refreshH,
+        creationHeight: $createdH,
+        allowInvalidBackdateForTest: true
+      });
+      console.log(JSON.stringify(res));
+    """)
+    val (extD, outsD, _) = parseJsTx(staleSelfJson)
+    val (okD, _, _) = verifySpend(vaultBox, outsD, refreshH, extD)
+    assert(!okD, "EIP-39-legal unchanged SELF.creationHeight refresh MUST be rejected so storage-rent clock actually resets!")
   }
 
   test("3. Pure-JS 64-leaf (Depth 6) Hash Vault non-zero leaf #37 spend verified TRUE on Scala 6.0.3 (0 B Schnorr)") {

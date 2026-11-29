@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Compile and run all 21 Sigma v6 tests (10 PQ architectures, FROST BIP-340, Keystore, Watchtower & Audit-Ready JS parity)
+      - name: Compile and run all 27 Sigma v6 tests (10 PQ architectures, FROST BIP-340, Keystore, Watchtower, JS parity & 6-gate AVL+ scaling)
         run: sbt test
 
       - name: Run live CLI demo

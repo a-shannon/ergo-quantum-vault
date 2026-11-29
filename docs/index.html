@@ -450,8 +450,8 @@
       <div class="card" style="border-color:rgba(34,197,94,0.55);background:linear-gradient(135deg,rgba(34,197,94,0.09),var(--panel));">
         <h2>Live Blocks <code>#670,037</code> &amp; <code>#670,787</code> Zero-Schnorr PQ Vault Inspector (Read-Only · Zero Private Seed)</h2>
         <p class="sub">
-          Inspects the real deployed <strong>Single-Device Hash Vault L1-128</strong> (<code>1,380 B</code>, Singleton NFT <code>7cff9d47…e82f</code>, XMSS Root <code>eadd9306…fe544</code>) that executed <strong>2 consecutive <code>0 B</code> Schnorr WOTS+ spends</strong> in Block <code>#670,037</code> AND a live <strong>Permissionless EIP-39 Storage-Rent Refresh &amp; <code>+0.10 tERG</code> Top-Up</strong> in Block <code>#670,787</code> (<a href="https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04" target="_blank" rel="noopener" style="color:var(--blue);"><code>c1d1c327…</code> ↗</a> — <code>0 B</code> proof, <code>0 B</code> ext, <code>cost = 169</code>, <strong><code>R4 = 2</code> unchanged = 0 leaves burned!</strong>).
-          See <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/SECURITY_AUDIT_PACK.md" target="_blank" rel="noopener" style="color:var(--green);"><code>SECURITY_AUDIT_PACK.md</code> ↗</a> (<code>ergo-redteam-lab v0.5.0</code>: <code>0 ERROR</code> across all 4 compiled templates).
+          Inspects the real deployed <strong>Single-Device Hash Vault L1-128</strong> (<code>1,380 B</code>, Singleton NFT <code>7cff9d47…e82f</code>, XMSS Root <code>eadd9306…fe544</code>) that executed <strong>2 consecutive <code>0 B</code> Schnorr WOTS+ spends</strong> in Block <code>#670,037</code> AND a live <strong>Permissionless Storage-Rent Refresh &amp; <code>+0.10 tERG</code> Top-Up</strong> in Block <code>#670,787</code> (<a href="https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04" target="_blank" rel="noopener" style="color:var(--blue);"><code>c1d1c327…</code> ↗</a> — <code>0 B</code> proof, <code>0 B</code> ext, <code>cost = 169</code>, <strong><code>R4 = 2</code> unchanged = 0 leaves burned!</strong>).
+          See <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/SECURITY_AUDIT_PACK.md" target="_blank" rel="noopener" style="color:var(--green);"><code>SECURITY_AUDIT_PACK.md</code> ↗</a> (<code>ergo-redteam-lab v0.5.0</code>: <code>0 ERROR</code> across all 10 architectures &amp; 4 browser templates).
         </p>
         <div id="qvStaleBanner" style="display:none;margin:8px 0 10px;padding:9px 12px;border-radius:8px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.5);color:#fde68a;font-size:0.82rem;"></div>
         <div id="qvLiveInspector" class="stage-box mono" style="font-size:0.81rem;margin-bottom:10px;">
@@ -468,8 +468,9 @@
           </div>
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px; align-items:center;">
-          <button class="btn info" id="qvSyncBtn">Auto-Sync Highest Endpoint &amp; Inspect #670,037 Vault</button>
+          <button class="btn info" id="qvSyncBtn">Auto-Sync Highest Endpoint &amp; Inspect #670,787 Vault</button>
           <button class="btn" id="qvLocalNodeBtn">Use Local Node (127.0.0.1:9052)</button>
+          <button class="btn" id="qvPublicNodeBtn" title="Synced Ergo 6.1.3 Testnet Node (direct HTTP; works when opened locally via file:// or http://)">Use Public 6.1.3 Node (176.9.15.237:9052)</button>
           <button class="btn success" id="qvNautilusBtn">Connect Nautilus (Testnet Only)</button>
           <span id="qvLiveStatus" class="mono" style="font-size:0.82rem;color:var(--blue);"></span>
         </div>
@@ -477,10 +478,10 @@
       </div>
 
       <div class="card" style="border-color:rgba(56,189,248,0.5);">
-        <h2>Personal 1-Click Testnet PQ Vault — 16 / 64 Leaves, Hybrid Escape, EIP-39 Refresh &amp; AES-256-GCM Keystore</h2>
+        <h2>Personal 1-Click Testnet PQ Vault — 16 / 64 Leaves, Hybrid Escape, Storage-Rent Refresh &amp; AES-256-GCM Keystore</h2>
         <p class="sub">
           Generate your <strong>own</strong> 32-byte WOTS+ master seed locally in your browser (via <code>crypto.getRandomValues</code> — never transmitted).
-          Choose between compiled <strong>16-leaf</strong> (<code>1,380 B</code>), <strong>64-leaf</strong> (<code>1,384 B</code>), or <strong>Hybrid Escape</strong> (<code>1,820 B</code>, 720-block timelock + instant <code>0 B</code> PQ emergency veto) Sigma v6 templates — all verified byte-for-byte against Scala <code>6.0.3</code> in <code>AuditReadinessParitySpec</code> — plus 1-click <strong>EIP-39 Storage-Rent Refresh / Top-Up (<code>0 B</code> proof, 0 leaves burned)</strong> and <strong>WebCrypto AES-256-GCM</strong> encrypted backup/restore!
+          Choose between compiled <strong>16-leaf</strong> (<code>1,380 B</code>), <strong>64-leaf</strong> (<code>1,384 B</code>), or <strong>Hybrid Escape</strong> (<code>1,842 B</code>, 720-block timelock + instant <code>0 B</code> PQ emergency veto) Sigma v6 templates — all verified byte-for-byte against Scala <code>6.0.3</code> in <code>AuditReadinessParitySpec</code> — plus 1-click <strong>Storage-Rent Refresh / Top-Up (<code>0 B</code> proof, 0 leaves burned)</strong> and <strong>WebCrypto AES-256-GCM</strong> encrypted backup/restore!
         </p>
         <div class="grid-3" style="margin-bottom:10px;">
           <div>
@@ -488,7 +489,7 @@
             <select id="qvPersonalProfile">
               <option value="HASH_L1_D4">Single-Device Hash L1-128 · 16 leaves (1,380 B)</option>
               <option value="HASH_L1_D6">Single-Device Hash L1-128 · 64 leaves (1,384 B)</option>
-              <option value="HYBRID_L1_D4">Hybrid Escape Vault L1-128 · 16 leaves + 720b timelock (1,820 B)</option>
+              <option value="HYBRID_L1_D4">Hybrid Escape Vault L1-128 · 16 leaves + 720b timelock (1,842 B)</option>
             </select>
           </div>
           <div>
@@ -513,7 +514,7 @@
             </div>
           </div>
           <div>
-            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Vault Input BoxId (for Spend / EIP-39 Top-Up):</strong></label>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Vault Input BoxId (for Spend / Storage-Rent Top-Up):</strong></label>
             <input type="text" id="qvPersonalVaultBoxId" placeholder="Auto-filled after Lock or paste boxId" />
           </div>
         </div>
@@ -523,7 +524,7 @@
           <button class="btn success" id="qvMintLockBtn">1. Mint &amp; Lock Personal PQ Vault (Nautilus Testnet)</button>
           <button class="btn info" id="qvMintJsonBtn">1b. Export Lock EIP-12 JSON (Offline)</button>
           <button class="btn primary" id="qvSpendPersonalBtn">2. Sign Spend / PQ Veto (0 B Schnorr WOTS+) JSON</button>
-          <button class="btn" id="qvRentTopUpBtn" style="border-color:rgba(34,197,94,0.55);color:#86efac;">3. Build EIP-39 Rent Refresh / +0.10 tERG Top-Up (0 B, 0 Leaf Burned)</button>
+          <button class="btn" id="qvRentTopUpBtn" style="border-color:rgba(34,197,94,0.55);color:#86efac;">3. Build Storage-Rent Refresh / +0.10 tERG Top-Up (0 B, 0 Leaf Burned)</button>
           <button class="btn" id="qvBroadcastPersonalBtn">4. Broadcast Signed Tx to Node API</button>
         </div>
         <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.7);border:1px solid rgba(167,139,250,0.4);">
@@ -580,7 +581,7 @@
       (<code>treeVersion = 3</code>) with <strong>21/21</strong> Scala tests green across 7 suites, <strong>16/16</strong> contracts byte-for-byte verified against official
       <code>ergo-6.0.3.jar</code>, <strong>4/4</strong> compiled browser templates scanned with <code>ergo-redteam-lab v0.5.0</code> (<code>0 ERROR</code> — see <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/SECURITY_AUDIT_PACK.md" target="_blank" rel="noopener" style="color:var(--blue);"><code>SECURITY_AUDIT_PACK.md</code></a>),
       4/4 live Ergo Testnet proofs mined in Blocks <code>#670,037</code> &amp; <code>#670,787</code>, official Bitcoin BIP-340 vectors #0 &amp; #1 verified, and end-to-end <strong>Pure-JS Browser Tx SDK → Scala <code>SigmaPropVerifier</code></strong>
-      proven on L1-128 (16 &amp; 64 leaves), Hybrid Escape PQ Veto, EIP-39 Rent Refresh, and L5-256 in CI.
+      proven on L1-128 (16 &amp; 64 leaves), Hybrid Escape PQ Veto, Storage-Rent Refresh, and L5-256 in CI.
       Research reference implementation (MIT, Copyright &copy; 2026 A. Shannon) — not externally audited for live mainnet custody.
     </footer>
   </div>
@@ -986,7 +987,7 @@
       const exp = TN_KIT ? TN_KIT.TESTNET_EXPLORER_WEB : "https://testnet.ergoplatform.com/en";
       let leafIdx = LIVE_PQ_BLOCK670037.knownLeaf;
       let valErg = (LIVE_PQ_BLOCK670037.knownValNano / 1e9).toFixed(4);
-      let boxNote = `Confirmed @ Block #670,787 after EIP-39 +0.10 tERG Top-Up (0 B proof, 0 B ext, cost=169, creationHeight=${LIVE_PQ_BLOCK670037.knownCreationHeight})`;
+      let boxNote = `Confirmed @ Block #670,787 after Permissionless +0.10 tERG Top-Up (0 B proof, 0 B ext, cost=169, creationHeight=${LIVE_PQ_BLOCK670037.knownCreationHeight})`;
       if (boxOpt) {
         try { leafIdx = TN_KIT.Sigma.decodeInt(TN_KIT.regHex(boxOpt, "R4")); } catch (_) {}
         valErg = (Number(boxOpt.value) / 1e9).toFixed(4);
@@ -997,7 +998,7 @@
       el.innerHTML =
         `<div><strong>Blocks #670,037 &amp; #670,787 Live Hash Vault L1-128 (Read-Only):</strong> <span style="color:var(--green);">${boxNote}</span></div>` +
         `<div style="margin-top:4px;">Balance: <b>${valErg} tERG</b> · Singleton NFT: <code>${LIVE_PQ_BLOCK670037.nftId.slice(0, 16)}…${LIVE_PQ_BLOCK670037.nftId.slice(-8)}</code> · XMSS Root (R5): <code>${LIVE_PQ_BLOCK670037.rootHex}</code></div>` +
-        `<div style="margin-top:4px;">WOTS+ Leaf Budget (R4): <b>${leafIdx} / ${LIVE_PQ_BLOCK670037.maxLeaves} spent</b> → <b style="color:var(--green);">${rem} one-time keys remaining</b> (preserved through EIP-39 Top-Up!) · <a href="${exp}/transactions/${LIVE_PQ_BLOCK670037.rentRefreshTxId}" target="_blank" rel="noopener" style="color:var(--blue);">PQ-4 Top-Up Tx ↗</a> · <a href="${exp}/addresses/${LIVE_PQ_P2S}" target="_blank" rel="noopener" style="color:var(--blue);">P2S Explorer ↗</a></div>` +
+        `<div style="margin-top:4px;">WOTS+ Leaf Budget (R4): <b>${leafIdx} / ${LIVE_PQ_BLOCK670037.maxLeaves} spent</b> → <b style="color:var(--green);">${rem} one-time keys remaining</b> (preserved through Storage-Rent Top-Up!) · <a href="${exp}/transactions/${LIVE_PQ_BLOCK670037.rentRefreshTxId}" target="_blank" rel="noopener" style="color:var(--blue);">PQ-4 Top-Up Tx ↗</a> · <a href="${exp}/addresses/${LIVE_PQ_P2S}" target="_blank" rel="noopener" style="color:var(--blue);">P2S Explorer ↗</a></div>` +
         `<div style="height:8px;width:100%;background:#182442;border-radius:999px;overflow:hidden;margin-top:6px;border:1px solid #293c66;"><div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#22c55e,#38bdf8);"></div></div>`;
     }
 
@@ -1040,22 +1041,31 @@
       if (!TN_KIT) return;
       const inputBase = document.getElementById("qvApiUrl").value.trim() || TN_KIT.DEFAULT_TESTNET_API;
       const staleEl = document.getElementById("qvStaleBanner");
+      const isHttpsPage = typeof location !== "undefined" && location.protocol === "https:";
       try {
-        const st = await TN_KIT.fetchBestNetworkState([inputBase, TN_KIT.DEFAULT_LOCAL_NODE, TN_KIT.DEFAULT_TESTNET_API]);
+        const candidates = [inputBase, TN_KIT.DEFAULT_LOCAL_NODE];
+        if (!isHttpsPage && TN_KIT.DEFAULT_PUBLIC_NODE) candidates.push(TN_KIT.DEFAULT_PUBLIC_NODE);
+        candidates.push(TN_KIT.DEFAULT_TESTNET_API);
+        const st = await TN_KIT.fetchBestNetworkState(candidates);
         qvActiveApi = st.apiBase;
         document.getElementById("txHeight").value = String(st.height);
-        document.getElementById("qvLiveBadge").textContent = `LIVE Testnet #${st.height.toLocaleString()}${st.isStale ? " (Lag)" : ""}`;
-        if (st.isStale) {
+        const behindVault = st.height < 670787;
+        document.getElementById("qvLiveBadge").textContent = `LIVE Testnet #${st.height.toLocaleString()}${st.isStale || behindVault ? " (Lag)" : ""}`;
+        if (st.isStale || behindVault) {
           staleEl.style.display = "block";
+          const lagStr = st.lagMinutes != null ? `${st.lagMinutes} min behind tip` : `behind Block #670,787`;
+          const mixedNote = isHttpsPage
+            ? ` Because this page is served over HTTPS, browsers block plain-HTTP public nodes (Mixed Content); use <b>Local Node (127.0.0.1:9052)</b> directly from HTTPS, or download/open <code>docs/index.html</code> locally to auto-connect to the live synced Ergo <code>6.1.3</code> node <code>http://176.9.15.237:9052</code>.`
+            : ` Click <b>Use Public 6.1.3 Node (176.9.15.237:9052)</b> or <b>Use Local Node (127.0.0.1:9052)</b> to inspect live Block #670,787+ UTXOs directly.`;
           staleEl.innerHTML =
-            `<b>⚠ Public Testnet Indexer Lag (${st.lagMinutes} min behind tip):</b> <code>${st.apiBase}</code> is at <code>#${st.height.toLocaleString()}</code>. Click <b>Use Local Node (127.0.0.1:9052)</b> if you run a synced local Testnet node to inspect live Block #670,037+ UTXOs directly.`;
+            `<b>⚠ Public Testnet Indexer Lag (${lagStr}):</b> <code>${st.apiBase}</code> is at <code>#${st.height.toLocaleString()}</code> (&lt; Block <code>#670,787</code>, so Explorer cannot yet see the live vault UTXO).${mixedNote}`;
         } else {
           staleEl.style.display = "none";
         }
         const p2s1 = TN_KIT.encodeP2S(TX_FIXTURES["L1-128"].vaultErgoTreeHex, "testnet");
         const p2s5 = TN_KIT.encodeP2S(TX_FIXTURES["L5-256"].vaultErgoTreeHex, "testnet");
         const [livePq, b1, b5] = await Promise.all([
-          TN_KIT.fetchUnspentBoxes(LIVE_PQ_P2S, qvActiveApi, 3).catch(() => ({ total: 0, items: [] })),
+          TN_KIT.fetchUnspentByTokenId(LIVE_PQ_BLOCK670037.nftId, qvActiveApi, 3).catch(() => ({ total: 0, items: [] })),
           TN_KIT.fetchUnspentBoxes(p2s1, qvActiveApi, 5).catch(() => ({ total: 0, items: [] })),
           TN_KIT.fetchUnspentBoxes(p2s5, qvActiveApi, 5).catch(() => ({ total: 0, items: [] }))
         ]);
@@ -1239,7 +1249,7 @@
       }
     }
 
-    function buildPersonalEip39TopUp() {
+    function buildPersonalRentTopUp() {
       const statusEl = document.getElementById("qvPersonalStatus");
       try {
         const prof = getSelectedProfile();
@@ -1266,9 +1276,9 @@
         lastPersonalSignedTx = built.tx;
         lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
         document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
-        statusEl.textContent = `✔ Built EIP-39 +0.10 tERG Top-Up / Rent Refresh (${prof.id}): proofBytes="" (0 B), extension={} (0 B), leaf #${leafIdx} UNCHANGED (0 keys burned! Add your P2PK funding input1 to cover +0.10 tERG + fee).`;
+        statusEl.textContent = `✔ Built Storage-Rent Refresh / +0.10 tERG Top-Up (${prof.id}): proofBytes="" (0 B), extension={} (0 B), leaf #${leafIdx} UNCHANGED (0 keys burned! Add your P2PK funding input1 to cover +0.10 tERG + fee).`;
       } catch (e) {
-        statusEl.textContent = "EIP-39 Rent Refresh Error: " + e.message;
+        statusEl.textContent = "Storage-Rent Refresh Error: " + e.message;
       }
     }
 
@@ -1383,7 +1393,7 @@
     document.getElementById("qvMintLockBtn").addEventListener("click", () => mintPersonalPqVault(true));
     document.getElementById("qvMintJsonBtn").addEventListener("click", () => mintPersonalPqVault(false));
     document.getElementById("qvSpendPersonalBtn").addEventListener("click", buildPersonalZeroSchnorrSpend);
-    document.getElementById("qvRentTopUpBtn").addEventListener("click", buildPersonalEip39TopUp);
+    document.getElementById("qvRentTopUpBtn").addEventListener("click", buildPersonalRentTopUp);
     document.getElementById("qvBroadcastPersonalBtn").addEventListener("click", broadcastPersonalZeroSchnorrTx);
     document.getElementById("qvExportKsBtn").addEventListener("click", exportEncryptedKeystore);
     document.getElementById("qvImportKsBtn").addEventListener("click", () => document.getElementById("qvImportKsFile").click());
@@ -1393,6 +1403,15 @@
     });
     document.getElementById("qvLocalNodeBtn").addEventListener("click", () => {
       document.getElementById("qvApiUrl").value = TN_KIT.DEFAULT_LOCAL_NODE;
+      syncQvTestnet();
+    });
+    document.getElementById("qvPublicNodeBtn").addEventListener("click", () => {
+      if (typeof location !== "undefined" && location.protocol === "https:") {
+        document.getElementById("qvLiveStatus").textContent =
+          "HTTPS Mixed Content blocks plain-HTTP 176.9.15.237:9052 from GitHub Pages; use Local Node (127.0.0.1:9052) or open docs/index.html locally.";
+        return;
+      }
+      document.getElementById("qvApiUrl").value = TN_KIT.DEFAULT_PUBLIC_NODE;
       syncQvTestnet();
     });
     document.getElementById("qvSyncBtn").addEventListener("click", syncQvTestnet);

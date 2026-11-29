@@ -12,16 +12,16 @@
 
 ## Mined & Confirmed On-Chain Post-Quantum Proofs (Ergo Testnet Blocks `#670,037` & `#670,787` — `0 B` Schnorr!)
 
-A live **Single-Device Hash Vault (`L1-128`, `1,380 B` Sigma v6 `treeVersion = 3` ErgoTree)** was deployed with a freshly minted singleton NFT (`7cff9d475366163021e9995512c834e69a96f5fa33f48107906d8ed842e2e82f`, XMSS Merkle root `eadd930618a1e74c384927895eefe544`), spent **twice consecutively with ZERO `secp256k1` / `0 B` Schnorr proof (`proofBytes = ""`)**, and **refreshed & topped up permissionlessly via EIP-39 (`+0.10 tERG`, `0 B` proof, `0 B` ext, `R4 = 2` unchanged — ZERO WOTS+ leaf burned!)** on the real public Ergo Testnet:
+A live **Single-Device Hash Vault (`L1-128`, `1,380 B` Sigma v6 `treeVersion = 3` ErgoTree)** was deployed with a freshly minted singleton NFT (`7cff9d475366163021e9995512c834e69a96f5fa33f48107906d8ed842e2e82f`, XMSS Merkle root `eadd930618a1e74c384927895eefe544`), spent **twice consecutively with ZERO `secp256k1` / `0 B` Schnorr proof (`proofBytes = ""`)**, and **refreshed & topped up permissionlessly (`+0.10 tERG`, `0 B` proof, `0 B` ext, `R4 = 2` unchanged — ZERO WOTS+ leaf burned!)** on the real public Ergo Testnet:
 
 | Step | Real On-Chain Action | Mined Block | Schnorr Proof | Measured Cost | Ergo Testnet Explorer |
 | :---: | :--- | :---: | :---: | :---: | :--- |
 | **PQ-1** | Mint Singleton NFT & Lock `0.20 tERG` (`R4 = 0`) | **`#670,037`** | `56 B` (funding) | `403` | [`ab2dba21…`](https://testnet.ergoplatform.com/en/transactions/ab2dba212b174aefcc46fc51fdfe2bf2b844fad8fd8c8504af374b2d30943351) |
 | **PQ-2** | **Pure Blake2b-256 WOTS+ Partial Spend (Leaf `#0`, `R4: 0 → 1`)** | **`#670,037`** | **`0 B` (`""`)** | **`11,537` (`1.15%`)** | [`bb4162a3…`](https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675) |
 | **PQ-3** | **2nd Consecutive WOTS+ Spend (Leaf `#1`, `R4: 1 → 2`)** | **`#670,037`** | **`0 B` (`""`)** | **`11,742` (`1.17%`)** | [`ef77a683…`](https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b) |
-| **PQ-4** | **Permissionless EIP-39 Rent Refresh & `+0.10 tERG` Top-Up (`R4 = 2` unchanged — 0 leaves burned!)** | **`#670,787`** | **`0 B` (`""`) + `0 B` ext** | **`169` (`0.02%`)** | [`c1d1c327…`](https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04) |
+| **PQ-4** | **Permissionless Storage-Rent Refresh & `+0.10 tERG` Top-Up (`R4 = 2` unchanged — 0 leaves burned!)** | **`#670,787`** | **`0 B` (`""`) + `0 B` ext** | **`169` (`0.02%`)** | [`c1d1c327…`](https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04) |
 
-> **Audit-Readiness Dossier:** See **[`SECURITY_AUDIT_PACK.md`](SECURITY_AUDIT_PACK.md)** for the full `ergo-redteam-lab v0.5.0` compiled AST self-audit (`0 ERROR` across all 4 browser templates: 16-leaf, 64-leaf, Hybrid Escape, and L5-256), EIP-39 anti-backdating proof, WebCrypto `AES-256-GCM` keystore spec, and pre-mainnet human audit checklist.
+> **Audit-Readiness Dossier:** See **[`SECURITY_AUDIT_PACK.md`](SECURITY_AUDIT_PACK.md)** for the full `ergo-redteam-lab v0.5.0` compiled AST self-audit (`0 ERROR` across all 10 architectures & 4 browser templates), 6-gate adversarial hardening pass (`AdversarialSixGateAuditSpec` — cross-contract Lock Box isolation, two-sided height bounds, worst-case `<= 4,096 B` serialized box sizes, and AVL+ depth scaling up to 10,000 DAO guardians), WebCrypto `AES-256-GCM` keystore spec, and pre-mainnet human audit checklist.
 
 ---
 
@@ -81,27 +81,27 @@ Measured directly via `SigmaPropProver` + `SigmaPropVerifier` against Ergo's def
 
 | Architecture | Operation | ErgoTree | Witness (`Ext`) | Schnorr Proof | Block Cost | % of 1M Block |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| **Commit-Reveal Vault** | Tx1 Arm / Tx2 Reveal / Tx3 Slash | 887 B | 0 / 39 / 0 B | 0 B | **255 / 364 / 295** | 0.03–0.04% |
+| **Commit-Reveal Vault** | Tx1 Arm / Tx2 Reveal / Tx3 Slash | 906 B | 0 / 39 / 0 B | 0 B | **272 / 367 / 297** | 0.03–0.04% |
 | **Single-Device Hash (L1-128)** | 1-Tx Partial Spend (`leaf 0 -> 1`) | 1,388 B | 748 B | 0 B | **11,050–12,720** | 1.11–1.27% |
-| **Single-Device Hash (L3-192)** | 1-Tx Partial Spend (`leaf 0 -> 1`) | 1,420 B | 1,500 B | 0 B | **16,244–17,084** | 1.62–1.71% |
+| **Single-Device Hash (L3-192)** | 1-Tx Partial Spend (`leaf 0 -> 1`) | 1,420 B | 1,500 B | 0 B | **15,621–17,293** | 1.56–1.73% |
 | **Single-Device Hash (L5-256)** | Zero-Key Storage-Rent Refresh | 1,372 B | 0 B | 0 B | **169** | 0.02% |
-| **Single-Device Hash (L5-256)** | 1-Tx Partial Spend (`leaf 0 -> 1`) | 1,372 B | 2,508 B | 0 B | **20,198–21,136** | 2.02–2.11% |
-| **Hybrid Escape Vault (L5-256)** | Normal Day: `proveDlog` Arm / Execute | 1,810 B | 0 B | 56 B | **868 / 902** | 0.09% |
-| **Hybrid Escape Vault (L5-256)** | **EMERGENCY: Instant PQ Escape** | 1,810 B | 2,508 B | **0 B** | **20,001** | 2.00% |
-| **Multi-Device Hash (L1-128)** | Out-of-Order Spend (`#777 -> #3 -> #512`) | 1,524 B | 819–854 B | 0 B | **11,576–11,991** | 1.16–1.20% |
-| **Multi-Device Hash (L5-256)** | Out-of-Order Spend (`#777 -> #3 -> #512`) | 1,508 B | 2,579–2,614 B | 0 B | **20,324–20,698** | 2.03–2.07% |
-| **Inheritance Vault (L1-128)** | Heartbeat / Claim / Veto / **Finalize** / Rent | 2,113 B | 750 B (**0 B** fin) | 0 B | **11,626 / 11,873 / 12,435 / 190 / 296** | 1.16–1.24% (**0.02%** fin) |
-| **Inheritance Vault (L5-256)** | Heartbeat / Claim / Veto / **Finalize** / Rent | 2,095 B | 2,510 B (**0 B** fin) | 0 B | **21,424 / 19,398 / 21,220 / 190 / 296** | 1.94–2.14% (**0.02%** fin) |
-| **Fixed 2-of-3 DAO (L1-128)** | 2-of-3 DAO Spend (`G0 + G2`) | 1,729 B | 1,487 B | 0 B | **23,841** | 2.38% |
-| **Fixed 2-of-3 DAO (L3-192)** | 2-of-3 DAO Spend (`G0 + G2`) | 1,769 B | 2,991 B | 0 B | **33,284** | 3.33% |
-| **Dynamic Unlimited DAO (L1-128)** | Spend / Add / Revoke / Rotate / Rent | 2,666 B | 2,016 B | 0 B | **23,882 / 24,058 / 23,458 / 23,894 / 189** | 2.35–2.41% (0.02% rent) |
-| **Dynamic Unlimited DAO (L5-256)** | Spend / Add / Revoke / Rotate / Rent | 2,648 B | 5,468 B | 0 B | **40,671 / 40,311 / 41,466 / 40,924 / 189** | 4.03–4.15% (0.02% rent) |
-| **3-of-5 Bridge Guard (L1-128)** | 2-In Bridge Release (`Lock = 26`) | 1,802 B | 2,228 B | 0 B | **35,435** | 3.54% |
-| **3-of-5 Bridge Guard (L3-192)** | 2-In Bridge Release (`Lock = 26`) | 1,842 B | 4,484 B | 0 B | **50,602** | 5.06% |
-| **Atomic Swap Escrow (L1-128)** | Atomic Swap Claim / Refund | 890 B | 616 / 584 B | 0 B | **10,959 / 10,547** | 1.05–1.10% |
-| **Atomic Swap Escrow (L5-256)** | Atomic Swap Claim / Refund | 892 B | 2,216 / 2,184 B | 0 B | **18,856 / 19,240** | 1.89–1.92% |
-| **Eltoo Payment Channel (L1-128)** | CoopClose / Unilat / Supersede / **Finalize** | 2,312 B | 1,499 B (**0 B** fin) | 0 B | **23,777 / 22,906 / 22,915 / 243** | 2.29–2.38% (**0.02%** fin) |
-| **Eltoo Payment Channel (L5-256)** | CoopClose / Unilat / Supersede / **Finalize** | 2,294 B | 5,019 B (**0 B** fin) | 0 B | **40,646 / 41,863 / 40,740 / 243** | 4.06–4.19% (**0.02%** fin) |
+| **Single-Device Hash (L5-256)** | 1-Tx Partial Spend (`leaf 0 -> 1`) | 1,372 B | 2,508 B | 0 B | **19,251–21,136** | 1.93–2.11% |
+| **Hybrid Escape Vault (L5-256)** | Normal Day: `proveDlog` Arm / Execute | 1,832 B | 0 B | 56 B | **885 / 904** | 0.09% |
+| **Hybrid Escape Vault (L5-256)** | **EMERGENCY: Instant PQ Escape** | 1,832 B | 2,508 B | **0 B** | **20,003** | 2.00% |
+| **Multi-Device Hash (L1-128)** | Out-of-Order Spend (`1..1,000` leaves) | 1,516 B | 818–1,162 B | 0 B | **11,783–12,413** | 1.18–1.24% |
+| **Multi-Device Hash (L5-256)** | Out-of-Order Spend (`#777 -> #3 -> #512`) | 1,500 B | 2,579–2,614 B | 0 B | **20,131–20,321** | 2.01–2.03% |
+| **Inheritance Vault (L1-128)** | Heartbeat / Claim / Veto / **Finalize** / Rent | 2,136 B | 750 B (**0 B** fin) | 0 B | **11,639 / 11,875 / 11,401 / 190 / 296** | 1.14–1.19% (**0.02%** fin) |
+| **Inheritance Vault (L5-256)** | Heartbeat / Claim / Veto / **Finalize** / Rent | 2,118 B | 2,510 B (**0 B** fin) | 0 B | **20,685 / 20,551 / 20,476 / 190 / 296** | 2.05–2.07% (**0.02%** fin) |
+| **Fixed 2-of-3 DAO (L1-128)** | 2-of-3 DAO Spend (`G0 + G2`) | 1,729 B | 1,487 B | 0 B | **24,261** | 2.43% |
+| **Fixed 2-of-3 DAO (L3-192)** | 2-of-3 DAO Spend (`G0 + G2`) | 1,769 B | 2,991 B | 0 B | **33,075** | 3.31% |
+| **Dynamic Unlimited DAO (L1-128)** | Spend (`3..10,000` members) / Add / Revoke / Rotate / Rent | 2,674 B | 1,692–3,190 B | 0 B | **23,153–24,472 / 189** | 2.32–2.45% (0.02% rent) |
+| **Dynamic Unlimited DAO (L5-256)** | Spend / Add / Revoke / Rotate / Rent | 2,656 B | 5,468 B | 0 B | **41,425 / 39,752 / 42,038 / 40,931 / 189** | 3.98–4.20% (0.02% rent) |
+| **3-of-5 Bridge Guard (L1-128)** | 2-In Bridge Release (`Lock = 26`) / Solo Rent | 1,820 B | 2,228 B (**0 B** rent) | 0 B | **36,232 / 214** | 3.62% (**0.02%** rent) |
+| **3-of-5 Bridge Guard (L3-192)** | 2-In Bridge Release (`Lock = 26`) | 1,860 B | 4,484 B | 0 B | **51,408** | 5.14% |
+| **Atomic Swap Escrow (L1-128)** | Atomic Swap Claim / Refund | 890 B | 616 / 584 B | 0 B | **10,542 / 10,967** | 1.05–1.10% |
+| **Atomic Swap Escrow (L5-256)** | Atomic Swap Claim / Refund | 892 B | 2,216 / 2,184 B | 0 B | **19,982 / 19,237** | 1.92–2.00% |
+| **Eltoo Payment Channel (L1-128)** | CoopClose / Unilat / Supersede / **Finalize** | 2,318 B | 1,499 B (**0 B** fin) | 0 B | **23,574 / 22,912 / 22,921 / 243** | 2.29–2.36% (**0.02%** fin) |
+| **Eltoo Payment Channel (L5-256)** | CoopClose / Unilat / Supersede / **Finalize** | 2,300 B | 5,019 B (**0 B** fin) | 0 B | **39,510 / 41,870 / 40,747 / 243** | 3.95–4.19% (**0.02%** fin) |
 
 ### Official Ergo Reference Node `ergo-6.0.3.jar` Byte-for-Byte Parity (16/16)
 
@@ -116,7 +116,7 @@ Verified via `sbt "run node-parity http://127.0.0.1:19054"` against an isolated 
 Requires **JDK 17+**, **sbt**, and (optionally) **Node.js 18+** for browser SDK parity & cross-verification.
 
 ```bash
-# Run all 21 Scala tests across 7 suites (all 10 architectures, FROST BIP-340, Watchtower, 64-leaf/Hybrid/EIP-39/WebCrypto JS<->Scala parity)
+# Run all 27 Scala tests across 8 suites (all 10 architectures, FROST BIP-340, Watchtower, 64-leaf/Hybrid/Rent/WebCrypto JS<->Scala parity & 6-gate AVL+ scaling)
 sbt test
 
 # Run live interactive Sigma v6 demo
@@ -143,7 +143,7 @@ sbt --error "run verify-js-tx fix.json js-tx.json"
 
 This repository is a complete, reproducible **reference implementation and specification**, not an externally audited production wallet or bridge:
 
-1. **Verification scope:** All 21 Scala tests across 7 suites pass on `sigma-state 6.0.3` (`treeVersion = 3`), 16/16 contracts match official `ergo-6.0.3.jar` byte-for-byte, 4/4 compiled browser templates pass `ergo-redteam-lab v0.5.0` with `0 ERROR`, 4/4 live Ergo Testnet proofs are confirmed in Blocks `#670,037` & `#670,787`, `FactoringFreeFrost` passes official Bitcoin BIP-340 Test Vectors #0 & #1, and transactions constructed & signed 100% by `docs/ergo-pq-tx-sdk.js` (16-leaf, 64-leaf, Hybrid Escape PQ Veto, EIP-39 Refresh/Top-Up, and L5-256) pass Scala `SigmaPropVerifier` in CI. Live mainnet custody requires an independent external security audit first (see [`SECURITY_AUDIT_PACK.md`](SECURITY_AUDIT_PACK.md)).
+1. **Verification scope:** All 27 Scala tests across 8 suites pass on `sigma-state 6.0.3` (`treeVersion = 3`), all 11 compiled contracts pass `ergo-redteam-lab v0.5.0` with `0 ERROR` and stay `<= 2,775 B / 4,096 B` worst-case serialized box size, `AdversarialSixGateAuditSpec` proves cross-contract Lock Box isolation, two-sided height bounds, and O(log N) AVL+ scaling (`Multi-Device` 1..1,000 leaves & `Dynamic DAO` 3..10,000 guardians), 4/4 live Ergo Testnet proofs are confirmed in Blocks `#670,037` & `#670,787`, `FactoringFreeFrost` passes official Bitcoin BIP-340 Test Vectors #0 & #1, and transactions constructed & signed 100% by `docs/ergo-pq-tx-sdk.js` (16-leaf, 64-leaf, Hybrid Escape PQ Veto, Storage-Rent Refresh/Top-Up, and L5-256) pass Scala `SigmaPropVerifier` in CI. Live mainnet custody requires an independent external security audit first (see [`SECURITY_AUDIT_PACK.md`](SECURITY_AUDIT_PACK.md)).
 2. **Stateful signing discipline:** Consensus permanently blocks reusing any *confirmed* leaf (sequentially in Single-Device, Hybrid Escape, Fixed DAO, Bridge Guard, and Inheritance vaults; via `AvlTree.insert` in Multi-Device Hash Vault; via `AvlTree.update` in Dynamic Unlimited DAO; or per monotonic `seq` in Eltoo Payment Channel), and `EncryptedXmssKeystore.signWithReuseGuard` blocks conflicting local re-signing before confirmation.
 3. **Commit-Reveal censorship trade-off:** The **Commit-Reveal Vault** is ultra-cheap (`0.04%`), but relies on absence of sustained `minDelay`-block 51% miner censorship; all nine WOTS+-based architectures eliminate this via 1-tx atomic signatures.
 
@@ -151,8 +151,8 @@ This repository is a complete, reproducible **reference implementation and speci
 
 ## Documentation & Specifications
 
-- **[SECURITY_AUDIT_PACK.md](SECURITY_AUDIT_PACK.md)** — Formal pre-audit evidence pack (`ergo-redteam-lab v0.5.0` `0 ERROR` bytecode audit, EIP-39 anti-backdating proof, OTS statefulness rules, live `#670,037`/`#670,787` proofs, and pre-mainnet audit checklist).
-- **[Interactive Visual Playground](https://a-shannon.github.io/ergo-quantum-vault/)** (`docs/index.html`, `docs/ergo-pq-blake2b.js`, `docs/ergo-pq-tx-sdk.js`) — Live benchmarks, real browser Blake2b-256 XMSS keygen, Watchtower & Inheritance simulators, Dynamic Unlimited DAO, Eltoo Payment Channel, **16/64-leaf & Hybrid Escape Nautilus Vault**, **EIP-39 0 B Top-Up**, and **WebCrypto AES-256-GCM Keystore**.
+- **[SECURITY_AUDIT_PACK.md](SECURITY_AUDIT_PACK.md)** — Formal pre-audit evidence pack (`ergo-redteam-lab v0.5.0` `0 ERROR` bytecode audit, 6-gate hardening findings & AVL+ scaling, `creationHeight` freshness proof, OTS statefulness rules, live `#670,037`/`#670,787` proofs, and pre-mainnet audit checklist).
+- **[Interactive Visual Playground](https://a-shannon.github.io/ergo-quantum-vault/)** (`docs/index.html`, `docs/ergo-pq-blake2b.js`, `docs/ergo-pq-tx-sdk.js`) — Live benchmarks, real browser Blake2b-256 XMSS keygen, Watchtower & Inheritance simulators, Dynamic Unlimited DAO, Eltoo Payment Channel, **16/64-leaf & Hybrid Escape Nautilus Vault**, **Storage-Rent 0 B Top-Up**, and **WebCrypto AES-256-GCM Keystore**.
 - **[DESIGN.md](DESIGN.md)** — Exact cryptographic formulas, register ABIs across all 10 architectures, context-extension layouts, and storage-rent anti-backdating proofs.
 - **[docs/DRAFT-EIP-PQ-VAULT-STANDARD.md](docs/DRAFT-EIP-PQ-VAULT-STANDARD.md)** — Interoperable wallet/explorer ABI specification + 3-horizon Ergo PQ roadmap.
 - **[docs/BRIDGE-FACTORING-HARDENING.md](docs/BRIDGE-FACTORING-HARDENING.md)** — Eliminating Paillier/RSA moduli from cross-chain bridge custody (`FactoringFreeFrost.scala`, `DKLs23`, and Ergo's 3-of-5 Bridge Guard).

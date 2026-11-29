@@ -188,6 +188,7 @@ object QuantumVaultContracts {
       |    succ.R5[Int].get == 1 &&
       |    succ.R6[Coll[Byte]].get.size == 32 &&
       |    succ.R7[Int].get >= HEIGHT + minDelay &&
+      |    succ.R7[Int].get <= HEIGHT + minDelay + 5 &&
       |    succ.R8[Int].get == spendNonce &&
       |    succ.R9[Long].get == SELF.value
       |
@@ -410,6 +411,7 @@ object QuantumVaultContracts {
        |    succ.R6[Int].get == leafIndex &&
        |    succ.R7[Coll[Byte]].get == merkleRoot &&
        |    succ.R8[Int].get >= HEIGHT + timelockDelay &&
+       |    succ.R8[Int].get <= HEIGHT + timelockDelay + 5 &&
        |    succ.R9[Coll[Byte]].get.size == 32
        |
        |  // Branch 2: Complete Timelocked Withdrawal after HEIGHT >= unlockHeight via proveDlog(hotOwnerPk)
@@ -618,6 +620,11 @@ object QuantumVaultContracts {
   //       var 2: Coll[Byte] packedWitnessC
   //       var 3: Coll[Byte] meta = Coll(gA.toByte, gB.toByte, gC.toByte, isTerminal)
   //   INPUTS(1): NftGatedTreasuryLockScript (pure asset vault — zero hardcoded keys!)
+  //
+  //   CRITICAL CROSS-CONTRACT INVARIANT: Because an untouched Rosen-style Lock Box authorizes
+  //   spending whenever `guardNftId` appears in INPUTS, ANY permissionless branch on the Guard
+  //   Sign Box MUST strictly enforce `INPUTS.size == 1` so no external Lock Box can ever be
+  //   co-spent without a 3-of-5 WOTS+ quorum!
   // =================================================================================================
   val NftGatedTreasuryLockScript: String =
     """{
@@ -655,19 +662,23 @@ object QuantumVaultContracts {
        |    succ.R4[Coll[Coll[Byte]]].isDefined &&
        |    succ.R5[Coll[Int]].isDefined
        |
-       |  // Branch 1: Permissionless Storage-Rent Refresh / Top-Up (zero guardian keys burned)
-       |  val isRefreshOrTopUp =
+       |  // Branch 1: Permissionless SOLO Storage-Rent Refresh (strictly INPUTS.size == 1!)
+       |  // Enforcing INPUTS.size == 1 guarantees no untouched external NftGatedTreasuryLock box
+       |  // (which checks INPUTS.exists(has guardNftId)) can EVER be co-spent without 3-of-5 WOTS+ sigs.
+       |  // Self-funds <= 0.002 ERG miner fee once every ~3 years (788,400 blocks) with zero keys burned.
+       |  val isSoloRentRefresh =
        |    hasSelfNft &&
        |    stateShapeOk &&
+       |    INPUTS.size == 1 &&
+       |    OUTPUTS.size <= 2 &&
+       |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succCoreOk &&
        |    succ.tokens == SELF.tokens &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.value >= SELF.value - 2000000L &&
+       |    succ.value >= 1000000L &&
        |    succ.R4[Coll[Coll[Byte]]].get == roots &&
-       |    succ.R5[Coll[Int]].get == indices &&
-       |    (
-       |      succ.value >= SELF.value + minTopUp ||
-       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-       |    )
+       |    succ.R5[Coll[Int]].get == indices
        |
        |  // Branch 2: 3-of-5 Post-Quantum Bridge Guard Quorum Spend (3 strictly distinct guardians!)
        |  val hasVars =
@@ -676,7 +687,7 @@ object QuantumVaultContracts {
        |    getVar[Coll[Byte]](2).isDefined &&
        |    getVar[Coll[Byte]](3).isDefined
        |
-       |  val isQuorumSpend = if (!isRefreshOrTopUp && hasSelfNft && stateShapeOk && hasVars) {
+       |  val isQuorumSpend = if (!isSoloRentRefresh && hasSelfNft && stateShapeOk && hasVars) {
        |    val wA   = getVar[Coll[Byte]](0).get
        |    val wB   = getVar[Coll[Byte]](1).get
        |    val wC   = getVar[Coll[Byte]](2).get
@@ -751,7 +762,7 @@ object QuantumVaultContracts {
        |    false
        |  }
        |
-       |  sigmaProp(isRefreshOrTopUp || isQuorumSpend)
+       |  sigmaProp(isSoloRentRefresh || isQuorumSpend)
        |}""".stripMargin
   }
 
@@ -820,11 +831,11 @@ object QuantumVaultContracts {
        |
        |  val isAvlWotsSpend = if (!isRefreshOrTopUp && hasSelfNft && hasVars) {
        |    val packedMeta = getVar[Long](3).get
-       |    val metaValid  = packedMeta >= 0L
-       |    val leafIdx    = (packedMeta / 2L).toInt
-       |    val isTerminal = (packedMeta % 2L).toByte
+       |    val metaValid  = packedMeta >= 0L && packedMeta < maxLeaves.toLong * 2L
        |
-       |    if (metaValid && leafIdx >= 0 && leafIdx < maxLeaves) {
+       |    if (metaValid) {
+       |      val leafIdx      = (packedMeta / 2L).toInt
+       |      val isTerminal   = (packedMeta % 2L).toByte
        |      val avlProof     = getVar[Coll[Byte]](2).get
        |      val nullifierKey = blake2b256(vaultNftId ++ longToByteArray(leafIdx.toLong))
        |      // Consensus AVL+ insert: FAILS (returns None) if leafIdx was EVER used before!
@@ -1094,13 +1105,15 @@ object QuantumVaultContracts {
        |            val valA = lookedUp(0).get
        |            val valB = lookedUp(1).get
        |            if (valA.size == $valLen && valB.size == $valLen) {
-       |              val rootA = valA.slice(0, $n)
-       |              val idxA  = byteArrayToLong(valA.slice($n, $valLen)).toInt
-       |              val rootB = valB.slice(0, $n)
-       |              val idxB  = byteArrayToLong(valB.slice($n, $valLen)).toInt
+       |              val rootA    = valA.slice(0, $n)
+       |              val idxALong = byteArrayToLong(valA.slice($n, $valLen))
+       |              val rootB    = valB.slice(0, $n)
+       |              val idxBLong = byteArrayToLong(valB.slice($n, $valLen))
        |
-       |              val leafBoundsOk = idxA >= 0 && idxA < maxLeaves && idxB >= 0 && idxB < maxLeaves
+       |              val leafBoundsOk = idxALong >= 0L && idxALong < maxLeaves.toLong && idxBLong >= 0L && idxBLong < maxLeaves.toLong
        |              if (leafBoundsOk) {
+       |                val idxA = idxALong.toInt
+       |                val idxB = idxBLong.toInt
        |                val stateTransitionOk = if (action == 0.toByte && isTerminal == 1.toByte && meta.size == 26) {
        |                  true
        |                } else if (isTerminal == 0.toByte) {
@@ -1352,7 +1365,12 @@ object QuantumVaultContracts {
        |      } else if (isUnilatClose || isSupersede) {
        |        val nextState = if (succCoreOk) succ.R8[Coll[Int]].get else Coll[Int]()
        |        val nextBals  = if (succCoreOk) succ.R9[Coll[Long]].get else Coll[Long]()
-       |        val balsValid = aliceBal >= 0L && bobBal >= 0L && (aliceBal + bobBal) > 0L && (aliceBal + bobBal) <= SELF.value
+       |        val balsValid =
+       |          aliceBal >= 0L &&
+       |          bobBal >= 0L &&
+       |          aliceBal <= SELF.value &&
+       |          bobBal <= SELF.value - aliceBal &&
+       |          (aliceBal + bobBal) > 0L
        |        succIdentityPreserved &&
        |        succ.value >= SELF.value &&
        |        balsValid &&
@@ -1520,7 +1538,8 @@ object QuantumVaultContracts {
        |        if (isTerminal == 1.toByte) {
        |          true
        |        } else if (isTerminal == 0.toByte) {
-       |          val nextSt = if (succCoreOk) succ.R6[Coll[Int]].get else Coll[Int]()
+       |          val nextSt      = if (succCoreOk) succ.R6[Coll[Int]].get else Coll[Int]()
+       |          val heirRotated = if (succCoreOk) succ.R5[Coll[Byte]].get != heirRoot else false
        |          succCoreOk &&
        |          ownerLeafIdx + 1 < maxLeaves &&
        |          succ.R4[Coll[Byte]].get == ownerRoot &&
@@ -1528,7 +1547,7 @@ object QuantumVaultContracts {
        |          nextSt.size == 5 &&
        |          nextSt(0) == 0 &&
        |          nextSt(1) == ownerLeafIdx + 1 &&
-       |          nextSt(2) == heirLeafIdx &&
+       |          nextSt(2) == (if (heirRotated) 0 else heirLeafIdx) &&
        |          nextSt(3) >= HEIGHT - 5 &&
        |          nextSt(3) <= HEIGHT &&
        |          nextSt(4) == 0 &&

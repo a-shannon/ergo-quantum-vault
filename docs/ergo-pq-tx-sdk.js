@@ -8,11 +8,11 @@
  *   - Compiled Sigma v6 (`treeVersion = 3`) NFT-patchable ErgoTree templates:
  *       * `HASH_L1_D4`   — Single-Device Hash Vault L1-128 (16 leaves, 1,380 B)
  *       * `HASH_L1_D6`   — Single-Device Hash Vault L1-128 (64 leaves, 1,384 B)
- *       * `HYBRID_L1_D4` — Hybrid Escape Vault L1-128 (16 leaves, 720-block timelock, 1,820 B)
+ *       * `HYBRID_L1_D4` — Hybrid Escape Vault L1-128 (16 leaves, 720-block timelock, 1,842 B)
  *       * `HASH_L5_D4`   — Single-Device Hash Vault L5-256 (16 leaves, 1,364 B)
  *   - Transaction builders:
  *       * `buildAndSignHashVaultTx`     — Stateful WOTS+/XMSS 1-tx spend (`proofBytes = ""`, 0 B Schnorr)
- *       * `buildRentRefreshOrTopUpTx`   — Permissionless EIP-39 storage-rent refresh / +0.1 ERG top-up (0 B proof, 0 B ext, ZERO leaf burned)
+ *       * `buildRentRefreshOrTopUpTx`   — Permissionless storage-rent refresh / +0.1 ERG top-up (0 B proof, 0 B ext, ZERO leaf burned)
  *       * `buildAndSignHybridEscapeTx`  — Instant PQ WOTS+ emergency veto from state=0 or armed state=1 (0 B Schnorr)
  *   - WebCrypto Keystore (`encryptKeystoreV1` / `decryptKeystoreV1`):
  *       * AES-256-GCM + PBKDF2-SHA256 (200,000 iterations) with explicit `nextLeafIndex` OTS reuse protection & root integrity check
@@ -78,10 +78,10 @@
       treeDepth: 4,
       maxLeaves: 16,
       timelockDelay: 720,
-      bytes: 1820,
+      bytes: 1842,
       minTopUpNano: 100_000_000,
       storageRentRefreshAge: 788_400,
-      ergoTreeHex: "1b990e8a010e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa04000400040005020601000400040004000400040005020e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d0400040204a00b0440040204000400040004000400010101000400040a040004000400058084af5f04e09e600201010102000402042004000400040001000480090480010420040004200200042004800904000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04000404040204200e0f4552474f5f50515f574f54535f5632040004200400042004000480040420042004200400042004000420040204200400042004000420041e041e100400020406040004020404044004200402042004800404200420042004200400042004000420040402010200042004020420040404020400042004000420010001000100d80ed601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d604e4c6a70407d6059fdb6a01dd7305d6069472047205d607e4c6a70504d60891b1a57306d609957208b2a5730700a7d60aedededededededededed720893c27209c2a791b1db630872097308938cb2db63087209730900017202938cb2db63087209730a0002730be6c672090407e6c672090504e6c672090604e6c67209070ee6c672090804e6c67209090ed60be4c6a70604d60ce4c6a7070ed60d730cd60ee3000eeb02ea02d1ecededededededededededed72037206937207730d720a93db63087209720192c17209c1a793e4c672090407720493e4c672090504730e93e4c672090604720b93e4c67209070e720c92e4c6720908049aa3730f93b1e4c67209090e731095ededed72037206937207731192a3e4c6a70804ed93b0a5720dd9010f3c0e63cbb38c720f01c48c720f02e4c6a7090e95eded720891b1db630872097312938cb2db63087209731300017202edededededed720a93e4c672090407720493e4c672090504731493e4c672090604720b93e4c67209070e720c93e4c672090804731593b1e4c67209090e731673177318cd7204d1ecededededededededededed72039372077319720a93db630872097201928cc772090199a3731a93e4c672090407720493e4c672090504731b93e4c672090604720b93e4c67209070e720c93e4c672090804731c93b1e4c67209090e731dd802d60fc17209d610c1a7ec92720f9a7210731eed92a39a8cc7a701731f92720f721095ed7203edede6720ee6e3010ee6e30202d801d60fe4e30202959593720f732073219593720f7322d801d6109a720b7323ededededededed8f72107324720a94e4c672090407720593e4c672090504732593e4c672090604721093e4c67209070e720c93e4c672090804732693b1e4c67209090e73277328d802d610e4720ed611e4e3010e95edededed93b17210732993b17211732a93b1720c732b92720b732c8f720b732dd806d612830102732ed613b3b3720272127a7e720b05d614b47210732f7330d615830f04733173327333733473357336733773387339733a733b733c733d733e733fd616b08310047340734173427343734473457346734773487349734a734b734c734d734e734f8602b3721272137350d901164c4c0ed809d6188c721601d6198c721602d61a9c72197351d61b9a721a7352d61c9c721b7353d61d7eb2b4cbb3b3b37354b47210735573567213b0a5720dd9011d3c0e63cbb38c721d01c48c721d027357735872190004d61e958f721d73599a721d735a721dd61f9d721e735bd6209e721e735c8602b4cbb3b4cbb38c721801b07215b472149c721a735d721cd901214c0ed802d6238c722102d6248c72210195927223721fb4cbb3b372138302027d721a027d7223027224735e735f722473607361b07215b47214721c9c9a721b73627363d901214c0ed802d6238c722102d6248c722101959272237220b4cbb3b372138302027d721b027d7223027224736473657224736673679a9a8c721802997368721f9973697220d6178c721602938cb0736a8602b0830304736b736c736d8c721601d901184c0ed802d61a8c721802d61b9a736e721ab4cbb38c721801b07215b472149c721b736f9c9a721b73707371d9011c4c0ed802d61e8c721c02d61f8c721c019592721eb28303049e9d7217737273739e9d7217737473759e72177376721a00b4cbb3b372138302027d721b027d721e02721f73777378721f7379737a720bd901184c4c0ed807d61a8c721801d61b8c721a02d61c8c721802d61d9d721b737bd61eb3b3b3830102737c7202830202737d7d721c027a7e721d05d61fb472119c721c737e9c9a721c737f738001d6208c721a01860295939e721b738101738201b4cbb3b3721e721f7220738301738401b4cbb3b3721e7220721f738501738601721d01720c738701738801738901"
+      ergoTreeHex: "1baf0e8c010e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa04000400040005020601000400040004000400040005020e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d0400040204a00b04a00b040a0440040204000400040004000400010101000400040a040004000400058084af5f04e09e600201010102000402042004000400040001000480090480010420040004200200042004800904000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04000404040204200e0f4552474f5f50515f574f54535f5632040004200400042004000480040420042004200400042004000420040204200400042004000420041e041e100400020406040004020404044004200402042004800404200420042004200400042004000420040402010200042004020420040404020400042004000420010001000100d80ed601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d604e4c6a70407d6059fdb6a01dd7305d6069472047205d607e4c6a70504d60891b1a57306d609957208b2a5730700a7d60aedededededededededed720893c27209c2a791b1db630872097308938cb2db63087209730900017202938cb2db63087209730a0002730be6c672090407e6c672090504e6c672090604e6c67209070ee6c672090804e6c67209090ed60be4c6a70604d60ce4c6a7070ed60d730cd60ee3000eeb02ea02d1ecedededededededededededed72037206937207730d720a93db63087209720192c17209c1a793e4c672090407720493e4c672090504730e93e4c672090604720b93e4c67209070e720c92e4c6720908049aa3730f90e4c6720908049a9aa37310731193b1e4c67209090e731295ededed72037206937207731392a3e4c6a70804ed93b0a5720dd9010f3c0e63cbb38c720f01c48c720f02e4c6a7090e95eded720891b1db630872097314938cb2db63087209731500017202edededededed720a93e4c672090407720493e4c672090504731693e4c672090604720b93e4c67209070e720c93e4c672090804731793b1e4c67209090e73187319731acd7204d1ecededededededededededed7203937207731b720a93db630872097201928cc772090199a3731c93e4c672090407720493e4c672090504731d93e4c672090604720b93e4c67209070e720c93e4c672090804731e93b1e4c67209090e731fd802d60fc17209d610c1a7ec92720f9a72107320ed92a39a8cc7a701732192720f721095ed7203edede6720ee6e3010ee6e30202d801d60fe4e30202959593720f732273239593720f7324d801d6109a720b7325ededededededed8f72107326720a94e4c672090407720593e4c672090504732793e4c672090604721093e4c67209070e720c93e4c672090804732893b1e4c67209090e7329732ad802d610e4720ed611e4e3010e95edededed93b17210732b93b17211732c93b1720c732d92720b732e8f720b732fd806d6128301027330d613b3b3720272127a7e720b05d614b4721073317332d615830f047333733473357336733773387339733a733b733c733d733e733f73407341d616b083100473427343734473457346734773487349734a734b734c734d734e734f735073518602b3721272137352d901164c4c0ed809d6188c721601d6198c721602d61a9c72197353d61b9a721a7354d61c9c721b7355d61d7eb2b4cbb3b3b37356b47210735773587213b0a5720dd9011d3c0e63cbb38c721d01c48c721d027359735a72190004d61e958f721d735b9a721d735c721dd61f9d721e735dd6209e721e735e8602b4cbb3b4cbb38c721801b07215b472149c721a735f721cd901214c0ed802d6238c722102d6248c72210195927223721fb4cbb3b372138302027d721a027d722302722473607361722473627363b07215b47214721c9c9a721b73647365d901214c0ed802d6238c722102d6248c722101959272237220b4cbb3b372138302027d721b027d7223027224736673677224736873699a9a8c72180299736a721f99736b7220d6178c721602938cb0736c8602b0830304736d736e736f8c721601d901184c0ed802d61a8c721802d61b9a7370721ab4cbb38c721801b07215b472149c721b73719c9a721b73727373d9011c4c0ed802d61e8c721c02d61f8c721c019592721eb28303049e9d7217737473759e9d7217737673779e72177378721a00b4cbb3b372138302027d721b027d721e02721f7379737a721f737b737c720bd901184c4c0ed807d61a8c721801d61b8c721a02d61c8c721802d61d9d721b737dd61eb3b3b3830102737e7202830202737f7d721c027a7e721d05d61fb472119c721c7380019c9a721c738101738201d6208c721a01860295939e721b738301738401b4cbb3b3721e721f7220738501738601b4cbb3b3721e7220721f738701738801721d01720c738901738a01738b01"
     },
     HASH_L5_D4: {
       id: "HASH_L5_D4",
@@ -259,7 +259,7 @@
       const changeErg = BigInt(params.inputValue) - BigInt(params.sendAmount) - BigInt(params.feeAmount || 0);
       if (changeErg <= 0n) throw new Error("Insufficient inputValue for partial spend + fee");
       outputs.push({
-        value: Number(changeErg),
+        value: toSafeNanoNumber(changeErg, "changeErg"),
         ergoTreeHex: params.vaultErgoTreeHex,
         creationHeight: params.height,
         assets: [{ tokenId: params.vaultNftHex, amount: 1 }],
@@ -271,7 +271,7 @@
     }
 
     outputs.push({
-      value: Number(BigInt(params.sendAmount)),
+      value: toSafeNanoNumber(params.sendAmount, "sendAmount"),
       ergoTreeHex: params.recipientErgoTreeHex,
       creationHeight: params.height,
       assets: [],
@@ -280,7 +280,7 @@
 
     if (params.feeAmount && BigInt(params.feeAmount) > 0n && params.feeErgoTreeHex) {
       outputs.push({
-        value: Number(BigInt(params.feeAmount)),
+        value: toSafeNanoNumber(params.feeAmount, "feeAmount"),
         ergoTreeHex: params.feeErgoTreeHex,
         creationHeight: params.height,
         assets: [],
@@ -325,11 +325,21 @@
     };
   }
 
+  function toSafeNanoNumber(val, label) {
+    const b = BigInt(val);
+    if (b < 0n) throw new Error(`Negative nanoERG value for ${label}: ${b}`);
+    if (b > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error(`Value exceeds JS Number.MAX_SAFE_INTEGER for JSON number serialization (${label}=${b}); use Scala CLI for >9,007,199 ERG boxes.`);
+    }
+    return Number(b);
+  }
+
   /**
-   * Build a Permissionless EIP-39 Storage-Rent Refresh or +0.10 ERG Top-Up transaction:
+   * Build a Permissionless Storage-Rent Refresh or +0.10 ERG Top-Up transaction:
    *   - Input 0 (PQ Vault): `proofBytes = ""` (0 B Schnorr), `extension = {}` (0 B WOTS+!)
    *   - Preserves `leafIndex` strictly UNCHANGED -> ZERO WOTS+ one-time leaf burned!
-   *   - Resets box `creationHeight` within `[HEIGHT - 5, HEIGHT]` (EIP-39 anti-backdating guard).
+   *   - Resets box `creationHeight` within `[HEIGHT - 5, HEIGHT]` (contract-level storage-rent freshness guard;
+   *     consensus EIP-39 separately guarantees `creationHeight >= max(input.creationHeight)`).
    *   - Supports both `kind: "hash"` (Single-Device Hash Vault) and `kind: "hybrid"` (Hybrid Escape Vault in resting state=0).
    */
   function buildRentRefreshOrTopUpTx(params) {
@@ -338,7 +348,7 @@
     const height = Number(params.height);
     const creationHeight = params.creationHeight !== undefined ? Number(params.creationHeight) : height;
     if (!params.allowInvalidBackdateForTest && creationHeight < height - 5) {
-      throw new Error(`EIP-39 anti-backdating violation: creationHeight (${creationHeight}) < height - 5 (${height - 5})`);
+      throw new Error(`Storage-rent freshness violation: creationHeight (${creationHeight}) < height - 5 (${height - 5})`);
     }
     const inputVal = BigInt(params.inputValue);
     const topUpNano = BigInt(params.topUpAmount || 0);
@@ -375,7 +385,7 @@
 
     const outputs = [
       {
-        value: Number(newVaultVal),
+        value: toSafeNanoNumber(newVaultVal, "newVaultVal"),
         ergoTree: params.vaultErgoTreeHex,
         creationHeight,
         assets: [{ tokenId: params.vaultNftHex, amount: 1 }],
@@ -396,7 +406,7 @@
       });
       if (feeNano > 0n && params.feeErgoTreeHex) {
         outputs.push({
-          value: Number(feeNano),
+          value: toSafeNanoNumber(feeNano, "feeNano"),
           ergoTree: params.feeErgoTreeHex,
           creationHeight,
           assets: [],
@@ -405,7 +415,7 @@
       }
       if (changeVal > 0n) {
         outputs.push({
-          value: Number(changeVal),
+          value: toSafeNanoNumber(changeVal, "changeVal"),
           ergoTree: params.fundingBox.changeErgoTreeHex || params.fundingBox.ergoTreeHex,
           creationHeight,
           assets: [],
@@ -414,7 +424,7 @@
       }
     } else if (feeNano > 0n && params.feeErgoTreeHex) {
       outputs.push({
-        value: Number(feeNano),
+        value: toSafeNanoNumber(feeNano, "feeNano"),
         ergoTree: params.feeErgoTreeHex,
         creationHeight,
         assets: [],
@@ -465,7 +475,7 @@
       if (stayNano <= 0n) throw new Error("Insufficient inputValue for rotating veto + sendAmount + feeAmount");
       if (!params.newHotOwnerPkHex) throw new Error("newHotOwnerPkHex (33-byte compressed point) required when isTerminal=false");
       outputs.push({
-        value: Number(stayNano),
+        value: toSafeNanoNumber(stayNano, "stayNano"),
         ergoTreeHex: params.vaultErgoTreeHex,
         creationHeight: params.height,
         assets: [{ tokenId: params.vaultNftHex, amount: 1 }],
@@ -480,7 +490,7 @@
       });
       if (sendNano > 0n && params.recipientErgoTreeHex) {
         outputs.push({
-          value: Number(sendNano),
+          value: toSafeNanoNumber(sendNano, "sendNano"),
           ergoTreeHex: params.recipientErgoTreeHex,
           creationHeight: params.height,
           assets: [],
@@ -492,7 +502,7 @@
       const sweepNano = params.sendAmount !== undefined ? BigInt(params.sendAmount) : (BigInt(params.inputValue) - feeNano);
       if (sweepNano <= 0n) throw new Error("Sweep amount must be positive");
       outputs.push({
-        value: Number(sweepNano),
+        value: toSafeNanoNumber(sweepNano, "sweepNano"),
         ergoTreeHex: params.recipientErgoTreeHex,
         creationHeight: params.height,
         assets: params.carryNftToRecipient ? [{ tokenId: params.vaultNftHex, amount: 1 }] : [],
@@ -502,7 +512,7 @@
 
     if (params.feeAmount && BigInt(params.feeAmount) > 0n && params.feeErgoTreeHex) {
       outputs.push({
-        value: Number(BigInt(params.feeAmount)),
+        value: toSafeNanoNumber(params.feeAmount, "feeAmount"),
         ergoTreeHex: params.feeErgoTreeHex,
         creationHeight: params.height,
         assets: [],

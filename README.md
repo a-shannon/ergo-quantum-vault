@@ -67,7 +67,7 @@ All values below are **100% deterministic and exact-asserted** in `TopUpRaceAndR
 - **1-in / 2-out continuing 1-NFT spend overhead:** `10,000 + 2,407 + 2 * 298 + 4 * 100 = 13,403` (`13,003` fixed + `400` deterministic `ErgoBoxAssetExtractor` token-access cost).
 - **Realistic fee-bearing 1-in / 3-out continuing 1-NFT spend overhead (vault + recipient + canonical `0.001 ERG` miner fee):** `10,000 + 2,407 + 3 * 298 + 4 * 100 = 13,701`.
 - **1-in / 2-out token-free HTLC spend overhead:** `10,000 + 2,407 + 2 * 298 + 0 = 13,003`.
-- **Important scope note:** These are JVM `sigma-state 6.0.3` script measurements plus deterministic consensus overhead arithmetic, not live `ergo v6.0.8` (`sigma-state 6.0.7`) mempool admission receipts.
+- **Important scope note:** All 7 matched spend/refresh/HTLC totals above (`34,207`, `34,635`, `13,630`, `36,795`, `37,228`, `16,212`, `32,194`) were independently confirmed with **`Delta = +0`** by deserializing the binary wire `ErgoBox` + `ErgoLikeTransaction` bytes directly in official **`ergo-6.0.8.jar` (`sigma-state 6.0.7`)** `ErgoTransaction.statelessValidity()` + `statefulValidity()` at these exact mainnet `Parameters` (`16/16` cases matching, including `VaultDepositBox` 2-deposit merges at `39,153` inline / `41,727` stub and exact `1,051,199` vs `1,051,200` boundary). Live synced-testnet broadcast of `v2-hardened` remains separate from offline wire consensus verification.
 
 | Variant (`n = 32`, `L5-256`) | Operation (Deterministic Fixture) | ErgoTree | Full Box | 4-Yr Rent Exp. | Tx Bytes | Script Cost | Projected Node Total | % of 8M Block |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -109,9 +109,9 @@ Values below are deterministic raw `SigmaPropVerifier` script costs (`initCost =
 
 ### Node Compilation Parity & Bytecode Scanning Status
 
-- **Current `v2-hardened` verification (`sigma-state 6.0.3` JVM + `ergo-6.0.8.jar` + `ergo-redteam-lab v0.6.0`):**
-  - All **`32/32`** deterministic Scala tests pass across 9 suites; all 7 browser templates (`HASH_L5_D4`, `HASH_L5_D6`, `HYBRID_L5_D4`, `HASH_L1_D4`, `HASH_L1_D6`, `HYBRID_L1_D4`, `DEPOSIT_BOX_L5`) match `QuantumVaultContracts.compileV6` byte-for-byte in `AuditReadinessParitySpec`.
-  - **`18/18` official `ergo-6.0.8.jar` compilation & P2S parity:** `VaultDemoApp.runNodeParity` verified all 18 `v2-hardened` contracts (including `VaultDepositBox` `473 B` and `StubHashPinnedVault` `64 B`) `exactByteMatch = true` against `ergo-6.0.8.jar` (`appVersion = 6.0.8`, `treeVersion = 3`, `/script/p2sAddress` + `/script/addressToTree`). Live fee-bearing mempool/block spend execution on a synced `v6.0.8+` devnet/testnet node remains pending.
+- **Current `v2-hardened` verification (`sigma-state 6.0.3` JVM + `ergo-6.0.8.jar` `sigma-state 6.0.7` + `ergo-redteam-lab v0.6.0`):**
+  - All **`35/35`** deterministic Scala tests pass across 10 suites (including `NativePqAndCanarySpec`: exact FIPS 205 `SLH-DSA-SHA2-128s` `#5385` Rule B PK parity `f8739c94...fc227c69`, JVM latency benchmark vs `SHRINCS`, and verifiable NUMS canaries); all 7 browser templates match `QuantumVaultContracts.compileV6` byte-for-byte in `AuditReadinessParitySpec`.
+  - **`18/18` official `ergo-6.0.8.jar` compilation & P2S parity + `16/16` binary-wire `statefulValidity` (`Delta = +0`):** Verified `18/18` `exactByteMatch = true` via `/script/p2sAddress` + `/script/addressToTree` (`treeVersion = 3`), and verified `16/16` serialized wire transactions directly through `ergo-6.0.8.jar` (`sigma-state 6.0.7`) `ErgoTransaction.statelessValidity` + `statefulValidity` at exact mainnet `Parameters`.
   - **`7/7` `ergo-redteam-lab v0.6.0` static AST scan:** **`0 ERROR`** across all 7 `v2-hardened` templates (`0 ERROR, 0 WARNING` on `DEPOSIT_BOX_L5` `473 B`; `0 ERROR, 1 WARNING ERGO-AST-004` on the 6 vault templates, with 0-var solo refresh verified at `cost = 227`).
 
 ---
@@ -159,6 +159,9 @@ This repository is a reproducible **reference implementation and specification**
 - **[SECURITY_AUDIT_PACK.md](SECURITY_AUDIT_PACK.md)** - Pre-audit evidence pack (`v2-hardened` invariants, 6-gate hardening findings, `VaultDepositBox` F1/F2 probes, mature-box race scope, `18/18` `ergo-6.0.8.jar` parity & `7/7` `ergo-redteam-lab v0.6.0` records, historical Block `#670,037`/`#670,787` ledger, and pre-mainnet audit checklist).
 - **[Interactive Visual Playground](https://a-shannon.github.io/ergo-quantum-vault/)** (`docs/index.html`, `docs/ergo-pq-blake2b.js`, `docs/ergo-pq-tx-sdk.js`) - Benchmarks, browser Blake2b-256 XMSS keygen (`L5-256` default), Watchtower & Inheritance simulators, Dynamic Unlimited DAO, Eltoo Payment Channel, `v2-hardened` Nautilus Vault, balanced Solo 3-Year Storage-Rent Refresh, and WebCrypto AES-256-GCM Keystore.
 - **[DESIGN.md](DESIGN.md)** - Exact cryptographic formulas, register ABIs across all 10 architectures, context-extension layouts, hardened solo rent refresh, `VaultDepositBox`, and stub-tree wrapper.
+- **[docs/DRAFT-EIP-RULE-B-KEY-DERIVATION.md](docs/DRAFT-EIP-RULE-B-KEY-DERIVATION.md)** - Formal Draft EIP for Rule B (`ergo-pq/v1`) key derivation, scheme ID registry, canonical wallet descriptor envelope, and STOP-on-rollback rules.
+- **[docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md](docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md)** - Technical specification for Layer 1 dormant soft-fork legacy P2PK recovery (pre-crisis lifeboat, ZK-free `m/44'/429'` commit-reveal, audited ZK seed proof, stateless per-box drip).
+- **[docs/RELEASE-NOTES-v2.0.0-hardened.md](docs/RELEASE-NOTES-v2.0.0-hardened.md)** - Complete `v2.0.0-hardened` verification and release dossier.
 - **[docs/DRAFT-EIP-PQ-VAULT-STANDARD.md](docs/DRAFT-EIP-PQ-VAULT-STANDARD.md)** - Interoperable wallet/explorer ABI specification and Ergo PQ roadmap.
 - **[docs/BRIDGE-FACTORING-HARDENING.md](docs/BRIDGE-FACTORING-HARDENING.md)** - Removing Paillier/RSA moduli from cross-chain bridge custody (`FactoringFreeFrost.scala`, `DKLs23`, and Ergo's 3-of-5 Bridge Guard).
 

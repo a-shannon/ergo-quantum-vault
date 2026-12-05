@@ -1,0 +1,147 @@
+# Draft EIP: Rule B (`ergo-pq/v1`) Unified Post-Quantum Key Derivation & Wallet Descriptor Envelope
+
+- **Status:** Draft (companion specification to ErgoForum `#5385` and `#5447`, prepared for community review and co-standardization)
+- **Category:** Standards Track (Wallet / Application Layer - Zero Consensus Fork)
+- **Reference Implementation:** `src/main/scala/ergo/quantum/RuleBKeyDerivation.scala` (`TopUpRaceAndRuleBSpec` test #3)
+
+---
+
+## 1. Motivation
+
+Post-quantum custody on Ergo introduces multiple hash-based schemes (one-time/stateful WOTS+ and XMSS vaults, stateless FIPS 205 `SLH-DSA`, rotating key schedules, and compact hybrid schemes such as `SHRINCS`). Asking users to manage a separate backup mnemonic per scheme fragments custody and causes permanent loss.
+
+Rule B (`#5385`) solves this with one minimal, scheme-agnostic HMAC/SLIP-0010 hierarchy rooted directly in the existing 64-byte BIP39 seed `S`, completely decoupled from BIP32 `secp256k1` keys and immune to depth-3/depth-4 `xpub` leakage.
+
+This draft fixes three areas needed before multiple wallets implement Rule B:
+1. Exact byte-level derivation and `expand` rules with pinned cross-language test vectors.
+2. Non-colliding scheme ID ranges (`1..15` core/standardized vs `100..255` experimental/application).
+3. A canonical JSON **Wallet Descriptor Envelope** solving stub-tree AST backup, NFT-domain-separated vault discovery, and stateful leaf high-water-mark recovery.
+
+---
+
+## 2. Specification: Rule B Derivation (`ergo-pq/v1`)
+
+### 2.1 Master Root Node
+Given the standard 64-byte post-PBKDF2 BIP39 seed `S`:
+
+```text
+I_root      = HMAC-SHA512(key = ASCII("ergo-pq/v1"), msg = S)
+root.key    = I_root[0..31]    (32 bytes)
+root.chain  = I_root[32..63]   (32 bytes)
+```
+
+Notice that this is bit-for-bit identical to SLIP-0010 ed25519 master key generation with custom domain key `"ergo-pq/v1"` instead of `"ed25519 seed"`.
+
+### 2.2 Hardened Child Derivation (SLIP-0010 ed25519 Rule)
+Every level is strictly hardened (`i >= 0`, serialized as big-endian `uint32` `0x80000000 | i`):
+
+```text
+CKD_hard(parent, i):
+  data        = 0x00 || parent.key[0..31] || uint32_be(0x80000000 | i)   (37 bytes)
+  I           = HMAC-SHA512(key = parent.chain[0..31], msg = data)
+  child.key   = I[0..31]
+  child.chain = I[32..63]
+```
+
+### 2.3 Canonical Five-Level Path
+All Ergo post-quantum leaves derive along five hardened levels below `root`:
+
+```text
+pq / 429' / account' / scheme' / use' / index'
+```
+
+- `429'` (SLIP-0044 Ergo coin type): fixed domain anchor.
+- `account'`: non-negative account index (`0, 1, ...`), mirroring EIP-3 account separation.
+- `scheme'`: scheme registry identifier (Section 3).
+- `use'`: scheme-defined purpose (`0` = secret key material, `1` = public seed/tweak material where required by the scheme).
+- `index'`: key/vault/leaf counter within `(account, scheme, use)`.
+
+The 32-byte leaf output `leaf(account, scheme, use, index)` is `node.key` at path `429'/account'/scheme'/use'/index'`.
+
+### 2.4 Length Expansion (`expand`)
+When a scheme needs `L > 32` bytes of deterministic seed material (for example, 48 bytes for FIPS 205 `SLH-DSA-SHA2-128s`: `SK.seed || SK.prf || PK.seed`):
+
+```text
+expand(leaf32, labelAscii, lengthBytes):
+  blocks = ceil(lengthBytes / 64)
+  out    = ""
+  for ctr in 0 .. blocks - 1:
+    out += HMAC-SHA512(key = leaf32, msg = ASCII(labelAscii) || 0x00 || uint32_be(ctr))
+  return out[0 .. lengthBytes - 1]
+```
+
+---
+
+## 3. Scheme Registry Allocation Policy
+
+To prevent silent collisions across independent wallets and prototypes prior to final EIP assignment:
+
+- **`0`**: Reserved (invalid / unassigned).
+- **`1`**: `#5385` reference sign-once WOTS+ flag-vault (`use=0` secret, `use=1` public seed).
+- **`2`**: FIPS 205 `SLH-DSA-SHA2-128s` (`expand(leaf(a, 2, 0, i), "slh-dsa-sha2-128s", 48)` -> `SK.seed[0..15] || SK.prf[16..31] || PK.seed[32..47]`).
+- **`3`**: `#5372` / `#5385` rotating key schedule (`pkseed = leaf(a, 3, 1, 0)`, 8 leaves `leaf(a, 3, 0, i)`).
+- **`4`**: Reserved candidate slot for `SHRINCS` (SHA-256 reference composite `48 B` PK once upstream BIP freezes).
+- **`5..15`**: Reserved for future standardized core Ergo PQ schemes (require EIP assignment).
+- **`16..99`**: Reserved for future standardized protocol/application schemes.
+- **`100..255`**: Experimental / pre-standard application range (no cross-wallet compatibility implied without explicit descriptor metadata; `a-shannon/ergo-quantum-vault` uses provisional scheme `100` at `pq/429'/account'/100'/0'/vaultIndex'`).
+
+Every standardized `schemeId` MUST freeze: hash function, `n` (byte width), Winternitz parameter `w`, tree height/depth, tweak encoding, and signed message digest format. Changing any parameter requires a new `schemeId`.
+
+---
+
+## 4. Pinned Cross-Language Test Vectors
+
+Mnemonic: `"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"`, empty passphrase `""`.
+
+- `bip39Seed` (prefix/suffix): `5eb00bbd...38e4`
+- `root.key`: `6fb665e5d01fa298da3586ac1d91c97396920acc43b1661f82d3dd64af8d6a3a`
+- `root.chainCode`: `0a352cd486403761c37992c7131ec9cc20618a1352c63431ff13de3bc3f3121c`
+- `leaf(0, 1, 0, 0)`: `814126ba88dbcd6ffc6ba0e71bb0d816b977bd0c055fac1b945267d5b80bd8e5`
+- Scheme 1 `vault0` commitment: `e0c3312f15ca107b405ebfc24c1f569aab90f6b21eab7f95f96c84e94feaa66e`
+- Scheme 2 `leaf(0, 2, 0, 0)`: `4c3ed6f350b8d9d6f772f15ca6239096daed02cdb51e94315d443f58be66e87f`
+- Scheme 2 `expand(leaf(0, 2, 0, 0), "slh-dsa-sha2-128s", 48)`:
+  `9b1a103a2e727a557cb3d321f9c36b88dad9242c9c88ab350739cfb78d7ca9f8f8739c94ad3953a3f21d4760a2a7d3e1`
+  (final 16 bytes `f8739c94ad3953a3f21d4760a2a7d3e1` = `PK.seed` prefix of `#5385` Post #1 `slh pk`)
+- Scheme 3 schedule root: `eae2740a929f626e61901dae348d8e2f2d26bd0199436f6eca84c303a99bfb88`
+
+---
+
+## 5. Canonical Wallet Descriptor Envelope (`ergo-pq-descriptor/v1`)
+
+Seed-only recovery does not cover two operational facts:
+1. Stateful vaults whose Merkle root binds `vaultNftId` cannot be discovered on chain from `S` alone without knowing `vaultNftId`.
+2. Zero-fork `64 B` stub-tree vaults (`executeFromVar[SigmaProp](7)`) do not publish the `1,214 B` verifier AST on chain prior to first spend; losing those bytes freezes the box permanently.
+
+Wallets supporting Rule B vaults SHOULD export and import the following non-secret JSON descriptor (safe to store alongside watch-only backups, optionally authenticated by an HMAC or keystore AAD):
+
+```json
+{
+  "format": "ergo-pq-descriptor/v1",
+  "ruleVersion": "ergo-pq/v1",
+  "network": "mainnet",
+  "schemeId": 100,
+  "account": 0,
+  "index": 0,
+  "stateful": true,
+  "vaultNftId": "<64-hex-or-null>",
+  "expectedMerkleRootHex": "<64-hex>",
+  "expectedErgoTreeHashHex": "<64-hex-blake2b256-of-resting-ergoTree>",
+  "isStubWrapped": true,
+  "verifierVarId": 7,
+  "verifierAstBytesHex": "<hex-or-null-if-inline>",
+  "verifierAstHashHex": "<64-hex-or-null>",
+  "highWaterLeafIndex": 0
+}
+```
+
+### Mandatory Verification Rules on Import & Funding
+1. **Before funding a stub-wrapped address:** The wallet MUST hash `verifierAstBytesHex` with `Blake2b256`, verify equality with `verifierAstHashHex`, reconstruct the `64 B` stub ErgoTree, verify `blake2b256(stubErgoTree) == expectedErgoTreeHashHex`, and require durable backup confirmation before displaying the receive address.
+2. **STOP-on-Rollback Rule for Sequential Stateful Schemes:** Sequential vaults verify the exact on-chain counter (`R4` for Single-Device, `R6` for Hybrid). A wallet MUST persist a durable local `highWaterLeafIndex` (next safe unused leaf) BEFORE releasing any one-time signature. If on-chain `counter < highWaterLeafIndex` (due to a chain reorg, stale node view, or a storage-rent-recreated singleton) or if an unresolved pending signature exists for `counter`, the wallet MUST **STOP and refuse to sign**. Never sign with `max(local, on-chain)` and never sign a second transaction under an already-signed one-time leaf.
+
+---
+
+## 6. Security Considerations & Hardware Wallet Boundary
+
+1. **Depth-3 `xpub` Isolation (`#5385` Post #3):** Ledger exports depth-3 `m/44'/429'/account'` to host wallets (Nautilus, Satergo, SAFEW). Because Rule B forks directly from `S` via `HMAC-SHA512("ergo-pq/v1", S)`, compromising a depth-3 `secp256k1` `xpub` (even with Shor's algorithm) reveals zero bits of any Rule B key.
+2. **Coupling Under Emergency Break-Glass:** Because `S` roots BOTH EIP-3 `secp256k1` keys and Rule B PQ keys, **no emergency legacy-P2PK recovery protocol may ever reveal `S` in plaintext on chain**. Any seed-based break-glass proof rooted at `S` must be strictly zero-knowledge (while a ZK-free commit-reveal fallback must reveal only the hardened coin-level node `m/44'/429'`, which cannot be inverted back to `S`).
+3. **Ledger `os_seed.h` Verification Boundary:** `ledger-secure-sdk` (`include/os_seed.h`) exposes `os_derive_bip32_with_seed_key` / `os_derive_bip32_with_seed_no_throw` accepting `HDW_ED25519_SLIP10` (`1`) with a custom seed key (`"ergo-pq/v1"`). An on-device smoke test on physical Ledger hardware remains required to confirm Bolos app-manifest path-whitelisting policy for `429'` under custom seed keys.

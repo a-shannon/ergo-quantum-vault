@@ -1,0 +1,568 @@
+{
+  "generatedAtUtc": "2026-12-05T16:54:13.159Z",
+  "snapshot": {
+    "ergoWatchSyncHeight": 1931740,
+    "nodeFullHeight": 1931740,
+    "nodeAppVersion": "6.0.7-76-3c6df4b1-SNAPSHOT",
+    "blockIdAtSnapshotHeight": "d370ac0fec4c1e7d7a473496a2d06055cc34f69a00076c8f0e9edab0e528663a",
+    "explorerV0CirculatingSupplyErg": 83593755
+  },
+  "supplyReconciliation": {
+    "maxSupplyErg": 97739924,
+    "originalEmissionErg": 759279,
+    "originalEmissionErgoWatchMatch": true,
+    "eip27ReemissionErg": 12986574.336,
+    "eip27ReemissionErgoWatchMatch": true,
+    "eip27PayToReemissionErg": 343376.87175,
+    "protocolEmissionTotalErg": 14089230.20775,
+    "nonProtocolTotalErg": 83650693.79225,
+    "p2pkTotalErg": 77810269.12022904,
+    "p2pkShareOfNonProtocolPct": 93.02,
+    "nonProtocolContractsTotalErg": 5840424.672020958,
+    "nonProtocolContractsSharePct": 6.98,
+    "topContractsIn10kCount": 78,
+    "topContractsIn10kSumErg": 5817952.588954179,
+    "topContractsIn10kCoveragePct": 99.62
+  },
+  "baselineComparison2022vs2026": {
+    "baseline2022Height": 753934,
+    "baseline2022P2pkSharePct": 95.9,
+    "baseline2022Top20Height": 783047,
+    "baseline2022Top20Erg": 13997363,
+    "baseline2022Top20ShareOfExposedPct": 26.2,
+    "current2026Height": 1931740,
+    "current2026P2pkSharePct": 93.02,
+    "current2026Top20Erg": 19942970.92,
+    "current2026Top20ShareOfP2pkPct": 25.63,
+    "deltaP2pkSharePts": -2.88
+  },
+  "addressCounts": {
+    "totalNonEmptyP2pkAddresses": 145091,
+    "totalNonEmptyContractAddresses": 5099,
+    "nonProtocolContractAddresses": 5096,
+    "buckets": [
+      {
+        "minErg": 1000000,
+        "p2pkAddresses": 4,
+        "contractAddresses": 3
+      },
+      {
+        "minErg": 100000,
+        "p2pkAddresses": 134,
+        "contractAddresses": 9
+      },
+      {
+        "minErg": 10000,
+        "p2pkAddresses": 941,
+        "contractAddresses": 20
+      },
+      {
+        "minErg": 1000,
+        "p2pkAddresses": 5815,
+        "contractAddresses": 54
+      },
+      {
+        "minErg": 100,
+        "p2pkAddresses": 18764,
+        "contractAddresses": 138
+      },
+      {
+        "minErg": 10,
+        "p2pkAddresses": 39810,
+        "contractAddresses": 367
+      },
+      {
+        "minErg": 1,
+        "p2pkAddresses": 65964,
+        "contractAddresses": 904
+      }
+    ]
+  },
+  "p2pkConcentration": {
+    "top1": {
+      "count": 1,
+      "erg": 5315682.336510151,
+      "pctOfP2pk": 6.831594848099793,
+      "pctOfNonProtocol": 6.3546183486676995
+    },
+    "top10": {
+      "count": 10,
+      "erg": 15182345.030700453,
+      "pctOfP2pk": 19.512006837094155,
+      "pctOfNonProtocol": 18.149694093878576
+    },
+    "top20": {
+      "count": 20,
+      "erg": 19942970.917876832,
+      "pctOfP2pk": 25.630255676229346,
+      "pctOfNonProtocol": 23.840771682546993
+    },
+    "top50": {
+      "count": 50,
+      "erg": 27507877.82813831,
+      "pctOfP2pk": 35.35250313250342,
+      "pctOfNonProtocol": 32.88421958155575
+    },
+    "top100": {
+      "count": 100,
+      "erg": 36076123.40578371,
+      "pctOfP2pk": 46.364218776882076,
+      "pctOfNonProtocol": 43.127106029007095
+    },
+    "top500": {
+      "count": 500,
+      "erg": 53706461.16386042,
+      "pctOfP2pk": 69.02233056266074,
+      "pctOfNonProtocol": 64.20324653522022
+    },
+    "top1000": {
+      "count": 1000,
+      "erg": 59796858.84310826,
+      "pctOfP2pk": 76.8495720670401,
+      "pctOfNonProtocol": 71.48399628533419
+    },
+    "allInTop10k": {
+      "count": 9922,
+      "erg": 75237534.67568825,
+      "pctOfP2pk": 96.69357981455441,
+      "pctOfNonProtocol": 89.94251125106484,
+      "cutoffErg": 363.730419
+    }
+  },
+  "trackedExchanges": {
+    "trackedAddressCount": 29,
+    "totalTrackedCexErg": 9500665.06,
+    "pctOfP2pkSupply": 12.21,
+    "byExchange": [
+      {
+        "cex": "gate",
+        "erg": 5315691.127089578,
+        "pctOfP2pk": 6.831606145553877
+      },
+      {
+        "cex": "kucoin",
+        "erg": 3964101.746414999,
+        "pctOfP2pk": 5.09457400833538
+      },
+      {
+        "cex": "huobi",
+        "erg": 109252.08887691,
+        "pctOfP2pk": 0.14040831642427354
+      },
+      {
+        "cex": "nonkyc",
+        "erg": 89302.566729173,
+        "pctOfP2pk": 0.11476964125543193
+      },
+      {
+        "cex": "probit",
+        "erg": 19922.455074372,
+        "pctOfP2pk": 0.02560388917764658
+      },
+      {
+        "cex": "sevenseas",
+        "erg": 1868.533332579,
+        "pctOfP2pk": 0.002401396825516467
+      },
+      {
+        "cex": "coinex",
+        "erg": 526.113306889,
+        "pctOfP2pk": 0.0006761489361720015
+      },
+      {
+        "cex": "tradeogre",
+        "erg": 0.23225,
+        "pctOfP2pk": 2.9848245305659775e-7
+      },
+      {
+        "cex": "xeggex",
+        "erg": 0.191948599,
+        "pctOfP2pk": 2.4668800297221616e-7
+      }
+    ]
+  },
+  "sigmaUsdReserveErg": 1581040.41,
+  "top20P2pkDetailed": [
+    {
+      "rank": 1,
+      "address": "9iKFBBrryPhBYVGDKHuZQW7SuLfuTdUJtTPzecbQ5pQQzD4VykC",
+      "erg": 5315682.3365,
+      "trackedCex": "gate",
+      "unspentBoxes": 22,
+      "maxSingleBoxErg": 5266624.3073,
+      "totalTxCount": 84150,
+      "minCreationHeight": 1929891,
+      "maxCreationHeight": 1931661,
+      "daysToDrainLargestBoxAt1kPerDay": 5267
+    },
+    {
+      "rank": 2,
+      "address": "9how9k2dp67jXDnCM6TeRPKtQrToCs5MYL2JoSgyGHLXm1eHxWs",
+      "erg": 2473149.6191,
+      "trackedCex": "kucoin",
+      "unspentBoxes": ">=100",
+      "maxSingleBoxErg": 12000.7249,
+      "totalTxCount": 461229,
+      "minCreationHeight": 1916193,
+      "maxCreationHeight": 1931726,
+      "daysToDrainLargestBoxAt1kPerDay": 13
+    },
+    {
+      "rank": 3,
+      "address": "9fpUtN7d22jS3cMWeZxBbzkdnHCB46YRJ8qiiaVo2wRCkaBar1Z",
+      "erg": 1490550.0118,
+      "trackedCex": "kucoin",
+      "unspentBoxes": ">=100",
+      "maxSingleBoxErg": 12037.5047,
+      "totalTxCount": 22081,
+      "minCreationHeight": 1910480,
+      "maxCreationHeight": 1927956,
+      "daysToDrainLargestBoxAt1kPerDay": 13
+    },
+    {
+      "rank": 4,
+      "address": "9fNFeYEeP9BYZCBpZNvdyesgGt1maqzycAaJZLeAsHMoxNd2oY4",
+      "erg": 1000006.1804,
+      "trackedCex": null,
+      "unspentBoxes": 11,
+      "maxSingleBoxErg": 920000.1345,
+      "totalTxCount": 15,
+      "minCreationHeight": 1094094,
+      "maxCreationHeight": 1612192,
+      "daysToDrainLargestBoxAt1kPerDay": 921
+    },
+    {
+      "rank": 5,
+      "address": "9hUhEkUXJWYwigebSqhLMsLhmLj84UQSbChdBEbDpsFL59PKQ27",
+      "erg": 910001.389,
+      "trackedCex": null,
+      "unspentBoxes": 10,
+      "maxSingleBoxErg": 810001.0546,
+      "totalTxCount": 11,
+      "minCreationHeight": 1094094,
+      "maxCreationHeight": 1609357,
+      "daysToDrainLargestBoxAt1kPerDay": 811
+    },
+    {
+      "rank": 6,
+      "address": "9etDbVVWiZqQyPdKy8zn1XnLK4xH3h7ojxj9joPXRA7PHxfSejf",
+      "erg": 894942.0786,
+      "trackedCex": null,
+      "unspentBoxes": 5,
+      "maxSingleBoxErg": 653729.9803,
+      "totalTxCount": 9479,
+      "minCreationHeight": 1873911,
+      "maxCreationHeight": 1919462,
+      "daysToDrainLargestBoxAt1kPerDay": 654
+    },
+    {
+      "rank": 7,
+      "address": "9hXUYMuuSnsxFst7g4Wp2ZNvaggPDKqFnrWpiAfKSTDEGrpopiZ",
+      "erg": 859993.7529,
+      "trackedCex": null,
+      "unspentBoxes": 28,
+      "maxSingleBoxErg": 602364.9033,
+      "totalTxCount": 371,
+      "minCreationHeight": 1668901,
+      "maxCreationHeight": 1912982,
+      "daysToDrainLargestBoxAt1kPerDay": 603
+    },
+    {
+      "rank": 8,
+      "address": "9heprrYLa5i74DiAVerk83HcNTdhzUwDJmU7cTwtGQWDGDW61rC",
+      "erg": 800002.1308,
+      "trackedCex": null,
+      "unspentBoxes": 7,
+      "maxSingleBoxErg": 400001.0146,
+      "totalTxCount": 14,
+      "minCreationHeight": 1384498,
+      "maxCreationHeight": 1739996,
+      "daysToDrainLargestBoxAt1kPerDay": 401
+    },
+    {
+      "rank": 9,
+      "address": "9iNkvM5rCJWnRbzVQgadyyrhNWY61wsJiPyT2n8tS48vkywZRzS",
+      "erg": 752487.7651,
+      "trackedCex": null,
+      "unspentBoxes": 1,
+      "maxSingleBoxErg": 752487.7651,
+      "totalTxCount": 1,
+      "minCreationHeight": 1908919,
+      "maxCreationHeight": 1908919,
+      "daysToDrainLargestBoxAt1kPerDay": 753
+    },
+    {
+      "rank": 10,
+      "address": "9heCed7HKoDwUXAnKU6P4mZZq1emzX7s4wLgaKziaEtxnVQEod2",
+      "erg": 685529.7664,
+      "trackedCex": null,
+      "unspentBoxes": 1,
+      "maxSingleBoxErg": 685529.7664,
+      "totalTxCount": 10155,
+      "minCreationHeight": 1931608,
+      "maxCreationHeight": 1931608,
+      "daysToDrainLargestBoxAt1kPerDay": 686
+    },
+    {
+      "rank": 11,
+      "address": "9etajWETQahf17pJNajRR6WPSxxz7MySS7HHWZEm4TXYQEevGCn",
+      "erg": 666666.0014,
+      "trackedCex": null,
+      "unspentBoxes": 26,
+      "maxSingleBoxErg": 424998.9534,
+      "totalTxCount": 42,
+      "minCreationHeight": 961409,
+      "maxCreationHeight": 1609357,
+      "daysToDrainLargestBoxAt1kPerDay": 425
+    },
+    {
+      "rank": 12,
+      "address": "9gYo8cdgXQA7bysv1V5FZh7sRHrUDcHc9xYwgwHh6z9sNkJLkm4",
+      "erg": 656538.8019,
+      "trackedCex": null,
+      "unspentBoxes": 13,
+      "maxSingleBoxErg": 318892.6884,
+      "totalTxCount": 199,
+      "minCreationHeight": 1150071,
+      "maxCreationHeight": 1882582,
+      "daysToDrainLargestBoxAt1kPerDay": 319
+    },
+    {
+      "rank": 13,
+      "address": "9hzhxCYK3tLw6KFBRg6dDUS9zvrJcrsHpoyFRhdDQ46CEuFwexh",
+      "erg": 583253.9759,
+      "trackedCex": null,
+      "unspentBoxes": 10,
+      "maxSingleBoxErg": 583253.9736,
+      "totalTxCount": 118,
+      "minCreationHeight": 1052556,
+      "maxCreationHeight": 1609357,
+      "daysToDrainLargestBoxAt1kPerDay": 584
+    },
+    {
+      "rank": 14,
+      "address": "9h3pPBU4sFuVxqWunPJNXuuEPMWBWrpewzKYhSZw5PAHKdmLnaf",
+      "erg": 510761.763,
+      "trackedCex": null,
+      "unspentBoxes": 12,
+      "maxSingleBoxErg": 313226.5329,
+      "totalTxCount": 138,
+      "minCreationHeight": 1150073,
+      "maxCreationHeight": 1882582,
+      "daysToDrainLargestBoxAt1kPerDay": 314
+    },
+    {
+      "rank": 15,
+      "address": "9fBwfXHEpvtcBuJr2A3oeM6oDnLPo86GPRg1ftKmwwfd3e8pPKQ",
+      "erg": 509443.5749,
+      "trackedCex": null,
+      "unspentBoxes": 11,
+      "maxSingleBoxErg": 509443.5725,
+      "totalTxCount": 135,
+      "minCreationHeight": 968912,
+      "maxCreationHeight": 1928687,
+      "daysToDrainLargestBoxAt1kPerDay": 510
+    },
+    {
+      "rank": 16,
+      "address": "9hyDXH72HoNTiG2pvxFQwxAhWBU8CrbvwtJDtnYoa4jfpaSk1d3",
+      "erg": 412920.4527,
+      "trackedCex": null,
+      "unspentBoxes": 9,
+      "maxSingleBoxErg": 412920.4504,
+      "totalTxCount": 2146,
+      "minCreationHeight": 1221035,
+      "maxCreationHeight": 1609357,
+      "daysToDrainLargestBoxAt1kPerDay": 413
+    },
+    {
+      "rank": 17,
+      "address": "9fe81G4udUeCNoKKUWTUhzs5B9kzuKAH6YCCaJMmSTMkaKHALGo",
+      "erg": 400001.3429,
+      "trackedCex": null,
+      "unspentBoxes": 2,
+      "maxSingleBoxErg": 400000.4956,
+      "totalTxCount": 51,
+      "minCreationHeight": 1796447,
+      "maxCreationHeight": 1860842,
+      "daysToDrainLargestBoxAt1kPerDay": 401
+    },
+    {
+      "rank": 18,
+      "address": "9gwBXonhDNqKdHi3XHhx1EpEJCn6YM3AJpsZyNAHnFsNJQh4sXB",
+      "erg": 345092.7607,
+      "trackedCex": null,
+      "unspentBoxes": 13,
+      "maxSingleBoxErg": 331187.0579,
+      "totalTxCount": 121,
+      "minCreationHeight": 1150074,
+      "maxCreationHeight": 1882582,
+      "daysToDrainLargestBoxAt1kPerDay": 332
+    },
+    {
+      "rank": 19,
+      "address": "9geuhjLKGFhRBkKBBnGkhNLX1DrzJSWpv6ApqSoa6wqEekhXLmh",
+      "erg": 338302.5251,
+      "trackedCex": null,
+      "unspentBoxes": 11,
+      "maxSingleBoxErg": 338302.5226,
+      "totalTxCount": 93,
+      "minCreationHeight": 1150074,
+      "maxCreationHeight": 1882582,
+      "daysToDrainLargestBoxAt1kPerDay": 339
+    },
+    {
+      "rank": 20,
+      "address": "9hhQwN2Ku8ki6GvrdiphK4g2rwqJirXA1QSsNzMjZGigQPBbRus",
+      "erg": 337644.6887,
+      "trackedCex": null,
+      "unspentBoxes": 10,
+      "maxSingleBoxErg": 337644.6863,
+      "totalTxCount": 93,
+      "minCreationHeight": 1150074,
+      "maxCreationHeight": 1882582,
+      "daysToDrainLargestBoxAt1kPerDay": 338
+    }
+  ],
+  "top10ContractsDetailed": [
+    {
+      "rank": 1,
+      "addressShort": "HNJiaJVyw1qtki...4vY2zQYc",
+      "addressLen": 525,
+      "erg": 2404302.795,
+      "pctOfNonProtocolContracts": 41.17,
+      "unspentBoxes": 20,
+      "totalTxCount": 43,
+      "sampleTokens": [
+        "HNS",
+        "eRSN",
+        "rsFIRO",
+        "rsETH"
+      ]
+    },
+    {
+      "rank": 2,
+      "addressShort": "MUbV38YgqHy7Xb...ey1WPaXX",
+      "addressLen": 992,
+      "erg": 1581040.4093,
+      "pctOfNonProtocolContracts": 27.07,
+      "unspentBoxes": 2,
+      "totalTxCount": 24267,
+      "sampleTokens": [
+        "SigUSD",
+        "SigRSV",
+        "SUSD Bank V2 NFT"
+      ]
+    },
+    {
+      "rank": 3,
+      "addressShort": "5vSUZRZbdVbnk4...aasySCqM",
+      "addressLen": 569,
+      "erg": 659710.1534,
+      "pctOfNonProtocolContracts": 11.3,
+      "unspentBoxes": ">=100",
+      "totalTxCount": 307932,
+      "sampleTokens": [
+        "9916d7513259",
+        "ERG_SigUSD_LP",
+        "SigUSD",
+        "1d5afc598389"
+      ]
+    },
+    {
+      "rank": 4,
+      "addressShort": "nB3L2PD3J4rMmy...8Z6bmoWN",
+      "addressLen": 141,
+      "erg": 315102.3648,
+      "pctOfNonProtocolContracts": 5.4,
+      "unspentBoxes": 28,
+      "totalTxCount": 9322,
+      "sampleTokens": [
+        "HNS",
+        "rsBTC",
+        "GIF",
+        "eRSN"
+      ]
+    },
+    {
+      "rank": 5,
+      "addressShort": "L7ttnK2Comjkxx...TV4r5deV",
+      "addressLen": 428,
+      "erg": 292615.1097,
+      "pctOfNonProtocolContracts": 5.01,
+      "unspentBoxes": 1,
+      "totalTxCount": 658,
+      "sampleTokens": [
+        "useBankNFT",
+        "USE"
+      ]
+    },
+    {
+      "rank": 6,
+      "addressShort": "SiDFfCzE1MKdUe...Hd4F9oCU",
+      "addressLen": 600,
+      "erg": 129430,
+      "pctOfNonProtocolContracts": 2.22,
+      "unspentBoxes": ">=100",
+      "totalTxCount": 2377,
+      "sampleTokens": [
+        "rspv3HandshakeAWC",
+        "RSN",
+        "rspv3ErgoAWC",
+        "rspv3CardanoAWC"
+      ]
+    },
+    {
+      "rank": 7,
+      "addressShort": "88dhgzEuTXaVqK...jko7g14V",
+      "addressLen": 80,
+      "erg": 63335.1226,
+      "pctOfNonProtocolContracts": 1.08,
+      "unspentBoxes": ">=100",
+      "totalTxCount": 2394,
+      "sampleTokens": []
+    },
+    {
+      "rank": 8,
+      "addressShort": "TZPn3oLcgqXcSL...cc2yqXrF",
+      "addressLen": 544,
+      "erg": 56066.59,
+      "pctOfNonProtocolContracts": 0.96,
+      "unspentBoxes": 5,
+      "totalTxCount": 2348,
+      "sampleTokens": [
+        "Phoenix hodlERG3 Bank Singleton",
+        "hodlERG3",
+        "Phoenix hodlERG3 Bank Singleton",
+        "hodlERG3"
+      ]
+    },
+    {
+      "rank": 9,
+      "addressShort": "ChTbcUHgBNqNMV...e4vPuTq8",
+      "addressLen": 592,
+      "erg": 52800,
+      "pctOfNonProtocolContracts": 0.9,
+      "unspentBoxes": 66,
+      "totalTxCount": 3221,
+      "sampleTokens": [
+        "rspv2ErgoAWC",
+        "RSN",
+        "rspv2CardanoAWC",
+        "rspv2BitcoinAWC"
+      ]
+    },
+    {
+      "rank": 10,
+      "addressShort": "2kpyq1fiKFRACq...YxpMd5Vc",
+      "addressLen": 277,
+      "erg": 31880.2798,
+      "pctOfNonProtocolContracts": 0.55,
+      "unspentBoxes": ">=100",
+      "totalTxCount": 687109,
+      "sampleTokens": [
+        "ErgoMixer"
+      ]
+    }
+  ]
+}

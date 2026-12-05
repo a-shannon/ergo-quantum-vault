@@ -8,7 +8,7 @@
 
 ## 1. Design Goal & Non-Negotiable Constraints
 
-Ergo's CRQC exposure is **at rest**: ~`95.9%` of non-protocol ERG sat in plain P2PK boxes (`0008cd<33B>`) at height `753,934` (`#5369`), with the 20 largest exposed boxes holding `13,997,363 ERG` (`26.2%` of exposed ERG) at height `783,047`.
+Ergo's CRQC exposure is **at rest**: `95.9%` of non-protocol ERG sat in plain P2PK boxes (`0008cd<33B>`) in 2022 (`height 753,934`, `#5369`), and our reproducible 2026 Mainnet census (`height 1,931,740`, [`MAINNET-PQ-EXPOSURE-CENSUS-2026.md`](MAINNET-PQ-EXPOSURE-CENSUS-2026.md)) confirms **`93.02%` (`77,810,269 ERG` across `145,091` addresses)** still sits in plain P2PK today, with the Top 20 P2PK addresses holding **`19,942,971 ERG` (`25.63%` of P2PK)** and Top 9,922 addresses (`>= 363.7 ERG`) holding **`96.69%`**.
 
 Because an Ergo soft fork takes ~92 days to activate, any emergency protection rule for legacy P2PK boxes MUST be specified, audited, and shipped **dormant** ahead of a curve break.
 
@@ -65,7 +65,8 @@ A transaction spending a legacy P2PK input `inBox` whose `propositionBytes` matc
   - Requires either **dual independent verifiers combined with `AND`** or a **narrow, formally verified audited hash-only circuit** (e.g., dedicated SHA-512 + secp256k1 scalar-mul AIR, not a full BIP39 2,048-round PBKDF2 zkVM) benchmarked to prove cleanly on an ordinary 8 GB consumer laptop so users are never forced to send their mnemonic to a remote prover during a crisis.
 
 ### Lane 4: Stateless Per-Box / Per-Period Drip Cap (Non-Confiscatory Fallback)
-- **Why not a global per-block cap (Hourglass V2)?** Because ~`95.9%` of Ergo supply is in P2PK, a global per-block ERG limit forces all honest users and quantum thieves to compete for one tiny global slot per block; a thief holding stolen ERG will bid near-100% fees and monopolize every block while freezing legitimate commerce.
+- **Why not a global per-block cap (Hourglass V2)?** Because `93.02%` of Ergo's non-protocol supply (`77.81M ERG` at Block `#1,931,740`) is in P2PK, a global per-block ERG limit forces all honest users and quantum thieves to compete for one tiny global slot per block; a thief holding stolen ERG will bid near-100% fees and monopolize every block while freezing legitimate commerce.
+- **Why the `1%` Percentage Bound Inside `D_max` Is Empirically Mandatory (2026 Census Finding):** Live UTXO inspection at Block `#1,931,740` shows that while `Gate.io` (Rank `#1`, `5.32M ERG`) consolidates `5.27M ERG` into one single box, `KuCoin` (Ranks `#2` + `#3`, `3.96M ERG`) fragments across `1,835` + `227` = `2,062` boxes (averaging `1,348 ERG/box` on Rank `#2`). A naive fixed `1,000 ERG/box/day` cap would allow `74%` (`1.835M ERG`) of Rank `#2` to drain on Day 1, whereas the percentage-bounded rule `min(max(10 ERG, 1% of inBox.value), 100 ERG)` slows Rank `#2` by `~74x` (`~24.7K ERG/day`) while staying 100% stateless per box and letting small retail boxes (`<= 10 ERG`) exit immediately.
 - **Stateless Per-Box Drip Rule:** Any legacy P2PK input `inBox` NOT using Lanes 1-3 may spend at most `D_max(inBox, age)` per period `P_drip` (for example, `min(max(10 ERG, 1% of inBox.value), 100 ERG)` once `HEIGHT - inBox.inclusionHeight >= P_drip`, e.g., `720` blocks ~24h), subject to strict **same-script change preservation**:
   - `OUTPUTS(0).propositionBytes == inBox.propositionBytes`
   - `OUTPUTS(0).value >= inBox.value - D_max - feeCap`

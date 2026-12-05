@@ -51,8 +51,13 @@ Verified serialized `ErgoBox` + `ErgoLikeTransaction` bytes directly through off
 - **Rule B (`ergo-pq/v1`) & Exact FIPS 205 `SLH-DSA-SHA2-128s` Conformance (`RuleBKeyDerivation.scala`, `NativePqBenchmarks.scala`, `NativePqAndCanarySpec`):**
   - Reproduces all `#5385` vectors byte-for-byte, including the exact 32-byte FIPS 205 `SLH-DSA-SHA2-128s` public key `f8739c94ad3953a3f21d4760a2a7d3e1d9afa52fcb69614b9f6b7979fc227c69` (`7,856 B` sign/verify, symmetric SHA-256 count on 1-bit forgery).
   - Measured pure-JVM SHA-256 verification latency: `SLH-DSA-SHA2-128s` **`365 us`** (`2,175` hashes, `156` tx/block size-bound) vs `SHRINCS` stateful `q=0` **`53 us`** (`261` hashes, `500` tx/block) vs `SHRINCS` stateless fallback **`338 us`** (`2,150` hashes, `210` tx/block).
-- **Verifiable Zero-Fork NUMS Canary Generator (`NumsCanaryGenerator.scala`):**
+- **Verifiable Zero-Fork NUMS Canary Generator (`NumsCanaryGenerator.scala`) & Live Mainnet Canary `#0`:**
   - Deterministic hash-to-curve secp256k1 canaries (`ERGO_PQ_NUMS_CANARY_V1`) with independently verifiable transcripts (`Canary #0` Mainnet P2PK: `9fveNG1rtU9VXuo2oVQn1Pu2TNWYNViHJvgGoHDAdtKePwaK1rM`, `counter = 0`; `Canary #1`: `9fAL6aDyzYaj7NP721Hk7cmqyVfLKPSkXivjUVztj1seGiqbR7F`, `counter = 0`).
+  - **Live Ergo Mainnet Canary `#0` Funded & Confirmed (Block `#1,931,675`):**
+    - `txId`: `4787c2a04c1bb202942752ce3172956b1b1f30f2fafdf10d68a8583c1779f99c`
+    - `boxId`: `66fb3c228758b24e8259141d3373b68fe7ac1fe10e29276f20a386c6ace8e50c` (`0.01 ERG`, `creationHeight = 1,931,673`)
+    - `ergoTree`: `0008cd02b93ee506177a0565ef2627e0f7fc253a6870cc935eb399c188e072c135dd7416`
+    - Any spend of this box prior to storage-rent eligibility (block `#2,982,873`) is an objective, oracle-free on-chain proof that `secp256k1` ECDLP has been broken.
 - **Companion Draft Specifications (`docs/`):**
   - [`docs/DRAFT-EIP-RULE-B-KEY-DERIVATION.md`](DRAFT-EIP-RULE-B-KEY-DERIVATION.md)
   - [`docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md`](DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md)

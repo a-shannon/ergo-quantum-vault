@@ -1,6 +1,8 @@
 package ergo.quantum
 
 import org.ergoplatform.ErgoAddressEncoder
+import scorex.crypto.hash.Blake2b256
+import scorex.util.encode.Base16
 import sigma.VersionContext
 import sigma.ast.ErgoTree
 import sigma.ast.syntax._
@@ -31,9 +33,17 @@ import sigmastate.interpreter.Interpreter.ScriptEnv
   */
 object QuantumVaultContracts {
 
-  val DefaultMinTopUpErg: Long       = 100_000_000L // 0.1 ERG anti-spam top-up floor
-  val DefaultStorageRentAge: Int     = 788_400      // ~3 years at 2-min blocks (1-year buffer before 4-year Ergo storage rent)
-  val DefaultRefreshMaxBackdate: Int = 5            // Prevents creationHeight backdating loop while avoiding 1-block mempool expiry
+  val DefaultStorageRentAge: Int     = 788_400 // ~3 years at 2-min blocks (1-year buffer before 4-year Ergo storage rent)
+  val DefaultRefreshMaxBackdate: Int = 5       // Prevents creationHeight backdating loop while avoiding 1-block mempool expiry
+  val ConsensusStoragePeriod: Int    = 1_051_200
+
+  /** Official Ergo consensus miner fee ErgoTree (mainnet and testnet, 720-block reward delay). */
+  val CanonicalMinerFeeErgoTreeHex: String =
+    "1005040004000e36100204a00b08cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ea02d192a39a8cc7a701730073011001020402d19683030193a38cc7b2a57300000193c2b2a57301007473027303830108cdeeac93b1a57304"
+  val CanonicalMinerFeeErgoTreeBytes: Array[Byte] = Base16.decode(CanonicalMinerFeeErgoTreeHex).get
+  val CanonicalMinerFeePropHash: Array[Byte]      = Blake2b256.hash(CanonicalMinerFeeErgoTreeBytes)
+  val CanonicalMinerFeeErgoTree: ErgoTree =
+    ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(CanonicalMinerFeeErgoTreeBytes)
 
   /**
     * Compile ErgoScript under Sigma v6 (treeVersion = 3, size bit + segregated constants).
@@ -247,25 +257,29 @@ object QuantumVaultContracts {
       |    succ.R8[Int].get == spendNonce + 1 &&
       |    succ.R9[Long].get == 0L
       |
-      |  // Transition 4: Permissionless Storage-Rent Refresh / Top-Up (Idle only, non-backdatable creationHeight)
-      |  val isRefreshOrTopUp =
+      |  // Transition 4: Permissionless SOLO Storage-Rent Refresh (Idle only, >= 3yr age, INPUTS.size == 1, canonical fee output)
+      |  val isSoloRentRefresh =
       |    hasSelfNft &&
       |    state == 0 &&
+      |    INPUTS.size == 1 &&
+      |    OUTPUTS.size <= 2 &&
+      |    (OUTPUTS.size == 1 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
+      |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
       |    succSchemaDefined &&
       |    succ.tokens == SELF.tokens &&
       |    succ.creationInfo._1 >= HEIGHT - 5 &&
+      |    succ.value >= SELF.value - 2000000L &&
+      |    succ.value <= SELF.value &&
+      |    succ.value >= 2000000L &&
+      |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
       |    succ.R4[Coll[Byte]].get == secretHash &&
       |    succ.R5[Int].get == 0 &&
       |    succ.R6[Coll[Byte]].get.size == 0 &&
       |    succ.R7[Int].get == 0 &&
       |    succ.R8[Int].get == spendNonce &&
-      |    succ.R9[Long].get == 0L &&
-      |    (
-      |      succ.value >= SELF.value + minTopUp ||
-      |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-      |    )
+      |    succ.R9[Long].get == 0L
       |
-      |  sigmaProp(isArm || isReveal || isTimeoutSlash || isRefreshOrTopUp)
+      |  sigmaProp(isArm || isReveal || isTimeoutSlash || isSoloRentRefresh)
       |}""".stripMargin
 
   // =================================================================================================
@@ -293,18 +307,26 @@ object QuantumVaultContracts {
        |    succ.R4[Int].isDefined &&
        |    succ.R5[Coll[Byte]].isDefined
        |
-       |  // Branch 1: Permissionless Storage-Rent Refresh / Top-Up (zero key burned, anti-backdating guard)
-       |  val isRefreshOrTopUp =
+       |  // Branch 1: Permissionless SOLO Storage-Rent Refresh (>= 3yr age, INPUTS.size == 1, canonical fee output)
+       |  // Any-height permissionless singleton top-ups are intentionally disallowed to prevent
+       |  // arbitrary-height mempool races against owner WOTS+ spends. Once a box reaches 3-year
+       |  // refresh maturity, wallets must wait for a refresh to confirm before signing a spend.
+       |  // Deposits belong in separate hash-and-root-pinned VaultDepositBox UTXOs merged by the owner.
+       |  val isSoloRentRefresh =
        |    hasSelfNft &&
+       |    INPUTS.size == 1 &&
+       |    OUTPUTS.size <= 2 &&
+       |    (OUTPUTS.size == 1 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
+       |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succCoreOk &&
        |    succ.tokens == SELF.tokens &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.value >= SELF.value - 2000000L &&
+       |    succ.value <= SELF.value &&
+       |    succ.value >= 2000000L &&
+       |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
        |    succ.R4[Int].get == leafIndex &&
-       |    succ.R5[Coll[Byte]].get == merkleRoot &&
-       |    (
-       |      succ.value >= SELF.value + minTopUp ||
-       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-       |    )
+       |    succ.R5[Coll[Byte]].get == merkleRoot
        |
        |  // Branch 2: 1-Tx Atomic Stateful WOTS+ / XMSS Spend
        |  val hasVars =
@@ -312,7 +334,7 @@ object QuantumVaultContracts {
        |    getVar[Coll[Byte]](1).isDefined &&
        |    getVar[Byte](2).isDefined
        |
-       |  val isWotsSpend = if (!isRefreshOrTopUp && hasSelfNft && hasVars) {
+       |  val isWotsSpend = if (!isSoloRentRefresh && hasSelfNft && hasVars) {
        |    val isTerminal = getVar[Byte](2).get
        |    val continuationOk = if (isTerminal == 1.toByte) {
        |      true
@@ -342,7 +364,7 @@ object QuantumVaultContracts {
        |    false
        |  }
        |
-       |  sigmaProp(isRefreshOrTopUp || isWotsSpend)
+       |  sigmaProp(isSoloRentRefresh || isWotsSpend)
        |}""".stripMargin
 
   // =================================================================================================
@@ -380,23 +402,27 @@ object QuantumVaultContracts {
        |    succ.R8[Int].isDefined &&
        |    succ.R9[Coll[Byte]].isDefined
        |
-       |  // Branch 0: Permissionless Storage-Rent Refresh / Top-Up (Resting state only)
-       |  val isRefreshOrTopUp =
+       |  // Branch 0: Permissionless SOLO Storage-Rent Refresh (Resting state only, >= 3yr age, INPUTS.size == 1, canonical fee output)
+       |  val isSoloRentRefresh =
        |    hasSelfNft &&
        |    state == 0 &&
+       |    INPUTS.size == 1 &&
+       |    OUTPUTS.size <= 2 &&
+       |    (OUTPUTS.size == 1 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
+       |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succCoreOk &&
        |    succ.tokens == SELF.tokens &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.value >= SELF.value - 2000000L &&
+       |    succ.value <= SELF.value &&
+       |    succ.value >= 2000000L &&
+       |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
        |    succ.R4[GroupElement].get == hotOwnerPk &&
        |    succ.R5[Int].get == 0 &&
        |    succ.R6[Int].get == leafIndex &&
        |    succ.R7[Coll[Byte]].get == merkleRoot &&
        |    succ.R8[Int].get == 0 &&
-       |    succ.R9[Coll[Byte]].get.size == 0 &&
-       |    (
-       |      succ.value >= SELF.value + minTopUp ||
-       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-       |    )
+       |    succ.R9[Coll[Byte]].get.size == 0
        |
        |  // Branch 1: Everyday Arm (Resting 0 -> TimelockedWithdrawal 1) via proveDlog(hotOwnerPk)
        |  val isHotArm =
@@ -442,7 +468,7 @@ object QuantumVaultContracts {
        |    getVar[Coll[Byte]](1).isDefined &&
        |    getVar[Byte](2).isDefined
        |
-       |  val isPqVeto = if (hasSelfNft && hasPqVars) {
+       |  val isPqVeto = if (!isSoloRentRefresh && hasSelfNft && hasPqVars) {
        |    val isTerminal = getVar[Byte](2).get
        |    val vetoModeOk = if (isTerminal == 1.toByte) {
        |      true
@@ -476,7 +502,7 @@ object QuantumVaultContracts {
        |    false
        |  }
        |
-       |  (sigmaProp(isHotArm || isHotExecute) && proveDlog(hotOwnerPk)) || sigmaProp(isRefreshOrTopUp || isPqVeto)
+       |  (sigmaProp(isHotArm || isHotExecute) && proveDlog(hotOwnerPk)) || sigmaProp(isSoloRentRefresh || isPqVeto)
        |}""".stripMargin
 
   // =================================================================================================
@@ -508,19 +534,23 @@ object QuantumVaultContracts {
        |    succ.R4[Coll[Coll[Byte]]].isDefined &&
        |    succ.R5[Coll[Int]].isDefined
        |
-       |  // Branch 1: Permissionless Storage-Rent Refresh / Top-Up (zero guardian keys burned)
-       |  val isRefreshOrTopUp =
+       |  // Branch 1: Permissionless SOLO Storage-Rent Refresh (>= 3yr age, INPUTS.size == 1, canonical fee output)
+       |  val isSoloRentRefresh =
        |    hasSelfNft &&
        |    stateShapeOk &&
+       |    INPUTS.size == 1 &&
+       |    OUTPUTS.size <= 2 &&
+       |    (OUTPUTS.size == 1 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
+       |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succCoreOk &&
        |    succ.tokens == SELF.tokens &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.value >= SELF.value - 2000000L &&
+       |    succ.value <= SELF.value &&
+       |    succ.value >= 2000000L &&
+       |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
        |    succ.R4[Coll[Coll[Byte]]].get == roots &&
-       |    succ.R5[Coll[Int]].get == indices &&
-       |    (
-       |      succ.value >= SELF.value + minTopUp ||
-       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-       |    )
+       |    succ.R5[Coll[Int]].get == indices
        |
        |  // Branch 2: 2-of-3 Post-Quantum Threshold Spend (two strictly distinct guardians!)
        |  val hasVars =
@@ -528,7 +558,7 @@ object QuantumVaultContracts {
        |    getVar[Coll[Byte]](1).isDefined &&
        |    getVar[Coll[Byte]](2).isDefined
        |
-       |  val isThresholdSpend = if (!isRefreshOrTopUp && hasSelfNft && stateShapeOk && hasVars) {
+       |  val isThresholdSpend = if (!isSoloRentRefresh && hasSelfNft && stateShapeOk && hasVars) {
        |    val wA   = getVar[Coll[Byte]](0).get
        |    val wB   = getVar[Coll[Byte]](1).get
        |    val meta = getVar[Coll[Byte]](2).get
@@ -599,7 +629,7 @@ object QuantumVaultContracts {
        |    false
        |  }
        |
-       |  sigmaProp(isRefreshOrTopUp || isThresholdSpend)
+       |  sigmaProp(isSoloRentRefresh || isThresholdSpend)
        |}""".stripMargin
   }
 
@@ -619,7 +649,7 @@ object QuantumVaultContracts {
   //       var 1: Coll[Byte] packedWitnessB
   //       var 2: Coll[Byte] packedWitnessC
   //       var 3: Coll[Byte] meta = Coll(gA.toByte, gB.toByte, gC.toByte, isTerminal)
-  //   INPUTS(1): NftGatedTreasuryLockScript (pure asset vault — zero hardcoded keys!)
+  //   INPUTS(1): NftGatedTreasuryLockScript (pure asset vault - zero hardcoded keys!)
   //
   //   CRITICAL CROSS-CONTRACT INVARIANT: Because an untouched Rosen-style Lock Box authorizes
   //   spending whenever `guardNftId` appears in INPUTS, ANY permissionless branch on the Guard
@@ -671,12 +701,15 @@ object QuantumVaultContracts {
        |    stateShapeOk &&
        |    INPUTS.size == 1 &&
        |    OUTPUTS.size <= 2 &&
+       |    (OUTPUTS.size == 1 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
        |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succCoreOk &&
        |    succ.tokens == SELF.tokens &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
        |    succ.value >= SELF.value - 2000000L &&
-       |    succ.value >= 1000000L &&
+       |    succ.value <= SELF.value &&
+       |    succ.value >= 2000000L &&
+       |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
        |    succ.R4[Coll[Coll[Byte]]].get == roots &&
        |    succ.R5[Coll[Int]].get == indices
        |
@@ -808,19 +841,23 @@ object QuantumVaultContracts {
        |    succ.R5[AvlTree].isDefined &&
        |    succ.R6[Int].isDefined
        |
-       |  // Branch 1: Permissionless Storage-Rent Refresh / Top-Up (preserves exact AvlTree & usedCount!)
-       |  val isRefreshOrTopUp =
+       |  // Branch 1: Permissionless SOLO Storage-Rent Refresh (>= 3yr age, INPUTS.size == 1, canonical fee output)
+       |  val isSoloRentRefresh =
        |    hasSelfNft &&
+       |    INPUTS.size == 1 &&
+       |    OUTPUTS.size <= 2 &&
+       |    (OUTPUTS.size == 1 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
+       |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succCoreOk &&
        |    succ.tokens == SELF.tokens &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.value >= SELF.value - 2000000L &&
+       |    succ.value <= SELF.value &&
+       |    succ.value >= 2000000L &&
+       |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
        |    succ.R4[Coll[Byte]].get == merkleRoot &&
        |    succ.R5[AvlTree].get == usedLeavesTree &&
-       |    succ.R6[Int].get == usedCount &&
-       |    (
-       |      succ.value >= SELF.value + minTopUp ||
-       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-       |    )
+       |    succ.R6[Int].get == usedCount
        |
        |  // Branch 2: Out-of-Order Multi-Device WOTS+ Spend with Consensus AVL+ Nullifier Insertion
        |  val hasVars =
@@ -829,7 +866,7 @@ object QuantumVaultContracts {
        |    getVar[Coll[Byte]](2).isDefined &&
        |    getVar[Long](3).isDefined
        |
-       |  val isAvlWotsSpend = if (!isRefreshOrTopUp && hasSelfNft && hasVars) {
+       |  val isAvlWotsSpend = if (!isSoloRentRefresh && hasSelfNft && hasVars) {
        |    val packedMeta = getVar[Long](3).get
        |    val metaValid  = packedMeta >= 0L && packedMeta < maxLeaves.toLong * 2L
        |
@@ -878,7 +915,7 @@ object QuantumVaultContracts {
        |    false
        |  }
        |
-       |  sigmaProp(isRefreshOrTopUp || isAvlWotsSpend)
+       |  sigmaProp(isSoloRentRefresh || isAvlWotsSpend)
        |}""".stripMargin
 
   // =================================================================================================
@@ -1030,19 +1067,23 @@ object QuantumVaultContracts {
        |    succ.R4[AvlTree].isDefined &&
        |    succ.R5[Int].isDefined
        |
-       |  // Branch 1: Permissionless Storage-Rent Refresh / Top-Up (zero guardian keys burned)
-       |  val isRefreshOrTopUp =
+       |  // Branch 1: Permissionless SOLO Storage-Rent Refresh (>= 3yr age, INPUTS.size == 1, canonical fee output)
+       |  val isSoloRentRefresh =
        |    hasSelfNft &&
        |    memberCount >= 2 &&
+       |    INPUTS.size == 1 &&
+       |    OUTPUTS.size <= 2 &&
+       |    (OUTPUTS.size == 1 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
+       |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succCoreOk &&
        |    succ.tokens == SELF.tokens &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.value >= SELF.value - 2000000L &&
+       |    succ.value <= SELF.value &&
+       |    succ.value >= 2000000L &&
+       |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
        |    succ.R4[AvlTree].get == committeeTree &&
-       |    succ.R5[Int].get == memberCount &&
-       |    (
-       |      succ.value >= SELF.value + minTopUp ||
-       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-       |    )
+       |    succ.R5[Int].get == memberCount
        |
        |  // Branch 2: Dynamic 2-of-N Governance / Treasury Action via AvlTree (0x07)
        |  val hasVars =
@@ -1051,7 +1092,7 @@ object QuantumVaultContracts {
        |    getVar[Coll[Byte]](2).isDefined &&
        |    getVar[Coll[Byte]](3).isDefined
        |
-       |  val isDynamicDaoAction = if (!isRefreshOrTopUp && hasSelfNft && memberCount >= 2 && hasVars) {
+       |  val isDynamicDaoAction = if (!isSoloRentRefresh && hasSelfNft && memberCount >= 2 && hasVars) {
        |    val wA        = getVar[Coll[Byte]](0).get
        |    val wB        = getVar[Coll[Byte]](1).get
        |    val avlPacked = getVar[Coll[Byte]](2).get
@@ -1221,7 +1262,7 @@ object QuantumVaultContracts {
        |    false
        |  }
        |
-       |  sigmaProp(isRefreshOrTopUp || isDynamicDaoAction)
+       |  sigmaProp(isSoloRentRefresh || isDynamicDaoAction)
        |}""".stripMargin
   }
 
@@ -1296,19 +1337,22 @@ object QuantumVaultContracts {
        |    succ.R6[Coll[Byte]].get == alicePropHash &&
        |    succ.R7[Coll[Byte]].get == bobPropHash
        |
-       |  // Branch 0: Permissionless Storage-Rent Refresh / Top-Up (Open status == 0 only)
-       |  val isRefreshOrTopUp =
+       |  // Branch 0: Value-Neutral Storage-Rent Refresh (Open status == 0 only, >= 3yr age, succ.value == SELF.value)
+       |  // Enforcing strict value equality guarantees a 3-year rent refresh never reduces channel capacity
+       |  // below already co-signed off-chain balance commitments (miner fee is paid by an optional 2nd input).
+       |  val isSoloRentRefresh =
        |    hasSelfNft &&
        |    stateShapeOk &&
        |    status == 0 &&
+       |    INPUTS.size <= 2 &&
+       |    OUTPUTS.size <= 3 &&
+       |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succIdentityPreserved &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.value == SELF.value &&
+       |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
        |    succ.R8[Coll[Int]].get == chState &&
-       |    succ.R9[Coll[Long]].get == chBals &&
-       |    (
-       |      succ.value >= SELF.value + minTopUp ||
-       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-       |    )
+       |    succ.R9[Coll[Long]].get == chBals
        |
        |  // Branch 1: Permissionless Timeout Finalize (Contested status == 1 && HEIGHT >= deadline, ZERO sigs!)
        |  val isTimeoutFinalize = if (hasSelfNft && stateShapeOk && status == 1 && HEIGHT >= deadline) {
@@ -1339,7 +1383,7 @@ object QuantumVaultContracts {
        |    getVar[Coll[Byte]](1).isDefined &&
        |    getVar[Coll[Long]](2).isDefined
        |
-       |  val isSignedChannelTx = if (!isRefreshOrTopUp && !isTimeoutFinalize && hasSelfNft && stateShapeOk && hasVars) {
+       |  val isSignedChannelTx = if (!isSoloRentRefresh && !isTimeoutFinalize && hasSelfNft && stateShapeOk && hasVars) {
        |    val wAlice = getVar[Coll[Byte]](0).get
        |    val wBob   = getVar[Coll[Byte]](1).get
        |    val meta   = getVar[Coll[Long]](2).get
@@ -1422,7 +1466,7 @@ object QuantumVaultContracts {
        |    false
        |  }
        |
-       |  sigmaProp(isRefreshOrTopUp || isTimeoutFinalize || isSignedChannelTx)
+       |  sigmaProp(isSoloRentRefresh || isTimeoutFinalize || isSignedChannelTx)
        |}""".stripMargin
   }
 
@@ -1489,22 +1533,26 @@ object QuantumVaultContracts {
        |    succ.R6[Coll[Int]].isDefined &&
        |    succ.R7[Coll[Byte]].isDefined
        |
-       |  // Branch 0: Permissionless Storage-Rent Refresh / Top-Up (Active status == 0 ONLY; NEVER alters lastCheckInHeight!)
-       |  val isRefreshOrTopUp =
+       |  // Branch 0: Permissionless SOLO Storage-Rent Refresh (Active status == 0 ONLY; >= 3yr age; INPUTS.size == 1; canonical fee output; NEVER alters lastCheckInHeight!)
+       |  val isSoloRentRefresh =
        |    hasSelfNft &&
        |    stateShapeOk &&
        |    status == 0 &&
+       |    INPUTS.size == 1 &&
+       |    OUTPUTS.size <= 2 &&
+       |    (OUTPUTS.size == 1 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
+       |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succCoreOk &&
        |    succ.tokens == SELF.tokens &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
+       |    succ.value >= SELF.value - 2000000L &&
+       |    succ.value <= SELF.value &&
+       |    succ.value >= 2000000L &&
+       |    succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1 &&
        |    succ.R4[Coll[Byte]].get == ownerRoot &&
        |    succ.R5[Coll[Byte]].get == heirRoot &&
        |    succ.R6[Coll[Int]].get == st &&
-       |    succ.R7[Coll[Byte]].get == pendingHeirDig &&
-       |    (
-       |      succ.value >= SELF.value + minTopUp ||
-       |      (HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge && succ.value >= SELF.value)
-       |    )
+       |    succ.R7[Coll[Byte]].get == pendingHeirDig
        |
        |  // Branch 1: Permissionless Heir Finalization after Grace Veto Window (ZERO WOTS+ signatures!)
        |  val isHeirFinalize = if (hasSelfNft && stateShapeOk && status == 1 && HEIGHT >= claimUnlockHeight && pendingHeirDig.size == 32) {
@@ -1522,7 +1570,7 @@ object QuantumVaultContracts {
        |    getVar[Coll[Byte]](1).isDefined &&
        |    getVar[Coll[Byte]](2).isDefined
        |
-       |  val isSignedAction = if (!isRefreshOrTopUp && !isHeirFinalize && hasSelfNft && stateShapeOk && hasVars) {
+       |  val isSignedAction = if (!isSoloRentRefresh && !isHeirFinalize && hasSelfNft && stateShapeOk && hasVars) {
        |    val wRAndSig  = getVar[Coll[Byte]](0).get
        |    val wPathFlat = getVar[Coll[Byte]](1).get
        |    val meta      = getVar[Coll[Byte]](2).get
@@ -1593,8 +1641,137 @@ object QuantumVaultContracts {
        |    false
        |  }
        |
-       |  sigmaProp(isRefreshOrTopUp || isHeirFinalize || isSignedAction)
+       |  sigmaProp(isSoloRentRefresh || isHeirFinalize || isSignedAction)
        |}""".stripMargin
+  }
+
+  // =================================================================================================
+  // 11. SAFE SEPARATE MERGE-ONLY DEPOSIT BOX (For Single-Device Hash Vault, Inline or Stub-Wrapped!)
+  // =================================================================================================
+  // Anyone can deposit ERG to this P2S box keyed to (vaultNftId, vaultScriptHash, expectedRoot)
+  // at any height without mutating the vault singleton or racing an active WOTS+ spend.
+  //
+  // Security invariants:
+  //   - Scoped strictly to SingleDeviceHashVault (inline or stub-wrapped) where R5 holds the
+  //     immutable XMSS Merkle root.
+  //   - Pins ALL THREE: `vaultNftId` (amount 1L, supply-1 singleton assumed by depositor),
+  //     `blake2b256(INPUTS(0).propositionBytes) == vaultScriptHash` (excludes P2PK, Hybrid,
+  //     CommitReveal, Eltoo, and Inheritance carriers), and `INPUTS(0).R5 == expectedRoot`
+  //     (defeats two-step rent-recreated vault hijacking under an attacker's root).
+  //   - Enforces merge-only ERG conservation across ALL deposit boxes sharing `SELF.propositionBytes`
+  //     (`totalDepErg`), defeating multi-deposit double-satisfaction, with any optional OUTPUTS(1)
+  //     restricted strictly to Ergo's canonical miner fee proposition (`<= 0.002 ERG` deducted from
+  //     the merged vault + deposits; any additional fee would have to come from an extra input).
+  //   - Enforces `HEIGHT - INPUTS(0).creationInfo._1 < 1051200` (strictly below Ergo's 4-year
+  //     `StoragePeriod`) so an expired singleton cannot be co-spent via the node rent path.
+  //   - Operational rules:
+  //       1. Sweep pending deposits before terminal NFT migration/burn (burning the NFT strands
+  //          un-swept deposit boxes until 4-year storage-rent expiry).
+  //       2. Sweep deposits before each deposit box's own 4-year rent expiry (`516 B` deposit box =>
+  //          `0.645 ERG` 4-year rent at `1,250,000` nanoERG/B; keep practical deposits well above
+  //          `0.645 ERG` if left un-swept near 4 years) and keep the vault singleton comfortably
+  //          above its own 4-year rent fee.
+  //       3. Leaf-index rollback defense: because `VaultDepositBox` pins `R5` (root) but not `R4`,
+  //          a neglected singleton collected by 4-year rent could be recreated under the same NFT,
+  //          script, and root with a rolled-back `R4`. Because Single-Device verifies exact `R4`,
+  //          wallets must maintain a local next-safe-leaf high-water mark and STOP before signing
+  //          if on-chain `R4` is below it or if an unresolved pending signature exists.
+  // =================================================================================================
+  val VaultDepositBoxScript: String =
+    """{
+      |  val hasVault =
+      |    INPUTS.size >= 2 &&
+      |    INPUTS(0).tokens.size > 0 &&
+      |    INPUTS(0).tokens(0)._1 == vaultNftId &&
+      |    INPUTS(0).tokens(0)._2 == 1L &&
+      |    blake2b256(INPUTS(0).propositionBytes) == vaultScriptHash &&
+      |    INPUTS(0).R5[Coll[Byte]].isDefined &&
+      |    INPUTS(0).R5[Coll[Byte]].get == expectedRoot &&
+      |    HEIGHT - INPUTS(0).creationInfo._1 < 1051200
+      |
+      |  val mergeOk = if (hasVault && OUTPUTS.size > 0 && OUTPUTS.size <= 2) {
+      |    val inV  = INPUTS(0)
+      |    val outV = OUTPUTS(0)
+      |    val totalDepErg = INPUTS.fold(0L, { (acc: Long, b: Box) =>
+      |      if (b.propositionBytes == SELF.propositionBytes) acc + b.value else acc
+      |    })
+      |    val feeOutOk =
+      |      OUTPUTS.size == 1 ||
+      |      blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash
+      |    outV.propositionBytes == inV.propositionBytes &&
+      |    outV.tokens.size > 0 &&
+      |    outV.tokens(0)._1 == vaultNftId &&
+      |    outV.tokens(0)._2 == 1L &&
+      |    outV.R5[Coll[Byte]].isDefined &&
+      |    outV.R5[Coll[Byte]].get == expectedRoot &&
+      |    outV.value >= inV.value + totalDepErg - 2000000L &&
+      |    feeOutOk
+      |  } else {
+      |    false
+      |  }
+      |  sigmaProp(mergeOk)
+      |}""".stripMargin
+
+  def vaultDepositEnv(
+      vaultNftId: Array[Byte],
+      vaultScriptHash: Array[Byte],
+      expectedRoot: Array[Byte]
+  ): ScriptEnv = {
+    import sigma.Extensions.ArrayOps
+    require(vaultNftId.length == 32, s"vaultNftId must be 32 bytes, got ${vaultNftId.length}")
+    require(vaultScriptHash.length == 32, s"vaultScriptHash must be 32 bytes, got ${vaultScriptHash.length}")
+    require(expectedRoot.length == 16 || expectedRoot.length == 24 || expectedRoot.length == 32, s"Invalid expectedRoot length: ${expectedRoot.length}")
+    Map(
+      "vaultNftId"       -> CAnyValue(vaultNftId.toColl),
+      "vaultScriptHash"  -> CAnyValue(vaultScriptHash.toColl),
+      "expectedRoot"     -> CAnyValue(expectedRoot.toColl),
+      "minerFeePropHash" -> CAnyValue(CanonicalMinerFeePropHash.toColl)
+    )
+  }
+
+  // =================================================================================================
+  // 12. ZERO-FORK HASH-PINNED STUB TREE (`executeFromVar`)
+  // =================================================================================================
+  // Moves the ~1.46 KiB WOTS+ verifier AST out of the resting UTXO into the transient spending
+  // witness (`ContextExtension(verifierVarId)`), shrinking the resting box from 1,577 B to 177 B
+  // and mainnet P2S address from 2,006 to 94 chars with zero consensus fork.
+  //
+  // Operational prerequisite: the serialized verifier AST bytes are NOT on chain before the first
+  // spend. Owners and watchtowers MUST back up and hash-verify the exact standalone verifier AST
+  // bytes alongside the vault descriptor before funding; losing them freezes the box.
+  // =================================================================================================
+  def stubHashPinnedVaultScript(verifierVarId: Int = 7): String = {
+    require(
+      verifierVarId >= 4 && verifierVarId < 127,
+      s"verifierVarId must be in 4..126 (reserves 0..3 for vault witnesses and 127 for Ergo storage rent), got $verifierVarId"
+    )
+    s"""{
+       |  val verifierOpt = getVar[Coll[Byte]]($verifierVarId)
+       |  if (verifierOpt.isDefined && blake2b256(verifierOpt.get) == verifierScriptHash) {
+       |    executeFromVar[SigmaProp]($verifierVarId)
+       |  } else {
+       |    sigmaProp(false)
+       |  }
+       |}""".stripMargin
+  }
+
+  def stubHashPinnedEnv(verifierScriptHash: Array[Byte]): ScriptEnv = {
+    import sigma.Extensions.ArrayOps
+    require(verifierScriptHash.length == 32, s"verifierScriptHash must be 32 bytes, got ${verifierScriptHash.length}")
+    Map("verifierScriptHash" -> CAnyValue(verifierScriptHash.toColl))
+  }
+
+  /**
+    * Serialize a compiled `ErgoTree` as a self-contained `Value[SSigmaProp.type]` byte array
+    * (with all constants inlined) suitable for `deserializeContext[SigmaProp]` / `executeFromVar`.
+    */
+  def serializeStandaloneVerifier(tree: ErgoTree): Array[Byte] = {
+    import sigma.VersionContext
+    import sigma.serialization.ValueSerializer
+    VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
+      val prop = tree.toProposition(replaceConstants = true)
+      ValueSerializer.serialize(prop)
+    }
   }
 
   def pqInheritanceEnv(
@@ -1602,10 +1779,9 @@ object QuantumVaultContracts {
       treeDepth: Int,
       inactivityTimeout: Int = 262_800, // ~1 year at 2-min blocks
       gracePeriod: Int = 21_600,        // ~30 days owner veto grace window
-      minTopUp: Long = DefaultMinTopUpErg,
       storageRentRefreshAge: Int = DefaultStorageRentAge
   ): ScriptEnv = {
-    wotsEnv(vaultNftId, treeDepth, minTopUp, storageRentRefreshAge) ++ Map(
+    wotsEnv(vaultNftId, treeDepth, storageRentRefreshAge) ++ Map(
       "inactivityTimeout" -> CAnyValue(inactivityTimeout),
       "gracePeriod"       -> CAnyValue(gracePeriod)
     )
@@ -1615,11 +1791,10 @@ object QuantumVaultContracts {
       channelNftId: Array[Byte],
       treeDepth: Int,
       contestPeriod: Int = 144,
-      minTopUp: Long = DefaultMinTopUpErg,
       storageRentRefreshAge: Int = DefaultStorageRentAge
   ): ScriptEnv = {
     import sigma.Extensions.ArrayOps
-    wotsEnv(channelNftId, treeDepth, minTopUp, storageRentRefreshAge) ++ Map(
+    wotsEnv(channelNftId, treeDepth, storageRentRefreshAge) ++ Map(
       "contestPeriod"   -> CAnyValue(contestPeriod),
       "channelStateTag" -> CAnyValue(WotsPlus.ChannelStateTag.toColl)
     )
@@ -1643,17 +1818,20 @@ object QuantumVaultContracts {
       minDelay: Int = 10,
       revealWindow: Int = 50,
       antiGriefBond: Long = 10_000_000_000L,
-      minTopUp: Long = DefaultMinTopUpErg,
       storageRentRefreshAge: Int = DefaultStorageRentAge
   ): ScriptEnv = {
     import sigma.Extensions.ArrayOps
+    require(
+      storageRentRefreshAge > 0 && storageRentRefreshAge < ConsensusStoragePeriod,
+      s"storageRentRefreshAge must be in 1..${ConsensusStoragePeriod - 1}, got $storageRentRefreshAge"
+    )
     Map(
       "vaultNftId"            -> CAnyValue(vaultNftId.toColl),
       "minDelay"              -> CAnyValue(minDelay),
       "revealWindow"          -> CAnyValue(revealWindow),
       "antiGriefBond"         -> CAnyValue(antiGriefBond),
-      "minTopUp"              -> CAnyValue(minTopUp),
       "storageRentRefreshAge" -> CAnyValue(storageRentRefreshAge),
+      "minerFeePropHash"      -> CAnyValue(CanonicalMinerFeePropHash.toColl),
       "outputsInitSeed"       -> CAnyValue(WotsPlus.OutputsInitSeed.toColl),
       "commitDomainTag"       -> CAnyValue(WotsPlus.CommitDomainTag.toColl)
     )
@@ -1662,18 +1840,21 @@ object QuantumVaultContracts {
   def wotsEnv(
       vaultNftId: Array[Byte],
       treeDepth: Int,
-      minTopUp: Long = DefaultMinTopUpErg,
       storageRentRefreshAge: Int = DefaultStorageRentAge
   ): ScriptEnv = {
     import sigma.Extensions.ArrayOps
+    require(
+      storageRentRefreshAge > 0 && storageRentRefreshAge < ConsensusStoragePeriod,
+      s"storageRentRefreshAge must be in 1..${ConsensusStoragePeriod - 1}, got $storageRentRefreshAge"
+    )
     val levels = (0 until treeDepth).toArray
     Map(
       "vaultNftId"            -> CAnyValue(vaultNftId.toColl),
       "treeDepth"             -> CAnyValue(treeDepth),
       "maxLeaves"             -> CAnyValue(1 << treeDepth),
       "treeLevels"            -> CAnyValue(levels.toColl),
-      "minTopUp"              -> CAnyValue(minTopUp),
       "storageRentRefreshAge" -> CAnyValue(storageRentRefreshAge),
+      "minerFeePropHash"      -> CAnyValue(CanonicalMinerFeePropHash.toColl),
       "outputsInitSeed"       -> CAnyValue(WotsPlus.OutputsInitSeed.toColl),
       "wotsDomainTag"         -> CAnyValue(WotsPlus.WotsDomainTag.toColl)
     )
@@ -1683,8 +1864,7 @@ object QuantumVaultContracts {
       vaultNftId: Array[Byte],
       treeDepth: Int,
       timelockDelay: Int = 720,
-      minTopUp: Long = DefaultMinTopUpErg,
       storageRentRefreshAge: Int = DefaultStorageRentAge
   ): ScriptEnv =
-    wotsEnv(vaultNftId, treeDepth, minTopUp, storageRentRefreshAge) + ("timelockDelay" -> CAnyValue(timelockDelay))
+    wotsEnv(vaultNftId, treeDepth, storageRentRefreshAge) + ("timelockDelay" -> CAnyValue(timelockDelay))
 }

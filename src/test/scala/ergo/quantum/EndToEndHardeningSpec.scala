@@ -190,7 +190,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
     val v2   = EscapeWatchtower.evaluateAndProtect(restingC, hOld, Set.empty, ksC, pass, vaultBTree, treeB.root).get
     v2 shouldBe a[EscapeWatchtower.StorageRentRefreshNeeded]
     val refresh = v2.asInstanceOf[EscapeWatchtower.StorageRentRefreshNeeded]
-    refresh.verifyBlockCost should be < 500L
+    refresh.verifyBlockCost should be < 750L
     refresh.nodeTxJson should include("\"inputs\"")
 
     // Case 3: Authorized armed withdrawal -> AuthorizedPendingWithdrawal

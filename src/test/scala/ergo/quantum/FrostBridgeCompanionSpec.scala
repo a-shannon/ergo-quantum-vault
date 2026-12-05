@@ -130,7 +130,7 @@ class FrostBridgeCompanionSpec extends AnyFlatSpec with Matchers {
         h0
       )
       val lockBox = new ErgoBox(50_000L * OneErg, lockTree, Colls.emptyColl[(TokenId, Long)], Map.empty, DummyTxId, 1.toShort, h0)
-      val userTree = ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput.random().publicImage)
+      val userTree = ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput(new java.math.BigInteger("8080808080808080808080808080808080808080808080808080808080808088", 16)).publicImage)
 
       val guardNext = new ErgoBoxCandidate(
         10L * OneErg,

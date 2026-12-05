@@ -1,97 +1,116 @@
-# Ergo Zero-Fork Quantum Vaults — Security Audit Pack
+# Ergo Zero-Fork Quantum Vaults - Security Audit Pack
 
-> **Scope & Status:** Reproducible pre-audit evidence dossier for independent cryptographic, ErgoScript, and operational reviewers. Automated bytecode scanning, JVM verifier parity, and live Ergo Testnet proofs **do not** substitute for an independent external human audit prior to live Mainnet custody.
+> **Scope & Status:** Reproducible pre-audit evidence dossier for independent cryptographic, ErgoScript, and operational reviewers. Unit tests, JVM verifier parity, and historical Ergo Testnet runs **do not** substitute for an independent external human audit and live node verification prior to Mainnet custody.
 
 ---
 
-## 1. Verified Build, Compiler & Node Baseline
+## 1. Verified Build, Compiler & Test Baseline (`v2-hardened`)
 
 | Dimension | Exact Measured Value |
 | :--- | :--- |
 | **Sigma Runtime** | `org.scorexfoundation:sigma-state:6.0.3` (`treeVersion = 3`, `HeaderVersion = 3`) |
-| **Reference Node Parity** | **16 / 16** contracts verified `exactByteMatch = true` against official `ergo-6.0.3.jar` (`/script/p2sAddress` + `/script/addressToTree`) |
-| **Executable Test Suite** | **27 / 27** ScalaTest specs across 8 suites (all 10 architectures, FROST BIP-340 vectors #0/#1, encrypted keystore, EscapeWatchtower, `AuditReadinessParitySpec` JS↔Scala `SigmaPropVerifier` end-to-end parity, and `AdversarialSixGateAuditSpec` 6-gate hardening + AVL+ scaling up to 10,000 DAO guardians) |
-| **Pure-JS Browser SDK** | `docs/ergo-pq-blake2b.js` + `docs/ergo-pq-tx-sdk.js` (zero dependencies; RFC 7693 Blake2b-256, Sigma VLQ/ZigZag `ValueSerializer`, `ErgoBoxCandidate.bytesWithoutRef`, Storage-Rent Refresh/Top-Up, 64-leaf Depth-6, Hybrid Escape PQ Veto, WebCrypto `AES-256-GCM`) |
-| **Live On-Chain Testnet Proofs** | **4 / 4** mined & confirmed on public Ergo Testnet (`Blocks #670,037` & `#670,787`, `ergo-6.1.3`), including 2 consecutive `0 B` Schnorr WOTS+ spends AND 1 permissionless `0 B` proof / `0 B` ext Storage-Rent Top-Up (`R4` unchanged) |
+| **Executable Test Suite** | **32 / 32** deterministic ScalaTest specs across 9 suites (`TopUpRaceAndRuleBSpec`, `AuditReadinessParitySpec`, `AdversarialSixGateAuditSpec`, `QuantumVaultBenchmarkSpec`, `MultiDeviceAndSwapSpec`, `DynamicDaoAndChannelSpec`, `InheritanceVaultSpec`, `EndToEndHardeningSpec`, `FrostBridgeCompanionSpec`) |
+| **Browser Templates (`v2-hardened`)** | **7 / 7** compiled templates in `docs/ergo-pq-tx-sdk.js` (`HASH_L5_D4` 1,456 B, `HASH_L5_D6` 1,460 B, `HYBRID_L5_D4` 1,931 B, `HASH_L1_D4` 1,472 B, `HASH_L1_D6` 1,476 B, `HYBRID_L1_D4` 1,949 B, `DEPOSIT_BOX_L5` 473 B) + canonical `MINER_FEE_ERGO_TREE_HEX` verified byte-for-byte against `QuantumVaultContracts.compileV6` in `AuditReadinessParitySpec` |
+| **Pure-JS Browser SDK** | `docs/ergo-pq-blake2b.js` + `docs/ergo-pq-tx-sdk.js` (zero dependencies; RFC 7693 Blake2b-256, Sigma VLQ/ZigZag `ValueSerializer`, `ErgoBoxCandidate.bytesWithoutRef`, balanced Solo 3-Year Rent Refresh with canonical miner fee, `buildDepositMergeTx`, Hybrid Escape PQ Veto, mature-box signing guard, WebCrypto `AES-256-GCM` with `templateVersion` + `vaultErgoTreeHashHex` AAD) |
+| **Reference Node Parity Status** | **Verified (`v2-hardened`):** **`18 / 18`** contracts (including `VaultDepositBox` `473 B` and `StubHashPinnedVault` `64 B`) matched official **`ergo-6.0.8.jar`** (`appVersion = 6.0.8`, `treeVersion = 3`) byte-for-byte via `/script/p2sAddress` + `/script/addressToTree` (`exactByteMatch = true`). (Compilation & P2S serialization parity; live fee-bearing mempool/block spend admission tests on a synced `v6.0.8+` devnet/testnet node remain pending.) |
+| **Historical Testnet Proofs (`v1`)** | **4 / 4** transactions mined on public Ergo Testnet (`Blocks #670,037` & `#670,787`, `ergo-6.1.3`) on the **legacy v1 pre-hardening `HASH_L1_D4` (`1,380 B`)** template. Fresh testnet deployment of the `v2-hardened` `L5-256` templates and `VaultDepositBox` is pending. |
 
 ---
 
-## 2. Automated Compiled Bytecode AST Audit (`ergo-redteam-lab v0.5.0`)
+## 2. Current `v2-hardened` Bytecode Scan (`ergo-redteam-lab v0.6.0`) & Template Inventory
 
-All four browser-deployable compiled Sigma v6 (`treeVersion = 3`) ErgoTree templates embedded in `docs/ergo-pq-tx-sdk.js` (each compiled with unique 32-byte sentinel `0xaa * 32`, occurrence count `= 1`), as well as all 10 full-repo architectures (`11` contracts including `NftGatedTreasuryLockScript`), were scanned directly with `ergo-redteam-lab` (`audit-tree <ergoTreeHex>`):
+### 2.1 Current `v2-hardened` Compiled Browser Templates (`AuditReadinessParitySpec` Test #1)
 
-| Template ID | Contract Profile | ErgoTree Size | Segregated Constants | `ergo-redteam-lab v0.5.0` Findings | AST Capabilities Detected |
-| :--- | :--- | ---: | ---: | :--- | :--- |
-| **`HASH_L1_D4`** | Single-Device Hash Vault `L1-128` (16 leaves) | `1,380 B` | `118` (`v3`) | **`0 ERROR`, `1 WARNING` (`ERGO-AST-004`)** | `Blake2b256, GetVar, CreationInfo, PropositionBytes, Tokens` |
-| **`HASH_L1_D6`** | Single-Device Hash Vault `L1-128` (64 leaves) | `1,384 B` | `118` (`v3`) | **`0 ERROR`, `1 WARNING` (`ERGO-AST-004`)** | `Blake2b256, GetVar, CreationInfo, PropositionBytes, Tokens` |
-| **`HYBRID_L1_D4`** | Hybrid Escape Vault `L1-128` (16 leaves, `720`-block timelock) | `1,842 B` | `140` (`v3`) | **`0 ERROR`, `1 WARNING` (`ERGO-AST-004`)** | `Blake2b256, GetVar, CreationInfo, PropositionBytes, Tokens, ProveDlog` |
-| **`HASH_L5_D4`** | Single-Device Hash Vault `L5-256` (16 leaves) | `1,364 B` | `116` (`v3`) | **`0 ERROR`, `1 WARNING` (`ERGO-AST-004`)** | `Blake2b256, GetVar, CreationInfo, PropositionBytes, Tokens` |
+| Template ID | Contract Profile (`v2-hardened`) | ErgoTree Size | Sentinel Pins | Scala `compileV6` Byte Parity | `ergo-redteam-lab v0.6.0` |
+| :--- | :--- | ---: | :--- | :--- | :--- |
+| **`HASH_L5_D4`** | Single-Device Hash Vault `L5-256` (16 leaves, default) | `1,456 B` | `vaultNftId` | Verified (`AuditReadinessParitySpec`) | `0 ERROR`, `1 WARN` (`ERGO-AST-004`) |
+| **`HASH_L5_D6`** | Single-Device Hash Vault `L5-256` (64 leaves, default) | `1,460 B` | `vaultNftId` | Verified (`AuditReadinessParitySpec`) | `0 ERROR`, `1 WARN` (`ERGO-AST-004`) |
+| **`HYBRID_L5_D4`** | Hybrid Escape Vault `L5-256` (16 leaves, 720b timelock) | `1,931 B` | `vaultNftId` | Verified (`AuditReadinessParitySpec`) | `0 ERROR`, `1 WARN` (`ERGO-AST-004`) |
+| **`HASH_L1_D4`** | Single-Device Hash Vault `L1-128` (16 leaves, cost curve) | `1,472 B` | `vaultNftId` | Verified (`AuditReadinessParitySpec`) | `0 ERROR`, `1 WARN` (`ERGO-AST-004`) |
+| **`HASH_L1_D6`** | Single-Device Hash Vault `L1-128` (64 leaves, cost curve) | `1,476 B` | `vaultNftId` | Verified (`AuditReadinessParitySpec`) | `0 ERROR`, `1 WARN` (`ERGO-AST-004`) |
+| **`HYBRID_L1_D4`** | Hybrid Escape Vault `L1-128` (16 leaves, 720b timelock) | `1,949 B` | `vaultNftId` | Verified (`AuditReadinessParitySpec`) | `0 ERROR`, `1 WARN` (`ERGO-AST-004`) |
+| **`DEPOSIT_BOX_L5`** | Merge-Only `VaultDepositBox` for Single-Device `L5-256` | `473 B` | `vaultNftId`, `vaultScriptHash`, `expectedRoot` | Verified (`AuditReadinessParitySpec`) | **`0 ERROR`, `0 WARNING`** |
 
-### Disposition of Advisory Warning `ERGO-AST-004` (`OptionGet(GetVar)`)
+### 2.2 `ergo-redteam-lab v0.6.0` Bytecode Audit (`v2-hardened` 7-Template Set)
 
-- **Finding:** `ergo-redteam-lab v0.5.0` flags `OptionGet(GetVar(...))` because top-level or shared outer-scope `getVar(k).get` (or `allOf`/`anyOf`/`SigmaOr` hoisting) aborts 0-extension fallback paths with `NoSuchElementException`, whereas single-use `.get` inside one untaken `if/else` arm evaluates lazily in `sigma-state 6.0.x`.
-- **Contract Mitigation:** Both `statefulWotsVaultScript` and `hybridTimelockVetoVaultScript` strictly isolate all `getVar(...).get` accesses inside `if (!isRefreshOrTopUp && hasSelfNft && hasVars)` / `if (hasSelfNft && hasPqVars)` where `hasVars` checks `getVar(0).isDefined && getVar(1).isDefined && getVar(2).isDefined`.
-- **Empirical Falsification (Offline + Live On-Chain):**
-  1. **JVM Verifier (`AuditReadinessParitySpec` test #2):** Both `+0.10 ERG` Top-Up and 3-year (`+788,400` blocks) storage-rent refresh pass `SigmaPropVerifier 6.0.3` with **`extension = {}` (`0 B`)** and **`proofBytes = ""` (`0 B`)** at **`cost = 169`**.
-  2. **Live Ergo Testnet (`ergo-6.1.3`, Block `#670,787`):** Real on-chain transaction [`c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04`](https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04) spent the live `HASH_L1_D4` vault with **`extension = {}` (`0 B`)** and **`proofBytes = ""` (`0 B`)** and was mined at **`cost = 169`** without any CSE hoisting failure.
-  3. **Audit Recommendation for Production Hardening:** Even though `6.0.3`/`6.1.3` evaluates the guarded `if` arm lazily without hoisting failure, a future mainnet release candidate may rewrite `getVar[T](id).get` to fail-closed `.map(...).getOrElse(false)` (avoiding permissive default-value `.getOrElse(default)` fallbacks) if auditors prefer zero-warning bytecode across future compiler versions.
+- **Current `v2-hardened` result (`ergo-redteam-lab-0.6.0.jar audit-tree`):** **`0 ERROR`** across all 7 templates; **`0 ERROR, 0 WARNING`** on `DEPOSIT_BOX_L5` (`473 B`, `headerVersion = 3`, `30` constants); **`0 ERROR, 1 WARNING`** (`ERGO-AST-004`: `OptionGet(GetVar)`) on the 6 vault templates.
+- **Current `v2-hardened` `ERGO-AST-004` mitigation & empirical test:** `statefulWotsVaultScript` and `hybridTimelockVetoVaultScript` isolate all `getVar(...).get` reads inside `if (!isSoloRentRefresh && hasSelfNft && hasVars)` / `if (!isSoloRentRefresh && hasSelfNft && hasPqVars)`. In `AuditReadinessParitySpec` test #2, 3-year solo rent refresh passes `SigmaPropVerifier 6.0.3` with `extension = {}` (`0 B`) and `proofBytes = ""` (`0 B`) at **`cost = 227`** (while V1 any-height `+0.10 ERG` top-up is rejected by both JS SDK and Scala consensus). A future mainnet candidate may still replace guarded `.get` with fail-closed `.map(...).getOrElse(false)` if auditors prefer zero-warning bytecode across future compiler versions.
 
-### Adversarial 6-Gate Hardening Pass (Empirical Findings Caught & Fixed)
+### 2.3 Adversarial 6-Gate Hardening Pass (`AdversarialSixGateAuditSpec`)
 
-An independent 6-gate empirical review (`AdversarialSixGateAuditSpec`) audited cross-contract composition, two-sided height/numeric bounds, coupled state transitions, serialized worst-case box sizes (`<= 4,096 B`), and full-tree AVL+ depth scaling — surfacing and fixing five defects that had passed both unit tests and single-contract AST scanning:
-
-1. **CRITICAL — Cross-Contract 0-Sig Drain (`BridgeGuardQuorum3of5Script × NftGatedTreasuryLockScript`):** Because untouched Rosen-style Lock Boxes authorize spending whenever `guardNftId` appears in `INPUTS`, the earlier multi-input `isRefreshOrTopUp` branch on `BridgeGuardQuorum3of5Script` could be triggered with 0 signatures alongside a Lock Box to drain 100% of treasury funds. **Fixed:** replaced with `isSoloRentRefresh` enforcing strictly `INPUTS.size == 1`, `OUTPUTS.size <= 2`, `HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge`, and `<= 0.002 ERG` self-funded miner fee (`cost = 214`), protecting untouched external Lock Boxes (`91 B`, `LockCost = 26`).
-2. **CRITICAL — Permissionless Permanent Lockup / `Int` Overflow (`CommitRevealVaultScript.isArm`):** Missing upper bound on `succ.R7` allowed a permissionless attacker to arm with `R7 = Int.MaxValue`, causing `isTimeoutSlash` (`R7 + revealWindow`) to throw `ArithmeticException: integer overflow`. **Fixed:** enforced `succ.R7[Int].get <= HEIGHT + minDelay + 5`.
-3. **MEDIUM — Unbounded Arm Height (`hybridTimelockVetoVaultScript.isHotArm`):** Added matching upper bound `succ.R8[Int].get <= HEIGHT + timelockDelay + 5` (`HYBRID_L1_D4` resynced to `1,842 B`; `HASH_L1_D4` remains byte-identical at `1,380 B` for Block `#670,037` parity).
-4. **MEDIUM — Stale Heir Leaf Counter on Will Rotation (`pqInheritanceVaultScript`):** Rotating `R5` (`heirRoot`) to a new heir now cleanly resets `nextSt(2) = 0` iff `succ.R5 != heirRoot`, preventing a newly designated heir from being locked out by a previous heir's exhausted `heirLeafIdx` while still blocking same-heir counter resets.
-5. **HARDENING — Fail-Closed Downcast/Sum Bounds & Scaling Verification:** Bounded `packedMeta < maxLeaves.toLong * 2L` (`avlNullifierWotsVaultScript`), `idxALong/idxBLong` (`dynamicAvlDaoVaultScript`), and `bobBal <= SELF.value - aliceBal` (`pqEltooChannelScript`) so extreme inputs reduce cleanly to `false` without arithmetic exceptions; verified worst-case serialized `ErgoBox` sizes `<= 2,775 B / 4,096 B` across all 10 architectures (`>= 1,321 B` margin) and O(log N) AVL+ scaling (`Multi-Device` `1..1,000` leaves: `67 → 409 B` proof, `cost ~11,804`; `Dynamic DAO` `3..10,000` guardians: `370 → 1,868 B` proofs, `3,190 B` total ext, `cost = 23,398`).
+1. **CRITICAL - Cross-Contract 0-Sig Drain (`BridgeGuardQuorum3of5Script x NftGatedTreasuryLockScript`):** Replaced the earlier multi-input top-up/refresh branch with `isSoloRentRefresh` enforcing `INPUTS.size == 1`, `OUTPUTS.size <= 2`, canonical `minerFeePropHash`, `HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge`, and `<= 0.002 ERG` self-funded fee (**`cost = 248`** on `v2-hardened`), isolating external NFT-gated Lock Boxes (`91 B`, `LockCost = 26`).
+2. **CRITICAL - Permissionless `Int` Overflow Lockup (`CommitRevealVaultScript.isArm`):** Enforced upper bound `succ.R7[Int].get <= HEIGHT + minDelay + 5` so `isTimeoutSlash` (`R7 + revealWindow`) cannot overflow.
+3. **MEDIUM - Unbounded Arm Height (`hybridTimelockVetoVaultScript.isHotArm`):** Enforced upper bound `succ.R8[Int].get <= HEIGHT + timelockDelay + 5`.
+4. **MEDIUM - Stale Heir Leaf Counter on Will Rotation (`pqInheritanceVaultScript`):** Rotating `R5` (`heirRoot`) to a new heir resets `nextSt(2) = 0` iff `succ.R5 != heirRoot`, preventing lockout while blocking same-heir resets.
+5. **HARDENING - Fail-Closed Bounds, Fixture Box Sizes & AVL+ Scaling:** Bounded `packedMeta < maxLeaves.toLong * 2L` (`avlNullifierWotsVaultScript`), `idxALong/idxBLong` (`dynamicAvlDaoVaultScript`), and `bobBal <= SELF.value - aliceBal` (`pqEltooChannelScript`). Verified all 11 benchmark box fixtures across the 10 `v2-hardened` architectures serialize to **`<= 2,874 B / 4,096 B`** (largest fixture: `08_DynamicAvlDao_L5` at `2,874 B`, `1,222 B` margin; note these are representative fixtures, not a universal proof over arbitrary extra-token boxes) and O(log N) AVL+ scaling (`Multi-Device L1-128` `1..1,000` leaves: `67 -> 409 B` proof, `cost = 11,608-12,445`; `Dynamic DAO L1-128` `3..10,000` guardians: `370 -> 1,868 B` proofs, `3,190 B` total ext, `cost = 23,097-23,570`).
 
 ---
 
-## 3. Live On-Chain Ergo Testnet Proof Ledger (`Blocks #670,037` & `#670,787`)
+## 3. Historical Pre-Hardening Testnet Proof Ledger (`v1` `HASH_L1_D4`, Blocks `#670,037` & `#670,787`)
 
-Singleton NFT: `7cff9d475366163021e9995512c834e69a96f5fa33f48107906d8ed842e2e82f` · XMSS Root (`R5`): `eadd930618a1e74c384927895eefe544` · Contract: `HASH_L1_D4` (`1,380 B` Sigma v6 `treeVersion = 3`).
+Preserved strictly as a historical record of the v1 pre-hardening `HASH_L1_D4` (`1,380 B`) deployment (Singleton NFT `7cff9d475366163021e9995512c834e69a96f5fa33f48107906d8ed842e2e82f`, XMSS Root `eadd930618a1e74c384927895eefe544`). **PQ-4 exercised the v1 any-height top-up branch that is removed in `v2-hardened`.**
 
-| Step | Verified On-Chain Action | Mined Block | Vault `proofBytes` | Vault `extension` | Vault Cost | Leaf `R4` Transition | Testnet Explorer |
+| Step | Historical `v1` On-Chain Action | Mined Block | Vault `proofBytes` | Vault `extension` | Vault Cost | Leaf `R4` Transition | Testnet Explorer |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **PQ-1** | Mint Singleton NFT & Lock `0.20 tERG` | `#670,037` | `56 B` (funding) | `0 B` | `403` | `→ 0` | [`ab2dba21…`](https://testnet.ergoplatform.com/en/transactions/ab2dba212b174aefcc46fc51fdfe2bf2b844fad8fd8c8504af374b2d30943351) |
-| **PQ-2** | Pure Blake2b-256 WOTS+ Spend (Leaf `#0`) | `#670,037` | **`0 B`** | `748 B` | `11,537` (`1.15%`) | `0 → 1` | [`bb4162a3…`](https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675) |
-| **PQ-3** | Consecutive WOTS+ Spend (Leaf `#1`) | `#670,037` | **`0 B`** | `748 B` | `11,742` (`1.17%`) | `1 → 2` | [`ef77a683…`](https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b) |
-| **PQ-4** | **Permissionless Storage-Rent Refresh & `+0.10 tERG` Top-Up** (`0.096 → 0.196 tERG`, `creationHeight: 670,034 → 670,786`) | **`#670,787`** | **`0 B`** | **`0 B`** | **`169` (`0.02%`)** | **`2 → 2` (0 burned!)** | [`c1d1c327…`](https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04) |
+| **PQ-1** | Mint Singleton NFT & Lock `0.20 tERG` | `#670,037` | `56 B` (funding) | `0 B` | `403` | `-> 0` | [`ab2dba21...`](https://testnet.ergoplatform.com/en/transactions/ab2dba212b174aefcc46fc51fdfe2bf2b844fad8fd8c8504af374b2d30943351) |
+| **PQ-2** | Pure Blake2b-256 WOTS+ Spend (Leaf `#0`) | `#670,037` | **`0 B`** | `748 B` | `11,537` | `0 -> 1` | [`bb4162a3...`](https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675) |
+| **PQ-3** | Consecutive WOTS+ Spend (Leaf `#1`) | `#670,037` | **`0 B`** | `748 B` | `11,742` | `1 -> 2` | [`ef77a683...`](https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b) |
+| **PQ-4 (Legacy v1)** | Legacy any-height `+0.10 tERG` top-up (removed in `v2-hardened`) | `#670,787` | **`0 B`** | **`0 B`** | `169` | `2 -> 2` | [`c1d1c327...`](https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04) |
 
 ---
 
-## 4. Core Security Invariants & Threat Model
+## 4. Core Security Invariants, Threat Model & `v2-hardened` Regression Matrix
 
-1. **Exact Output-Set Binding (`WotsPlus.outputsDigest`):**
-   Every WOTS+ signature signs `OUTPUTS.fold(blake2b256("ERGO_PQ_VAULT_OUTS_V2"), (acc, b) => blake2b256(acc ++ b.bytesWithoutRef))` combined with a fresh randomizer `R` (`blake2b256(WotsDomainTag || R || vaultNftId || signerSlot || leafIndex || outputsDigest)`). Neither miners nor third-party relayers can alter recipient, value, tokens, creationHeight, or registers of *any* output without invalidating the WOTS+ signature.
-2. **Domain Separation & Tweakable Hashing:**
-   Every WOTS+ chain step and XMSS Merkle node hashes explicit domain-separated tweaks (`vaultNftId || signerSlot || leafIndex || chainIndex || step`), neutralizing multi-target birthday attacks across independent vaults and leaves.
-3. **Stateful One-Time Signature (OTS) Monotonicity — Consensus vs. Pre-Confirmation Boundary:**
-   - **Confirmed spends:** Consensus permanently enforces `succ.R4 == leafIndex + 1` (Single-Device / Hybrid Escape), `AvlTree.insert` nullifier (Multi-Device), or `AvlTree.update` per-guardian counter (Dynamic DAO). A confirmed leaf can never be replayed on-chain.
-   - **Pre-confirmation / stale backup risk (CRITICAL):** Signing **two different transactions** with the **same `leafIndex`** (for example, restoring an outdated backup JSON or signing simultaneously from two uncoordinated devices on a Single-Device vault) leaks overlapping WOTS+ hash chain preimages and can allow signature forgery against that leaf!
-   - **SDK Controls:**
-     - Scala CLI: `EncryptedXmssKeystore.signWithReuseGuard` persists signed `(leafIndex -> outputsDigest)` records atomically and refuses conflicting digests.
-     - Browser SDK: `encryptKeystoreV1` (`WebCrypto AES-256-GCM` + `PBKDF2-SHA256 200,000 iterations` + AAD binding `vaultNftHex`, `merkleRootHex`, `tierName`, `treeDepth`) embeds cleartext `nextLeafIndex` and an explicit OTS monotonicity warning, and `decryptKeystoreV1` recomputes the XMSS Merkle root fail-closed.
-     - **Operational Rule:** Always query on-chain `R4` (or `R6` on Hybrid Escape) and confirm `localNextLeafIndex >= onChainLeafIndex` before signing after any backup restore. For multi-device custody without off-chain sync, use **Architecture #4 (`Multi-Device Hash Vault` with `InsertOnly` AVL+ nullifiers)** and partition leaf ranges across devices.
+### 4.1 Signature Binding & Cryptographic Scope
+
+1. **Output-Set & State Binding:**
+   - Vault spends in Single-Device, Hybrid Escape, Multi-Device, Fixed DAO, Dynamic DAO, Bridge Guard, Inheritance, and Eltoo Cooperative Close sign `WotsPlus.outputsDigest` (`OUTPUTS.fold(blake2b256("ERGO_PQ_VAULT_OUTS_V2"), (acc, b) => blake2b256(acc ++ b.bytesWithoutRef))`) mixed with fresh randomizer `R`.
+   - **Explicit exceptions:** Eltoo Unilateral Close (`mode = 1`) and Supersede (`mode = 2`) intentionally sign `channelStateDigest` (`seq || aliceBal || bobBal`) so off-chain updates remain independent of on-chain fee/box layout; Atomic Swap Escrow (`pqHtlcSwapScript`) binds both `outputsDigest` and `SELF.id` to prevent cross-HTLC replay.
+2. **Domain Separation & Unreviewed Construction Caveat:**
+   - Every WOTS+ chain step and XMSS Merkle node hashes explicit domain-separated tweaks (`vaultNftId || signerSlot || leafIndex || chainIndex || step`).
+   - `WotsPlus.scala` is a bespoke tweakable Blake2b-256 WOTS+ construction (without bitmasks), **not** a NIST FIPS standard (such as FIPS 205 SLH-DSA), and has no published formal security proof. `L5-256` (`n = 32`) targets a `2^256` classical / `2^128` Grover single-target preimage work factor; `L1-128` (`n = 16`) is a cost-curve benchmark tier only.
+3. **Stateful One-Time Signature (OTS) Monotonicity - Consensus vs. Pre-Confirmation Boundary:**
+   - **Confirmed spends:** Consensus enforces `succ.R4 == leafIndex + 1` (Single-Device), `succ.R6 == leafIndex + 1` (Hybrid Escape), `AvlTree.insert` nullifier (Multi-Device), `AvlTree.update` per-guardian counter (Dynamic DAO), or monotonic `seq` (Eltoo).
+   - **Pre-confirmation / stale backup risk (CRITICAL):** Signing two different transactions with the same `leafIndex` leaks overlapping WOTS+ chain preimages and enables forgery against that leaf.
+   - **Controls & limits:**
+     - Scala CLI (`EncryptedXmssKeystore.signWithReuseGuard`): writes signed `(leafIndex -> outputsDigest)` records via atomic single-file replacement and refuses conflicting digests; it does not provide cross-process distributed locking or hardware monotonic counters.
+     - Browser SDK (`encryptKeystoreV1` / `decryptKeystoreV1`): WebCrypto `AES-256-GCM` + `PBKDF2-SHA256` (`>= 100,000` iterations, default `200,000`), rejects unsupported `(tierName, treeDepth)` pairs, binds `templateVersion` and `vaultErgoTreeHashHex` in the AES-GCM AAD, and warns operators to maintain a durable local next-safe-leaf high-water mark, **STOP and refuse to sign** if on-chain `R4` (or Hybrid `R6`) is below the local mark or an unresolved pending signature exists, and sign only a reconciled, unreserved chain index. The browser UI does not maintain persistent cross-session leaf reservation and is a testnet/demo interface only.
+     - For multi-device custody without real-time sync, use `Multi-Device Hash Vault` (`AvlTree InsertOnly`) with **disjoint leaf ranges** pre-partitioned per device.
 4. **Last-Leaf Anti-Bricking Guard:**
-   On leaf `maxLeaves - 1` (leaf `#15` for Depth 4, `#63` for Depth 6, `#1023` for Depth 10), continuation mode (`isTerminal = 0`) is rejected by both consensus (`leafIndex + 1 < maxLeaves`) and `buildAndSignHashVaultTx` / `buildAndSignHybridEscapeTx`. The final leaf must sweep funds terminally (`isTerminal = 1`, e.g., migrating into a newly minted vault).
-5. **4-Year Storage-Rent Protection & `creationHeight` Freshness Guard:**
-   - Permissionless refresh (`isRefreshOrTopUp` on personal vaults; `isSoloRentRefresh` with `INPUTS.size == 1` on `BridgeGuardQuorum3of5`) accepts either a `+0.10 ERG` top-up at any height (personal vaults) OR a 3-year refresh once `HEIGHT >= SELF.creationInfo._1 + 788,400` (~3 years, well ahead of Ergo's 4-year `1,051,200`-block rent threshold).
-   - While Ergo consensus **EIP-39** (`txMonotonicHeight`) independently guarantees `succ.creationHeight >= max(input.creationHeight)` (preventing backdating *below* `SELF.creationHeight`), a contract-level `succ.creationInfo._1 >= HEIGHT - 5` freshness check is still required so a refresher cannot leave `creationHeight == SELF.creationHeight` (legal under EIP-39) and fail to actually reset the 4-year storage-rent clock (verified rejected in `AuditReadinessParitySpec` tests `#2c` & `#2d`).
-   - `succ.tokens == SELF.tokens`, `succ.R4 == leafIndex`, and `succ.R5 == merkleRoot` guarantee zero token theft, zero dust-token injection, and zero WOTS+ leaf consumption.
-6. **Cross-Contract Capability-NFT Isolation (`BridgeGuardQuorum3of5Script`):**
-   - Any contract holding a capability NFT referenced by an external `INPUTS.exists(hasNft)` Lock Box MUST NOT expose a permissionless multi-input branch. `BridgeGuardQuorum3of5Script.isSoloRentRefresh` enforces `INPUTS.size == 1` and `OUTPUTS.size <= 2`, guaranteeing untouched Rosen-style Lock Boxes can only be unlocked under a valid 3-of-5 WOTS+ quorum.
-7. **Hybrid Escape Vault (`HYBRID_L1_D4`) Non-Infinity, Tight Arm Window & Instant Veto:**
-   - `hotOwnerPk != groupGenerator.exp(0)` blocks point-at-infinity trivial `proveDlog` traps on both arming/execution and PQ rotating veto, and `succ.R8` is tightly bounded to `[HEIGHT + timelockDelay, HEIGHT + timelockDelay + 5]`.
-   - Branch 3 (`isPqVeto`) works immediately from **either `state = 0` or `state = 1`** with **`0 B` Schnorr**, guaranteeing a stolen `secp256k1` key (trapped in the `720`-block ~24h timelock) can always be overridden in 1 block.
+   - On leaf `maxLeaves - 1`, continuation mode (`isTerminal = 0`) is rejected by both consensus (`leafIndex + 1 < maxLeaves`) and SDK builders; the final leaf must execute terminally (`isTerminal = 1`).
+
+### 4.2 V1 Top-Up Race, `VaultDepositBox` & Refresh Hardening (`TopUpRaceAndRuleBSpec`)
+
+1. **V1 Any-Height Singleton Top-Up Race -> Removed (`isSoloRentRefresh` across 9 stateful families):**
+   - Balanced 2-input `+0.10 ERG` legacy top-up attempts (with a validly signed companion P2PK input) are explicitly rejected by the vault input across all 9 stateful contracts (`TopUpRaceAndRuleBSpec` test #1).
+   - Eight non-Eltoo stateful families enforce `INPUTS.size == 1`, `OUTPUTS.size <= 2`, optional `OUTPUTS(1)` restricted strictly to `CanonicalMinerFeePropHash`, `HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge`, `succ.creationInfo._1 >= HEIGHT - 5`, `succ.value >= SELF.value - 2000000L`, `succ.value <= SELF.value`, `succ.value >= 2000000L`, and `succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1`.
+   - **`pqEltooChannelScript` Value-Neutral Refresh:** Enforces `succ.value == SELF.value` (with optional external fee-paying input, `INPUTS.size <= 2`, `OUTPUTS.size <= 3`) so a 3-year rent refresh cannot underfund already co-signed 100%-allocated off-chain states (`TopUpRaceAndRuleBSpec` test #1 rejects `-0.002 ERG` and accepts value-neutral refresh).
+   - **Mature-Box Race Residual Scope:** Once a singleton reaches age `788,400` blocks (~3 years), `isSoloRentRefresh` becomes permissionless and a refresh can race an owner spend (just as native rent can at `1,051,200` blocks). The JS SDK mandates `inputCreationHeight` (failing closed if omitted) and refuses to sign once `height - inputCreationHeight >= 787,400`; wallets must refresh first and wait for confirmation before signing.
+   - **Net-Growth Size Cap Precision:** `succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1` bounds net serialized box growth to at most `+1 B` per cycle (covering the mainnet height `2,097,152` VLQ transition while rejecting multi-byte register bloat such as a 2-byte `ByteConstant` or 500-byte blob). It does not forbid equal-or-smaller mutation of unpinned optional registers when value VLQ shrinks by 1 byte on fee payment, so its guarantee is strictly a `+1 B` net-growth bound rather than zero register mutation.
+   - **CreationHeight Freshness vs. EIP-39:** While EIP-39 (`txMonotonicHeight`) blocks backdating below `SELF.creationHeight`, `succ.creationInfo._1 >= HEIGHT - 5` is still required so a refresher cannot leave `creationHeight == SELF.creationHeight` and fail to reset the 4-year storage-rent clock (`AuditReadinessParitySpec` test #2d).
+2. **Hardened Merge-Only `VaultDepositBoxScript` (`473 B`, Single-Device Hash Vault Only):**
+   - Pins ALL THREE: `vaultNftId` (`1L`), `blake2b256(INPUTS(0).propositionBytes) == vaultScriptHash`, and `INPUTS(0).R5 == expectedRoot`, plus `HEIGHT - INPUTS(0).creationInfo._1 < 1,051,200` (`StoragePeriod`), merge-only `totalDepErg` conservation across all inputs matching `SELF.propositionBytes`, `OUTPUTS.size <= 2`, and `OUTPUTS(1)` restricted strictly to `CanonicalMinerFeePropHash` (`<= 0.002 ERG`).
+   - **Discriminating Per-Input Regression Probes Verified (`TopUpRaceAndRuleBSpec` test #2):**
+     - `2.1` & `2.4`: Happy-path 2-deposit merge (`+8 ERG`, canonical 0.001 ERG fee) succeeds on both inline and stub-wrapped `SingleDeviceHashVault` (and Pure-JS `buildDepositMergeTx` in `AuditReadinessParitySpec` test #6).
+     - `2.2` & `2.3`: Multi-deposit double-satisfaction (merging only +5 of 8 ERG) and non-canonical fee diversion (`OUTPUTS(1)` to attacker P2PK) are explicitly rejected by the deposit inputs (`Vector(true, false, false)`).
+     - `2.5`: Exact 4-year boundary: age `1,051,199` accepted (`Vector(true, true)`), age `1,051,200` rejected by `VaultDepositBox` while vault WOTS+ accepts (`Vector(true, false)`).
+     - `2.6a-2.8` (F1 probes `P2a`, `P2b`, `P3`, `P4`): CommitReveal `Arm`, CommitReveal `TimeoutSlash`, Hybrid `HotArm` (with valid `DetHotSk`), and Eltoo `TimeoutFinalize` all pass on `INPUTS(0)` and are explicitly rejected by `VaultDepositBox` (`Vector(true, false)`).
+     - `2.9-2.10` (F2 probes `P5` & two-step rent hijack): Plain P2PK NFT holder (with valid `DetAttackerSk`) AND two-step rent-recreated vault carrying the same `vaultNftId` + `vaultScriptHash` under an attacker's `R5` root both pass on `INPUTS(0)` and are explicitly rejected by `VaultDepositBox` (`Vector(true, false)`).
+     - `2.11`: Co-spend during 3-year solo rent refresh is rejected by both vault and deposit box (`Vector(false, false)`).
+   - **Operational Assumptions & Leaf-Index Rollback Rule:** Depositor must verify NFT supply is 1; ERG-only deposit box (`buildDepositMergeTx` rejects any **reported** non-empty `assets`/`tokens` array; live sweep callers must supply resolved box asset inventories); sweep deposits before terminal vault migration/burn and before each deposit box's own 4-year rent expiry (`516 B` deposit box => `0.645 ERG` 4-year rent at `1,250,000` nanoERG/B); maintain vault balance comfortably above its 4-year rent fee. Because `VaultDepositBox` pins `R5` (root) but not `R4`, a neglected singleton collected by 4-year rent could be recreated under the same NFT, script, and root with a rolled-back `R4` (or `R4 >= maxLeaves` stranding deposits). Because Single-Device verifies exact `R4`, wallets MUST maintain a durable local next-safe-leaf high-water mark, **STOP and refuse to sign** if on-chain `R4` is below the local mark or an unresolved pending signature exists, and sign only a reconciled, unreserved chain index.
+3. **Hybrid Escape Vault (`HYBRID_L5_D4` / `HYBRID_L1_D4`):**
+   - `hotOwnerPk != groupGenerator.exp(0)` blocks point-at-infinity trivial `proveDlog` traps, and `succ.R8` is bounded to `[HEIGHT + timelockDelay, HEIGHT + timelockDelay + 5]`.
+   - `EscapeWatchtower` constructs a `0 B` Schnorr WOTS+ rescue transaction from `state = 1` (and a self-funded canonical-fee `1,000,000` nanoERG 3-year solo refresh from `state = 0` when `vaultBox.value >= 3,000,000` nanoERG; boxes holding `2,000,000..2,999,999` nanoERG emit a 0-fee refresh that will not relay under default mempool policy, and `< 2,000,000` nanoERG cannot self-refresh). Confirmation before the 720-block deadline depends on network liveness, fee adequacy, and absence of sustained censorship/reorgs.
+4. **Zero-Fork Stub-Tree (`StubHashPinnedVaultScript`, `64 B`):**
+   - Enforces `verifierVarId in 4..126` (avoiding witness vars `0..3` and Ergo rent var `127`) and exact 32-byte `verifierScriptHash`.
+   - Operational prerequisite: the `1,214 B` standalone verifier AST is not on chain prior to first spend and must be backed up and hash-verified alongside the vault descriptor before funding.
 
 ---
 
 ## 5. Pre-Mainnet Human Audit Checklist (Remaining Work Before Mainnet Funds)
 
-- [ ] Independent external review of `QuantumVaultContracts.scala` & `WotsPlus.scala` parameter security margins (`L1-128` vs `L3-192` vs `L5-256` against multi-target Grover/classical queries).
-- [ ] Independent review of `docs/ergo-pq-blake2b.js` and `docs/ergo-pq-tx-sdk.js` constant-time / side-channel posture in browser runtimes and strict register-validation on multi-input transactions (e.g., fee-paying inputs in EIP-12 wallets).
-- [ ] Decision on whether to eliminate advisory warning `ERGO-AST-004` via fail-closed `.map(...).getOrElse(false)` for future Sigma compiler releases beyond `6.0.3`/`6.1.3`.
-- [ ] Hardware-wallet / air-gapped signing UX audit for stateful `nextLeafIndex` persistence (preventing browser storage eviction or stale backup restore).
-- [ ] Economic dust-limit & storage-rent fee calibration for long-horizon Mainnet vaults (`> 4 years`).
+- [ ] Run live fee-bearing mempool and block admission spend tests on a synced `ergo v6.0.8+` devnet/testnet node (including stub-tree spends and `VaultDepositBox` merges; compilation/P2S parity `18/18` on `ergo-6.0.8.jar` and static `ergo-redteam-lab v0.6.0` scan `7/7` are already green).
+- [ ] Independent cryptographic review of `WotsPlus.scala` parameter security margins (bespoke tweakable Blake2b-256 WOTS+ without bitmasks) and formal comparison against FIPS 205 SLH-DSA.
+- [ ] Independent review of `docs/ergo-pq-blake2b.js` and `docs/ergo-pq-tx-sdk.js` side-channel posture, persistent cross-process leaf reservation (hardware/wallet integration), and historical template descriptor versioning.
+- [ ] Decision on replacing guarded `getVar(...).get` with fail-closed `.map(...).getOrElse(false)` for zero-warning `ERGO-AST-004` compliance across future Sigma compiler releases.
+- [ ] Economic calibration of dust limits, `storageFeeFactor` governance ceiling (`2,500,000` nanoERG/B), and the `0.002 ERG` solo refresh fee cap for multi-year Mainnet vaults.

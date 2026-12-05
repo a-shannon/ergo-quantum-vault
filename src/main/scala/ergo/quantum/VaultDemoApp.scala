@@ -118,6 +118,9 @@ object VaultDemoApp {
     val nodeUrl = args.headOption.getOrElse("http://127.0.0.1:9052")
     println(s"Checking Sigma v6 (treeVersion=3) ErgoTree byte parity against Ergo reference node at $nodeUrl ...")
     val sampleNftHex  = Base16.encode(WotsPlus.randomBytes(32, 2026L))
+    val sampleHashHex = Base16.encode(WotsPlus.randomBytes(32, 2027L))
+    val sampleRootHex = Base16.encode(WotsPlus.randomBytes(32, 2028L))
+    val feeHashHex    = Base16.encode(QuantumVaultContracts.CanonicalMinerFeePropHash)
     val outSeedHex    = Base16.encode(WotsPlus.OutputsInitSeed)
     val wotsDomHex    = Base16.encode(WotsPlus.WotsDomainTag)
     val commitDomHex  = Base16.encode(WotsPlus.CommitDomainTag)
@@ -128,8 +131,8 @@ object VaultDemoApp {
          |  val treeDepth             = 10
          |  val maxLeaves             = 1024
          |  val treeLevels            = Coll(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-         |  val minTopUp              = 100000000L
          |  val storageRentRefreshAge = 788400
+         |  val minerFeePropHash      = fromBase16("$feeHashHex")
          |  val outputsInitSeed       = fromBase16("$outSeedHex")
          |  val wotsDomainTag         = fromBase16("$wotsDomHex")
          |$extra""".stripMargin
@@ -139,14 +142,27 @@ object VaultDemoApp {
          |  val guardNftId = fromBase16("$sampleNftHex")
          |${QuantumVaultContracts.NftGatedTreasuryLockScript.stripPrefix("{")}""".stripMargin
 
+    val depositSrc =
+      s"""{
+         |  val vaultNftId       = fromBase16("$sampleNftHex")
+         |  val vaultScriptHash  = fromBase16("$sampleHashHex")
+         |  val expectedRoot     = fromBase16("$sampleRootHex")
+         |  val minerFeePropHash = fromBase16("$feeHashHex")
+         |${QuantumVaultContracts.VaultDepositBoxScript.stripPrefix("{")}""".stripMargin
+
+    val stubSrc =
+      s"""{
+         |  val verifierScriptHash = fromBase16("$sampleHashHex")
+         |${QuantumVaultContracts.stubHashPinnedVaultScript(7).stripPrefix("{")}""".stripMargin
+
     val vaultASrc =
       s"""{
          |  val vaultNftId            = fromBase16("$sampleNftHex")
          |  val minDelay              = 10
          |  val revealWindow          = 50
          |  val antiGriefBond         = 10000000000L
-         |  val minTopUp              = 100000000L
          |  val storageRentRefreshAge = 788400
+         |  val minerFeePropHash      = fromBase16("$feeHashHex")
          |  val outputsInitSeed       = fromBase16("$outSeedHex")
          |  val commitDomainTag       = fromBase16("$commitDomHex")
          |${QuantumVaultContracts.CommitRevealVaultScript.stripPrefix("{")}""".stripMargin
@@ -154,6 +170,8 @@ object VaultDemoApp {
     val chStateTagHex = Base16.encode(WotsPlus.ChannelStateTag)
     val contracts: Seq[(String, String)] = Seq(
       "NftGatedTreasuryLock"     -> lockSrc,
+      "VaultDepositBox"          -> depositSrc,
+      "StubHashPinnedVault"      -> stubSrc,
       "Commit-Reveal Vault"      -> vaultASrc,
       "Single-Device Hash (L1)"  -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128).stripPrefix("{")),
       "Single-Device Hash (L3)"  -> (inlinePreambleWots() + QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L3_192).stripPrefix("{")),
@@ -231,7 +249,7 @@ object VaultDemoApp {
     * can construct and sign a complete Ergo Node v6 transaction without touching Scala/JVM.
     */
   private def runExportJsTxFixture(args: Array[String]): Unit = {
-    val tierName   = args.headOption.getOrElse("L1-128")
+    val tierName   = args.headOption.getOrElse("L5-256")
     val tier       = EncryptedXmssKeystore.parseTier(tierName)
     val depth      = 4 // 16-leaf tree for instant cross-language CI verification
     val masterSeed = WotsPlus.randomBytes(32, 424242L + tier.hashLen)
@@ -267,6 +285,7 @@ object VaultDemoApp {
          |  "recipientErgoTreeHex": "${Base16.encode(recipTree.bytes)}",
          |  "inputBoxIdHex": "${Base16.encode(inBox.id)}",
          |  "inputValue": ${inBox.value},
+         |  "inputCreationHeight": $h0,
          |  "leafIndex": 0,
          |  "sendAmount": ${25L * OneErg},
          |  "feeAmount": 0,
@@ -362,22 +381,37 @@ object VaultDemoApp {
   }
 
   private def runPrintAuditTemplates(): Unit = {
-    val sentinel = Array.fill[Byte](32)(0xaa.toByte)
-    val sentinelHex = Base16.encode(sentinel)
+    val sentinelNft  = Array.fill[Byte](32)(0xaa.toByte)
+    val sentinelHash = Array.fill[Byte](32)(0xbb.toByte)
+    val sentinelRoot = Array.fill[Byte](32)(0xcc.toByte)
+    val nftHex       = Base16.encode(sentinelNft)
+    val hashHex      = Base16.encode(sentinelHash)
+    val rootHex      = Base16.encode(sentinelRoot)
     val specs = Seq(
-      ("HASH_L1_D4",   "Single-Device Hash Vault L1-128 (16 leaves)",  QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),        QuantumVaultContracts.wotsEnv(sentinel, 4)),
-      ("HASH_L1_D6",   "Single-Device Hash Vault L1-128 (64 leaves)",  QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),        QuantumVaultContracts.wotsEnv(sentinel, 6)),
-      ("HYBRID_L1_D4", "Hybrid Escape Vault L1-128 (16 leaves, 720b)", QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128),  QuantumVaultContracts.hybridVaultEnv(sentinel, 4, 720)),
-      ("HASH_L5_D4",   "Single-Device Hash Vault L5-256 (16 leaves)",  QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),        QuantumVaultContracts.wotsEnv(sentinel, 4))
+      ("HASH_L5_D4",   "Single-Device Hash Vault L5-256 (16 leaves, recommended default)", QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),       QuantumVaultContracts.wotsEnv(sentinelNft, 4)),
+      ("HASH_L5_D6",   "Single-Device Hash Vault L5-256 (64 leaves, recommended default)", QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),       QuantumVaultContracts.wotsEnv(sentinelNft, 6)),
+      ("HYBRID_L5_D4", "Hybrid Escape Vault L5-256 (16 leaves, 720b timelock)",            QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L5_256), QuantumVaultContracts.hybridVaultEnv(sentinelNft, 4, 720)),
+      ("HASH_L1_D4",   "Single-Device Hash Vault L1-128 (16 leaves, 128-bit cost curve)",    QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(sentinelNft, 4)),
+      ("HASH_L1_D6",   "Single-Device Hash Vault L1-128 (64 leaves, 128-bit cost curve)",    QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(sentinelNft, 6)),
+      ("HYBRID_L1_D4", "Hybrid Escape Vault L1-128 (16 leaves, 720b, 128-bit cost curve)",   QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128), QuantumVaultContracts.hybridVaultEnv(sentinelNft, 4, 720))
     )
-    println(s"SENTINEL=$sentinelHex")
+    println(s"SENTINEL_NFT=$nftHex")
+    println(s"SENTINEL_HASH=$hashHex")
+    println(s"SENTINEL_ROOT=$rootHex")
     specs.foreach { case (id, label, script, env) =>
       val (_, rawBytes) = QuantumVaultContracts.compileV6(script, env)
       val hex = Base16.encode(rawBytes)
-      val occ = hex.sliding(sentinelHex.length).count(_ == sentinelHex)
+      val occ = hex.sliding(nftHex.length).count(_ == nftHex)
       require(occ == 1, s"Template $id expected 1 sentinel occurrence, found $occ")
       println(s"TEMPLATE|$id|${rawBytes.length}|$occ|$label|$hex")
     }
+    val (_, depBytes) = QuantumVaultContracts.compileV6(
+      QuantumVaultContracts.VaultDepositBoxScript,
+      QuantumVaultContracts.vaultDepositEnv(sentinelNft, sentinelHash, sentinelRoot)
+    )
+    val depHex = Base16.encode(depBytes)
+    require(depHex.sliding(64).count(_ == nftHex) == 1 && depHex.sliding(64).count(_ == hashHex) == 1 && depHex.sliding(64).count(_ == rootHex) == 1)
+    println(s"TEMPLATE|DEPOSIT_BOX_L5|${depBytes.length}|1|Single-Device Hash Vault Merge-Only DepositBox (L5-256)|$depHex")
   }
 
   private def extBytes(ext: ContextExtension): Int = {

@@ -33,7 +33,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
   private val OneErg: Long            = 1_000_000_000L
   private val VaultInitialErg: Long   = 100L * OneErg
   private val AntiGriefBond: Long     = 10L * OneErg
-  private val MinTopUp: Long          = QuantumVaultContracts.DefaultMinTopUpErg
+  private val LegacyTopUpNano: Long   = 100_000_000L // historical removed top-up test amount
   private val RentRefreshAge: Int     = QuantumVaultContracts.DefaultStorageRentAge
   private val CommitMinDelay: Int     = 10
   private val CommitRevealWindow: Int = 50
@@ -47,10 +47,10 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
   private val VaultNftE: Array[Byte] = WotsPlus.randomBytes(32, 505L)
   private val FakeNftE: Array[Byte]  = WotsPlus.randomBytes(32, 506L)
 
-  private val HotOwnerSecret: DLogProverInput  = DLogProverInput.random()
-  private val AttackerSecret: DLogProverInput  = DLogProverInput.random()
-  private val RecipientSecret: DLogProverInput = DLogProverInput.random()
-  private val ShelterSecret: DLogProverInput   = DLogProverInput.random()
+  private val HotOwnerSecret: DLogProverInput  = DLogProverInput(new java.math.BigInteger("1010101010101010101010101010101010101010101010101010101010101011", 16))
+  private val AttackerSecret: DLogProverInput  = DLogProverInput(new java.math.BigInteger("2020202020202020202020202020202020202020202020202020202020202022", 16))
+  private val RecipientSecret: DLogProverInput = DLogProverInput(new java.math.BigInteger("3030303030303030303030303030303030303030303030303030303030303033", 16))
+  private val ShelterSecret: DLogProverInput   = DLogProverInput(new java.math.BigInteger("4040404040404040404040404040404040404040404040404040404040404044", 16))
 
   private val RecipientTree: ErgoTree =
     ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), RecipientSecret.publicImage)
@@ -347,19 +347,18 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       val h0        = 1_000_000
       val vaultBox0 = makeBoxB(VaultInitialErg, 0, xmss.root, h0)
 
-      // Permissionless top-up & storage-rent refresh (zero key burned, zero WOTS+ cost!)
-      val topUpCand = makeCandB(VaultInitialErg + MinTopUp, 0, xmss.root, h0 + 1)
-      val topUpRes  = proveAndVerify(vaultBox0, IndexedSeq(topUpCand), h0 + 1)
-      topUpRes.isSuccess shouldBe true
-      topUpRes.get._1 shouldBe true
-      if (tier == WotsPlus.L5_256) {
-        benchmarks += BenchmarkRow(s"Single-Device Hash (${tier.name})", "Zero-Key TopUp / Rent Refresh", rawBytes.length, 0, topUpRes.get._3, topUpRes.get._2)
-      }
-      // Storage-rent refresh at 3 years without extra ERG
+      // Any-height permissionless +0.10 ERG top-up MUST be rejected (V1 mempool OTS race defense!)
+      val topUpCand = makeCandB(VaultInitialErg + LegacyTopUpNano, 0, xmss.root, h0 + 1)
+      assertRejected(proveAndVerify(vaultBox0, IndexedSeq(topUpCand), h0 + 1), s"Vault B ${tier.name} V1 any-height top-up race")
+
+      // Solo 3-year storage-rent refresh at +788,400 blocks (zero key burned, zero WOTS+ cost!)
       val rentCand = makeCandB(VaultInitialErg, 0, xmss.root, h0 + RentRefreshAge)
       val rentRes  = proveAndVerify(vaultBox0, IndexedSeq(rentCand), h0 + RentRefreshAge)
       rentRes.isSuccess shouldBe true
       rentRes.get._1 shouldBe true
+      if (tier == WotsPlus.L5_256) {
+        benchmarks += BenchmarkRow(s"Single-Device Hash (${tier.name})", "Solo 3-Yr Rent Refresh (0B)", rawBytes.length, 0, rentRes.get._3, rentRes.get._2)
+      }
       // Reject backdated creationHeight on refresh
       assertRejected(proveAndVerify(vaultBox0, IndexedSeq(makeCandB(VaultInitialErg, 0, xmss.root, h0 + RentRefreshAge - 6)), h0 + RentRefreshAge), s"Vault B ${tier.name} backdated refresh")
       // Reject spam refresh without topUp before 3 years
@@ -490,7 +489,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     assertRejected(proveAndVerify(restingBox, IndexedSeq(new ErgoBoxCandidate(VaultInitialErg, AttackerTree, h0)), h0, secrets = Seq(HotOwnerSecret)), "Vault C skip timelock")
     assertRejected(proveAndVerify(armedBox, normalOuts, hExec - 1, secrets = Seq(HotOwnerSecret)), "Vault C premature execute")
     assertRejected(proveAndVerify(armedBox, IndexedSeq(restAfterPay, new ErgoBoxCandidate(20L * OneErg, AttackerTree, hExec)), hExec, secrets = Seq(HotOwnerSecret)), "Vault C swap recipient")
-    assertRejected(proveAndVerify(armedBox, IndexedSeq(makeCandC(VaultInitialErg + MinTopUp, hotPkGE, 0, 0, xmss.root, 0, Array.emptyByteArray, h0 + 1)), h0 + 1), "Vault C refresh while armed")
+    assertRejected(proveAndVerify(armedBox, IndexedSeq(makeCandC(VaultInitialErg + LegacyTopUpNano, hotPkGE, 0, 0, xmss.root, 0, Array.emptyByteArray, h0 + 1)), h0 + 1), "Vault C refresh while armed")
 
     val execRes = proveAndVerify(armedBox, normalOuts, hExec, secrets = Seq(HotOwnerSecret))
     execRes.isSuccess shouldBe true
@@ -584,9 +583,9 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       val h0   = 1_000_000
       val box0 = makeBoxD(VaultInitialErg, Array(0, 0, 0), h0)
 
-      // Storage-rent refresh / top-up without waking ANY guardian!
-      val topUpCand = makeCandD(VaultInitialErg + MinTopUp, Array(0, 0, 0), h0 + 1)
-      proveAndVerify(box0, IndexedSeq(topUpCand), h0 + 1).get._1 shouldBe true
+      // Any-height permissionless top-up MUST be rejected (V1 race defense), while 3-year solo rent refresh passes!
+      val topUpCand = makeCandD(VaultInitialErg + LegacyTopUpNano, Array(0, 0, 0), h0 + 1)
+      assertRejected(proveAndVerify(box0, IndexedSeq(topUpCand), h0 + 1), s"Vault D ${tier.name} V1 any-height top-up race")
       val rentCand = makeCandD(VaultInitialErg, Array(0, 0, 0), h0 + RentRefreshAge)
       proveAndVerify(box0, IndexedSeq(rentCand), h0 + RentRefreshAge).get._1 shouldBe true
 

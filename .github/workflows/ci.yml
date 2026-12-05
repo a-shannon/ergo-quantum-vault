@@ -28,15 +28,15 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Compile and run all 27 Sigma v6 tests (10 PQ architectures, FROST BIP-340, Keystore, Watchtower, JS parity & 6-gate AVL+ scaling)
+      - name: Compile and run all 32 deterministic Sigma v6 tests across 9 suites (v2-hardened)
         run: sbt test
 
       - name: Run live CLI demo
         run: sbt "run demo"
 
-      - name: Verify AES-256-GCM encrypted keystore keygen & backup round-trip
+      - name: Verify AES-256-GCM encrypted keystore keygen & backup round-trip (L5-256 default)
         run: |
-          sbt "run keygen /tmp/ci-ks L1-128 ci-test-passphrase-2026"
+          sbt "run keygen /tmp/ci-ks L5-256 ci-test-passphrase-2026"
           sbt "run verify-backup /tmp/ci-ks ci-test-passphrase-2026"
 
       - name: Verify 100% bit-exact JS <-> Scala RFC 7693 Blake2b-256 + WOTS+/XMSS parity
@@ -46,7 +46,7 @@ jobs:
 
       - name: Prove Pure-JS Browser Tx SDK builds real Ergo v6 txs verified by Scala SigmaPropVerifier
         run: |
-          for tier in L1-128 L5-256; do
+          for tier in L5-256 L1-128; do
             sbt --error "run export-js-tx-fixture $tier" > "/tmp/fix-$tier.json"
             node scripts/verify-js-tx-sdk.mjs "/tmp/fix-$tier.json" "/tmp/js-tx-$tier.json"
             sbt --error "run verify-js-tx /tmp/fix-$tier.json /tmp/js-tx-$tier.json"

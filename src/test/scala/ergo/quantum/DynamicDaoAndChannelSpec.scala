@@ -85,10 +85,11 @@ class DynamicDaoAndChannelSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  private val detKeyCounter = new java.util.concurrent.atomic.AtomicLong(1000L)
   private def p2pkTree(): ErgoTree =
     ErgoTree.fromProposition(
       ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion),
-      DLogProverInput.random().publicImage
+      DLogProverInput(java.math.BigInteger.valueOf(detKeyCounter.incrementAndGet())).publicImage
     )
 
   "Dynamic Unlimited DAO (AvlTree 0x07)" should

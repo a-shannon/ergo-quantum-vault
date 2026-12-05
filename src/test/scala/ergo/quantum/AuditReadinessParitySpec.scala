@@ -4,6 +4,7 @@ import org.ergoplatform.ErgoBox.{R4, R5, R6, R7, R8, R9, TokenId}
 import org.ergoplatform._
 import org.ergoplatform.validation.ValidationRules
 import org.scalatest.funsuite.AnyFunSuite
+import scorex.crypto.hash.Blake2b256
 import scorex.util.encode.Base16
 import scorex.util.{ModifierId, bytesToId}
 import sigma.Extensions.ArrayOps
@@ -21,17 +22,20 @@ import java.nio.file.{Files, Paths}
 import scala.sys.process._
 
 /**
-  * Audit-Readiness & Pure-JS <-> Scala (`sigma-state 6.0.3`, `treeVersion = 3`) Parity Suite:
-  *   1. Byte-for-byte compiled ErgoTree parity for all 4 embedded browser templates
-  *      (HASH_L1_D4 16-leaf, HASH_L1_D6 64-leaf, HYBRID_L1_D4 16-leaf, HASH_L5_D4 16-leaf).
-  *   2. Pure-JS Storage-Rent Refresh & +0.10 ERG Top-Up (`0 B` proof, `0 B` ext, ZERO leaf burned!)
-  *      PLUS negative stale-creationHeight tests (both `HEIGHT - 6` AND EIP-39-legal unchanged `SELF.creationHeight` REJECTED!) —
-  *      empirically falsifying `ERGO-AST-004` CSE hoisting crash risk on `extension = {}`.
+  * Audit-Readiness & Pure-JS <-> Scala (`sigma-state 6.0.3`, `treeVersion = 3`, `v2-hardened`) Parity Suite:
+  *   1. Byte-for-byte compiled ErgoTree parity for all 7 embedded browser templates
+  *      (HASH_L5_D4, HASH_L5_D6, HYBRID_L5_D4, HASH_L1_D4, HASH_L1_D6, HYBRID_L1_D4, DEPOSIT_BOX_L5)
+  *      plus canonical miner fee proposition parity.
+  *   2. Pure-JS Solo 3-Year Storage-Rent Refresh (`0 B` proof, `0 B` ext, canonical miner fee, ZERO leaf burned)
+  *      plus JS SDK footgun guards (imbalanced fee, non-canonical fee, premature age, unknown kind, negative fee)
+  *      and negative Scala consensus tests (V1 top-up, non-fee diversion, stale `HEIGHT - 6`, EIP-39 unchanged `SELF.creationHeight`).
   *   3. Pure-JS 64-leaf (`depth = 6`) WOTS+ non-zero leaf `#37` spend verified by Scala `SigmaPropVerifier`.
-  *   4. Pure-JS Hybrid Escape Vault instant PQ Emergency Veto from armed `state = 1` (`0 B` Schnorr!) —
-  *      both Rotating (`R4` hot-key rotation + `R5: 1 -> 0`) and Terminal Sweep (`isTerminal = true`).
+  *   4. Pure-JS Hybrid Escape Vault instant PQ Emergency Veto from armed `state = 1` (`0 B` Schnorr)
+  *      plus mature-box signing guard (`age >= 787,400` refused by default in both Hash and Hybrid builders).
   *   5. WebCrypto `AES-256-GCM` + `PBKDF2-SHA256` (200,000 iterations) encrypted keystore round-trip,
-  *      wrong-passphrase rejection, and AAD/Merkle-root tamper rejection.
+  *      wrong-passphrase rejection, AAD/root/ErgoTree-hash tamper rejection, and strict `(tier, depth)` validation.
+  *   6. Pure-JS `buildDepositMergeTx` sweeping 2 `DEPOSIT_BOX_L5` boxes (+8 ERG, canonical 0.001 ERG fee)
+  *      into `HASH_L5_D4` verified end-to-end by Scala `SigmaPropVerifier`.
   */
 class AuditReadinessParitySpec extends AnyFunSuite {
 
@@ -69,16 +73,22 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       votes = Array[Byte](0, 0, 0).toColl
     )
 
-  private def parseJsTx(txJson: String): (ContextExtension, IndexedSeq[ErgoBoxCandidate], String) = {
-    val proofHex = """"proofBytes"\s*:\s*"([^"]*)"""".r.findFirstMatchIn(txJson).map(_.group(1)).getOrElse("")
-    val extBlock = """"extension"\s*:\s*\{([^}]*)\}""".r.findFirstMatchIn(txJson).map(_.group(1)).getOrElse("")
-    val extPairs = """"(\d+)"\s*:\s*"([0-9a-fA-F]+)"""".r.findAllMatchIn(extBlock).map { m =>
-      val k = m.group(1).toInt.toByte
-      val v = VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
-        ValueSerializer.deserialize(Base16.decode(m.group(2)).get).asInstanceOf[EvaluatedValue[SType]]
-      }
-      k -> v
-    }.toMap
+  private def parseJsTxMulti(txJson: String): (IndexedSeq[ContextExtension], IndexedSeq[ErgoBoxCandidate], IndexedSeq[String]) = {
+    val inSection  = txJson.substring(txJson.indexOf("\"inputs\""), txJson.indexOf("\"dataInputs\""))
+    val spRegex    = """"proofBytes"\s*:\s*"([^"]*)"\s*,\s*"extension"\s*:\s*\{([^}]*)\}""".r
+    val parsedIns  = spRegex.findAllMatchIn(inSection).map { m =>
+      val proofHex = m.group(1)
+      val extBlock = m.group(2)
+      val extPairs = """"(\d+)"\s*:\s*"([0-9a-fA-F]+)"""".r.findAllMatchIn(extBlock).map { em =>
+        val k = em.group(1).toInt.toByte
+        val v = VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
+          ValueSerializer.deserialize(Base16.decode(em.group(2)).get).asInstanceOf[EvaluatedValue[SType]]
+        }
+        k -> v
+      }.toMap
+      (ContextExtension(extPairs), proofHex)
+    }.toIndexedSeq
+    require(parsedIns.nonEmpty, s"Failed to parse JS inputs from: $txJson")
 
     val outSection = txJson.substring(txJson.indexOf("\"outputs\""))
     val outRegex =
@@ -103,64 +113,96 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       new ErgoBoxCandidate(v, tree, ch, Colls.fromArray(toks), regs)
     }.toIndexedSeq
     require(jsOutputs.nonEmpty, s"Failed to parse JS outputs from: $txJson")
-    (ContextExtension(extPairs), jsOutputs, proofHex)
+    (parsedIns.map(_._1), jsOutputs, parsedIns.map(_._2))
   }
+
+  private def parseJsTx(txJson: String): (ContextExtension, IndexedSeq[ErgoBoxCandidate], String) = {
+    val (exts, outs, proofs) = parseJsTxMulti(txJson)
+    (exts.head, outs, proofs.head)
+  }
+
+  private def verifySpendMulti(
+      inputs: IndexedSeq[ErgoBox],
+      exts: IndexedSeq[ContextExtension],
+      outputs: IndexedSeq[ErgoBoxCandidate],
+      height: Int
+  ): (Boolean, IndexedSeq[Long], IndexedSeq[Int]) =
+    VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
+      val utx = new UnsignedErgoLikeTransaction(
+        inputs.zip(exts).map { case (b, e) => new UnsignedInput(b.id, e) },
+        IndexedSeq.empty,
+        outputs
+      )
+      def ctxFor(tx: ErgoLikeTransactionTemplate[_ <: UnsignedInput], idx: Int) =
+        new ErgoLikeContext(
+          AvlTreeData.dummy,
+          Colls.emptyColl[Header],
+          preHeader(height),
+          IndexedSeq.empty,
+          inputs,
+          tx,
+          idx,
+          exts(idx),
+          ValidationRules.currentSettings,
+          CostLimit,
+          0L,
+          VersionContext.V6SoftForkVersion
+        )
+      val prover   = new SigmaPropProver(Seq.empty) // ZERO secp256k1 secrets!
+      val verifier = new SigmaPropVerifier() { override type CTX = ErgoLikeContext }
+      val proved   = inputs.indices.map(i => prover.prove(inputs(i).ergoTree, ctxFor(utx, i), utx.messageToSign))
+      if (proved.exists(_.isFailure)) {
+        (false, inputs.map(_ => 0L), inputs.map(_ => 0))
+      } else {
+        val prs = inputs.indices.map(i => ProverResult(proved(i).get.proof, exts(i)))
+        val stx = utx.toSigned(prs)
+        val res = inputs.indices.map(i => verifier.verify(inputs(i).ergoTree, ctxFor(stx, i), prs(i), stx.messageToSign).get)
+        (res.forall(_._1), res.map(_._2), prs.map(_.proof.length))
+      }
+    }
 
   private def verifySpend(
       inputBox: ErgoBox,
       outputs: IndexedSeq[ErgoBoxCandidate],
       height: Int,
       ext: ContextExtension
-  ): (Boolean, Long, Int) =
-    VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
-      val utx = new UnsignedErgoLikeTransaction(IndexedSeq(new UnsignedInput(inputBox.id, ext)), IndexedSeq.empty, outputs)
-      def ctxFor(tx: ErgoLikeTransactionTemplate[_ <: UnsignedInput]) =
-        new ErgoLikeContext(
-          AvlTreeData.dummy,
-          Colls.emptyColl[Header],
-          preHeader(height),
-          IndexedSeq.empty,
-          IndexedSeq(inputBox),
-          tx,
-          0,
-          ext,
-          ValidationRules.currentSettings,
-          CostLimit,
-          0L,
-          VersionContext.V6SoftForkVersion
-        )
-      val prover     = new SigmaPropProver(Seq.empty) // ZERO secp256k1 secrets!
-      val verifier   = new SigmaPropVerifier() { override type CTX = ErgoLikeContext }
-      val pres       = prover.prove(inputBox.ergoTree, ctxFor(utx), utx.messageToSign)
-      pres match {
-        case scala.util.Failure(_) => (false, 0L, 0)
-        case scala.util.Success(p) =>
-          val pr         = ProverResult(p.proof, ext)
-          val stx        = utx.toSigned(IndexedSeq(pr))
-          val (ok, cost) = verifier.verify(inputBox.ergoTree, ctxFor(stx), pr, stx.messageToSign).get
-          (ok, cost, p.proof.length)
-      }
-    }
+  ): (Boolean, Long, Int) = {
+    val (ok, costs, pLens) = verifySpendMulti(IndexedSeq(inputBox), IndexedSeq(ext), outputs, height)
+    (ok, costs.head, pLens.head)
+  }
 
-  test("1. All 4 embedded JS ErgoTree templates match Scala compileV6 byte-for-byte after NFT patching") {
-    val testNft    = WotsPlus.randomBytes(32, 20261128L)
-    val testNftHex = Base16.encode(testNft)
+  test("1. All 7 embedded JS ErgoTree templates & canonical miner fee match Scala compileV6 byte-for-byte after patching") {
+    val testNft      = WotsPlus.randomBytes(32, 20261128L)
+    val testNftHex   = Base16.encode(testNft)
+    val testSeed     = WotsPlus.randomBytes(32, 20261129L)
+    val testXmss     = WotsPlus.buildXmssTree(WotsPlus.L5_256, 4, testSeed, testNft, 0.toByte)
+    val (_, h5d4Bytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256), QuantumVaultContracts.wotsEnv(testNft, 4))
+    val scriptHash    = Blake2b256.hash(h5d4Bytes)
+    val scriptHashHex = Base16.encode(scriptHash)
+    val rootHex       = Base16.encode(testXmss.root)
 
     val expected = Seq(
-      ("HASH_L1_D4",   Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 4))._2)),
-      ("HASH_L1_D6",   Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 6))._2)),
-      ("HYBRID_L1_D4", Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128), QuantumVaultContracts.hybridVaultEnv(testNft, 4, 720))._2)),
-      ("HASH_L5_D4",   Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),       QuantumVaultContracts.wotsEnv(testNft, 4))._2))
+      ("HASH_L5_D4",     Base16.encode(h5d4Bytes)),
+      ("HASH_L5_D6",     Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),       QuantumVaultContracts.wotsEnv(testNft, 6))._2)),
+      ("HYBRID_L5_D4",   Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L5_256), QuantumVaultContracts.hybridVaultEnv(testNft, 4, 720))._2)),
+      ("HASH_L1_D4",     Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 4))._2)),
+      ("HASH_L1_D6",     Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 6))._2)),
+      ("HYBRID_L1_D4",   Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128), QuantumVaultContracts.hybridVaultEnv(testNft, 4, 720))._2)),
+      ("DEPOSIT_BOX_L5", Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.VaultDepositBoxScript,                          QuantumVaultContracts.vaultDepositEnv(testNft, scriptHash, testXmss.root))._2))
     )
 
     val out = runNode(s"""
+      import assert from "node:assert/strict";
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
       const sdk = require("$sdkAbsPath");
-      const ids = ["HASH_L1_D4", "HASH_L1_D6", "HYBRID_L1_D4", "HASH_L5_D4"];
+      assert.equal(sdk.MINER_FEE_ERGO_TREE_HEX, "${QuantumVaultContracts.CanonicalMinerFeeErgoTreeHex}");
+      assert.throws(() => sdk.patchTemplateErgoTree("DEPOSIT_BOX_L5", "$testNftHex"), /patchDepositBoxTemplate/i);
+      const ids = ["HASH_L5_D4", "HASH_L5_D6", "HYBRID_L5_D4", "HASH_L1_D4", "HASH_L1_D6", "HYBRID_L1_D4"];
       for (const id of ids) {
         console.log(id + "=" + sdk.patchTemplateErgoTree(id, "$testNftHex"));
       }
+      console.log("DEPOSIT_BOX_L5=" + sdk.patchDepositBoxTemplate("$testNftHex", "$scriptHashHex", "$rootHex"));
     """)
     val got = out.linesIterator.map { l => val p = l.split("="); p(0) -> p(1) }.toMap
     expected.foreach { case (id, scalaHex) =>
@@ -168,81 +210,132 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     }
   }
 
-  test("2. Pure-JS Storage-Rent Refresh & +0.10 ERG Top-Up pass Scala 6.0.3 (0 B proof, 0 B ext, R4 unchanged) & reject stale creationHeight") {
+  test("2. Pure-JS Solo 3-Year Storage-Rent Refresh passes Scala 6.0.3 (canonical fee, 0 B proof/ext) & enforces all SDK and consensus guards") {
     val nft      = WotsPlus.randomBytes(32, 4001L)
     val nftHex   = Base16.encode(nft)
     val seed     = WotsPlus.randomBytes(32, 4002L)
-    val xmss     = WotsPlus.buildXmssTree(WotsPlus.L1_128, 4, seed, nft, 0.toByte)
+    val xmss     = WotsPlus.buildXmssTree(WotsPlus.L5_256, 4, seed, nft, 0.toByte)
     val rootHex  = Base16.encode(xmss.root)
     val (tree, treeBytes) = QuantumVaultContracts.compileV6(
-      QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),
+      QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),
       QuantumVaultContracts.wotsEnv(nft, 4)
     )
     val treeHex = Base16.encode(treeBytes)
     val nftTok: (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
     val createdH = 670_034
+    val refreshH = createdH + QuantumVaultContracts.DefaultStorageRentAge
     val vaultBox = new ErgoBox(
       96_000_000L, tree, Colls.fromItems(nftTok),
       Map(R4 -> IntConstant(2), R5 -> ByteArrayConstant(xmss.root)),
       DummyTxId, 0.toShort, createdH
     )
     val boxIdHex = Base16.encode(vaultBox.id)
+    val randomP2pkHex = Base16.encode(
+      ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput.random().publicImage).bytes
+    )
 
-    // 2a. +0.10 ERG Top-Up at height 670,786 (zero WOTS+ leaf burned!)
+    // 2a. JS SDK guards: rejects top-up, missing feeErgoTreeHex, non-canonical fee tree, premature box age, unknown kind, negative fee!
     val topUpJson = runNode(s"""
+      import assert from "node:assert/strict";
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
       const sdk = require("$sdkAbsPath");
-      const res = sdk.buildRentRefreshOrTopUpTx({
+      const base = {
         kind: "hash",
         vaultNftHex: "$nftHex",
         vaultErgoTreeHex: "$treeHex",
         merkleRootHex: "$rootHex",
         inputBoxIdHex: "$boxIdHex",
         inputValue: 96000000,
+        inputCreationHeight: $createdH,
         leafIndex: 2,
+        height: $refreshH
+      };
+      // Rejects top-up
+      assert.throws(() => sdk.buildRentRefreshOrTopUpTx({ ...base, topUpAmount: 100000000 }), /disabled/i);
+      // Rejects missing feeErgoTreeHex when feeAmount > 0 (fixes imbalanced browser refresh bug!)
+      assert.throws(() => sdk.buildSoloRentRefreshTx({ ...base, feeAmount: 1000000 }), /feeErgoTreeHex is required/i);
+      // Rejects non-canonical fee proposition
+      assert.throws(() => sdk.buildSoloRentRefreshTx({ ...base, feeAmount: 1000000, feeErgoTreeHex: "$randomP2pkHex" }), /canonical miner fee/i);
+      // Rejects premature age (< 788,400)
+      assert.throws(() => sdk.buildSoloRentRefreshTx({ ...base, height: ${createdH + 788_399} }), /below storageRentRefreshAge/i);
+      // Rejects missing inputCreationHeight
+      assert.throws(() => sdk.buildSoloRentRefreshTx({ ...base, inputCreationHeight: undefined }), /inputCreationHeight is required/i);
+      // Rejects unknown kind
+      assert.throws(() => sdk.buildSoloRentRefreshTx({ ...base, kind: "eltoo" }), /Invalid refresh vault kind/i);
+      // Rejects negative fee
+      assert.throws(() => sdk.buildSoloRentRefreshTx({ ...base, feeAmount: -1 }), /non-negative/i);
+      // Rejects vault below 2,000,000 nanoERG floor
+      assert.throws(() => sdk.buildSoloRentRefreshTx({ ...base, inputValue: 2500000, feeAmount: 1000000, feeErgoTreeHex: sdk.MINER_FEE_ERGO_TREE_HEX }), /2,000,000/);
+
+      // Build unsafe top-up fixture strictly via _testOnlyBuildUnsafeRefreshTx for negative Scala consensus verification
+      const forced = sdk._testOnlyBuildUnsafeRefreshTx({
+        ...base,
         topUpAmount: 100000000,
         height: 670786
       });
-      console.log(JSON.stringify(res));
+      console.log(JSON.stringify(forced));
     """)
     val (extA, outsA, proofA) = parseJsTx(topUpJson)
     assert(proofA.isEmpty && extA.values.isEmpty)
-    val (okA, costA, pLenA) = verifySpend(vaultBox, outsA, 670_786, extA)
-    assert(okA && pLenA == 0, s"Top-up failed: ok=$okA pLen=$pLenA")
-    assert(outsA.head.additionalRegisters(R4) == IntConstant(2), "WOTS+ leafIndex must NOT advance on Top-Up!")
-    info(s"[JS RENT TOP-UP <-> SCALA 6.0.3] ok=true | cost=$costA | proof=0B | ext=0B | R4=2 (0 leaves burned)")
+    val (okA, _, _) = verifySpend(vaultBox, outsA, 670_786, extA)
+    assert(!okA, "V1 any-height +0.10 ERG top-up MUST be rejected by Scala 6.0.3 consensus!")
 
-    // 2b. 3-Year Storage-Rent Refresh (+788,400 blocks, 0 ERG top-up, 0 B proof, 0 B ext!)
-    val refreshH = createdH + QuantumVaultContracts.DefaultStorageRentAge
+    // 2b. Solo 3-Year Storage-Rent Refresh (+788,400 blocks, canonical miner fee 0.002 ERG, 0 B proof, 0 B ext!)
     val rentJson = runNode(s"""
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
       const sdk = require("$sdkAbsPath");
-      const res = sdk.buildRentRefreshOrTopUpTx({
+      const res = sdk.buildSoloRentRefreshTx({
         kind: "hash",
         vaultNftHex: "$nftHex",
         vaultErgoTreeHex: "$treeHex",
         merkleRootHex: "$rootHex",
         inputBoxIdHex: "$boxIdHex",
         inputValue: 96000000,
+        inputCreationHeight: $createdH,
         leafIndex: 2,
-        topUpAmount: 0,
+        feeAmount: 2000000,
+        feeErgoTreeHex: sdk.MINER_FEE_ERGO_TREE_HEX,
         height: $refreshH
       });
       console.log(JSON.stringify(res));
     """)
     val (extB, outsB, _) = parseJsTx(rentJson)
+    assert(outsB.map(_.value).sum == 96_000_000L, "Exact ERG conservation must hold")
     val (okB, costB, pLenB) = verifySpend(vaultBox, outsB, refreshH, extB)
-    assert(okB && pLenB == 0, s"3-year rent refresh failed: ok=$okB")
-    info(s"[JS 3-YR RENT REFRESH <-> SCALA 6.0.3] ok=true | cost=$costB | proof=0B | ext=0B")
+    assert(okB && pLenB == 0, s"3-year solo rent refresh failed: ok=$okB")
+    assert(outsB.head.additionalRegisters(R4) == IntConstant(2), "WOTS+ leafIndex must NOT advance on Rent Refresh!")
+    info(s"[JS SOLO 3-YR RENT REFRESH <-> SCALA 6.0.3] ok=true | cost=$costB | proof=0B | ext=0B | canonicalMinerFee=true | R4=2")
 
-    // 2c. Negative tests: BOTH backdated (HEIGHT - 6) AND EIP-39-legal stale (creationHeight == SELF.creationHeight) MUST BE REJECTED!
+    // 2c. Non-canonical fee diversion (paying 0.002 ERG to attacker P2PK) MUST BE REJECTED by Scala 6.0.3!
+    val divJson = runNode(s"""
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      const sdk = require("$sdkAbsPath");
+      const res = sdk._testOnlyBuildUnsafeRefreshTx({
+        kind: "hash",
+        vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: "$treeHex",
+        merkleRootHex: "$rootHex",
+        inputBoxIdHex: "$boxIdHex",
+        inputValue: 96000000,
+        leafIndex: 2,
+        feeAmount: 2000000,
+        feeErgoTreeHex: "$randomP2pkHex",
+        height: $refreshH
+      });
+      console.log(JSON.stringify(res));
+    """)
+    val (extDiv, outsDiv, _) = parseJsTx(divJson)
+    assert(!verifySpend(vaultBox, outsDiv, refreshH, extDiv)._1, "Non-canonical fee output during solo rent refresh MUST be rejected!")
+
+    // 2d. Negative tests: BOTH backdated (HEIGHT - 6) AND EIP-39-legal stale (creationHeight == SELF.creationHeight) MUST BE REJECTED!
     val badJson = runNode(s"""
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
       const sdk = require("$sdkAbsPath");
-      const res = sdk.buildRentRefreshOrTopUpTx({
+      const res = sdk._testOnlyBuildUnsafeRefreshTx({
         kind: "hash",
         vaultNftHex: "$nftHex",
         vaultErgoTreeHex: "$treeHex",
@@ -250,23 +343,19 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         inputBoxIdHex: "$boxIdHex",
         inputValue: 96000000,
         leafIndex: 2,
-        topUpAmount: 100000000,
-        height: 670786,
-        creationHeight: 670780,
-        allowInvalidBackdateForTest: true
+        height: $refreshH,
+        creationHeight: ${refreshH - 6}
       });
       console.log(JSON.stringify(res));
     """)
     val (extC, outsC, _) = parseJsTx(badJson)
-    val (okC, _, _) = verifySpend(vaultBox, outsC, 670_786, extC)
-    assert(!okC, "Stale creationHeight (HEIGHT - 6) MUST be rejected by creationHeight freshness guard!")
+    assert(!verifySpend(vaultBox, outsC, refreshH, extC)._1, "Stale creationHeight (HEIGHT - 6) MUST be rejected!")
 
-    // 2d. EIP-39-compliant stale refresh (creationHeight == SELF.creationHeight, legal under consensus EIP-39!)
     val staleSelfJson = runNode(s"""
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
       const sdk = require("$sdkAbsPath");
-      const res = sdk.buildRentRefreshOrTopUpTx({
+      const res = sdk._testOnlyBuildUnsafeRefreshTx({
         kind: "hash",
         vaultNftHex: "$nftHex",
         vaultErgoTreeHex: "$treeHex",
@@ -274,31 +363,28 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         inputBoxIdHex: "$boxIdHex",
         inputValue: 96000000,
         leafIndex: 2,
-        topUpAmount: 0,
         height: $refreshH,
-        creationHeight: $createdH,
-        allowInvalidBackdateForTest: true
+        creationHeight: $createdH
       });
       console.log(JSON.stringify(res));
     """)
     val (extD, outsD, _) = parseJsTx(staleSelfJson)
-    val (okD, _, _) = verifySpend(vaultBox, outsD, refreshH, extD)
-    assert(!okD, "EIP-39-legal unchanged SELF.creationHeight refresh MUST be rejected so storage-rent clock actually resets!")
+    assert(!verifySpend(vaultBox, outsD, refreshH, extD)._1, "EIP-39-legal unchanged SELF.creationHeight refresh MUST be rejected!")
   }
 
-  test("3. Pure-JS 64-leaf (Depth 6) Hash Vault non-zero leaf #37 spend verified TRUE on Scala 6.0.3 (0 B Schnorr)") {
+  test("3. Pure-JS 64-leaf (Depth 6) Hash Vault non-zero leaf #37 spend verified TRUE on Scala 6.0.3 (0 B Schnorr) + mature-box guard") {
     val nft      = WotsPlus.randomBytes(32, 6001L)
     val nftHex   = Base16.encode(nft)
     val seed     = WotsPlus.randomBytes(32, 6002L)
     val seedHex  = Base16.encode(seed)
     val xmss     = WotsPlus.buildXmssTree(WotsPlus.L1_128, 6, seed, nft, 0.toByte)
-    val (tree, treeBytes) = QuantumVaultContracts.compileV6(
+    val (tree, _) = QuantumVaultContracts.compileV6(
       QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),
       QuantumVaultContracts.wotsEnv(nft, 6)
     )
     val recipTree = ErgoTree.fromProposition(
       ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion),
-      DLogProverInput.random().publicImage
+      DLogProverInput(new java.math.BigInteger("11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff", 16)).publicImage
     )
     val nftTok: (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
     val vaultBox = new ErgoBox(
@@ -308,10 +394,46 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     )
 
     val jsJson = runNode(s"""
+      import assert from "node:assert/strict";
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
       const sdk = require("$sdkAbsPath");
       const treeHex = sdk.patchTemplateErgoTree("HASH_L1_D6", "$nftHex");
+      // Omitting inputCreationHeight MUST fail closed (mature-box signing guard is mandatory!)
+      assert.throws(() => sdk.buildAndSignHashVaultTx({
+        tierName: "L1-128",
+        treeDepth: 6,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: treeHex,
+        recipientErgoTreeHex: "${Base16.encode(recipTree.bytes)}",
+        inputBoxIdHex: "${Base16.encode(vaultBox.id)}",
+        inputValue: ${10L * OneErg},
+        leafIndex: 37,
+        sendAmount: ${3L * OneErg},
+        feeAmount: 0,
+        height: 670786,
+        isTerminal: false
+      }), /inputCreationHeight is required/i);
+
+      // Mature-box race guard MUST refuse signing when box age >= 787,400!
+      assert.throws(() => sdk.buildAndSignHashVaultTx({
+        tierName: "L1-128",
+        treeDepth: 6,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: treeHex,
+        recipientErgoTreeHex: "${Base16.encode(recipTree.bytes)}",
+        inputBoxIdHex: "${Base16.encode(vaultBox.id)}",
+        inputValue: ${10L * OneErg},
+        inputCreationHeight: 670000,
+        leafIndex: 37,
+        sendAmount: ${3L * OneErg},
+        feeAmount: 0,
+        height: ${670_000 + 787_400},
+        isTerminal: false
+      }), /approaching\\/past 3-year/i);
+
       const built = sdk.buildAndSignHashVaultTx({
         tierName: "L1-128",
         treeDepth: 6,
@@ -321,6 +443,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         recipientErgoTreeHex: "${Base16.encode(recipTree.bytes)}",
         inputBoxIdHex: "${Base16.encode(vaultBox.id)}",
         inputValue: ${10L * OneErg},
+        inputCreationHeight: 670000,
         leafIndex: 37,
         sendAmount: ${3L * OneErg},
         feeAmount: 0,
@@ -335,10 +458,10 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     val (ok, cost, pLen) = verifySpend(vaultBox, outs, 670_786, ext)
     assert(ok && pLen == 0, s"Depth-6 leaf #37 spend rejected: ok=$ok pLen=$pLen")
     assert(outs.head.additionalRegisters(R4) == IntConstant(38))
-    info(s"[JS 64-LEAF DEPTH-6 LEAF #37 -> #38 <-> SCALA 6.0.3] ok=true | cost=$cost (${f"${cost / 10000.0}%.2f"}%) | proof=0B")
+    info(s"[JS 64-LEAF DEPTH-6 LEAF #37 -> #38 <-> SCALA 6.0.3] ok=true | cost=$cost | proof=0B")
   }
 
-  test("4. Pure-JS Hybrid Escape Vault instant PQ Veto from armed theft state=1 passes Scala 6.0.3 (0 B Schnorr!)") {
+  test("4. Pure-JS Hybrid Escape Vault instant PQ Veto from armed theft state=1 passes Scala 6.0.3 (0 B Schnorr) + mature-box guard") {
     val nft      = WotsPlus.randomBytes(32, 8001L)
     val nftHex   = Base16.encode(nft)
     val seed     = WotsPlus.randomBytes(32, 8002L)
@@ -348,15 +471,14 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128),
       QuantumVaultContracts.hybridVaultEnv(nft, 4, 720)
     )
-    val stolenHotSec = DLogProverInput.random()
-    val freshHotSec  = DLogProverInput.random()
+    val stolenHotSec = DLogProverInput(new java.math.BigInteger("2233445566778899001122334455667788990011223344556677889900112233", 16))
+    val freshHotSec  = DLogProverInput(new java.math.BigInteger("3344556677889900112233445566778899001122334455667788990011223344", 16))
     val freshPkHex   = Base16.encode(CGroupElement(freshHotSec.publicImage.value).getEncoded.toArray)
     val coldDestTree = ErgoTree.fromProposition(
       ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion),
-      DLogProverInput.random().publicImage
+      DLogProverInput(new java.math.BigInteger("4455667788990011223344556677889900112233445566778899001122334455", 16)).publicImage
     )
     val nftTok: (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
-    // Vault is ARMED (state = 1) by an attacker who stole stolenHotSec!
     val armedBox = new ErgoBox(
       100L * OneErg,
       tree,
@@ -372,12 +494,29 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       DummyTxId, 0.toShort, 670_780
     )
 
-    // 4a. Rotating Veto (isTerminal = false): cancels armed drain, rotates R4 -> freshHotSec, R5: 1 -> 0, R6: 0 -> 1
     val rotJson = runNode(s"""
+      import assert from "node:assert/strict";
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
       const sdk = require("$sdkAbsPath");
       const treeHex = sdk.patchTemplateErgoTree("HYBRID_L1_D4", "$nftHex");
+      assert.throws(() => sdk.buildAndSignHybridEscapeTx({
+        tierName: "L1-128",
+        treeDepth: 4,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: treeHex,
+        newHotOwnerPkHex: "$freshPkHex",
+        inputBoxIdHex: "${Base16.encode(armedBox.id)}",
+        inputValue: ${100L * OneErg},
+        inputCreationHeight: 670780,
+        leafIndex: 0,
+        sendAmount: 0,
+        feeAmount: 0,
+        height: ${670_780 + 788_400},
+        isTerminal: false
+      }), /approaching\\/past 3-year/i);
+
       const built = sdk.buildAndSignHybridEscapeTx({
         tierName: "L1-128",
         treeDepth: 4,
@@ -387,6 +526,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         newHotOwnerPkHex: "$freshPkHex",
         inputBoxIdHex: "${Base16.encode(armedBox.id)}",
         inputValue: ${100L * OneErg},
+        inputCreationHeight: 670780,
         leafIndex: 0,
         sendAmount: 0,
         feeAmount: 0,
@@ -401,9 +541,8 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     assert(okRot && pLenRot == 0, s"Hybrid Rotating PQ Veto rejected: ok=$okRot pLen=$pLenRot")
     assert(outsRot.head.additionalRegisters(R5) == IntConstant(0))
     assert(outsRot.head.additionalRegisters(R6) == IntConstant(1))
-    info(s"[JS HYBRID ROTATING PQ VETO <-> SCALA 6.0.3] ok=true | cost=$costRot | proof=0B (ZERO proveDlog!)")
+    info(s"[JS HYBRID ROTATING PQ VETO <-> SCALA 6.0.3] ok=true | cost=$costRot | proof=0B")
 
-    // 4b. Terminal Escape Sweep (isTerminal = true): evacuates 100% of ERG immediately
     val termJson = runNode(s"""
       import { createRequire } from "node:module";
       const require = createRequire(import.meta.url);
@@ -418,6 +557,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         recipientErgoTreeHex: "${Base16.encode(coldDestTree.bytes)}",
         inputBoxIdHex: "${Base16.encode(armedBox.id)}",
         inputValue: ${100L * OneErg},
+        inputCreationHeight: 670780,
         leafIndex: 0,
         height: 670786,
         isTerminal: true
@@ -431,7 +571,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     info(s"[JS HYBRID TERMINAL PQ ESCAPE <-> SCALA 6.0.3] ok=true | cost=$costTerm | proof=0B")
   }
 
-  test("5. WebCrypto AES-256-GCM + PBKDF2-SHA256 (200k iter) Keystore round-trip & tamper rejection") {
+  test("5. WebCrypto AES-256-GCM + PBKDF2-SHA256 (200k iter) Keystore round-trip, ErgoTree-hash AAD tamper rejection & strict (tier, depth) guards") {
     val seedHex = Base16.encode(WotsPlus.randomBytes(32, 9101L))
     val nftHex  = Base16.encode(WotsPlus.randomBytes(32, 9102L))
     val res = runNode(s"""
@@ -440,9 +580,33 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       const require = createRequire(import.meta.url);
       const sdk = require("$sdkAbsPath");
 
+      // Unsupported (L3-192, depth=4) or (L5-256, depth=5) MUST fail closed instead of mislabeling as HASH_L5_D4!
+      await assert.rejects(() => sdk.encryptKeystoreV1({
+        tierName: "L3-192",
+        treeDepth: 4,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex"
+      }, "quantum-audit-passphrase-2026"), /No compiled browser template/i);
+
+      await assert.rejects(() => sdk.encryptKeystoreV1({
+        tierName: "L5-256",
+        treeDepth: 5,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex"
+      }, "quantum-audit-passphrase-2026"), /No compiled browser template/i);
+
+      // Low PBKDF2 iteration count (< 100,000) MUST fail closed!
+      await assert.rejects(() => sdk.encryptKeystoreV1({
+        templateId: "HASH_L5_D6",
+        tierName: "L5-256",
+        treeDepth: 6,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex"
+      }, "quantum-audit-passphrase-2026", { iterations: 1 }), /iterations must be >= 100,000/i);
+
       const env = await sdk.encryptKeystoreV1({
-        templateId: "HASH_L1_D6",
-        tierName: "L1-128",
+        templateId: "HASH_L5_D6",
+        tierName: "L5-256",
         treeDepth: 6,
         masterSeedHex: "$seedHex",
         vaultNftHex: "$nftHex",
@@ -450,27 +614,124 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       }, "quantum-audit-passphrase-2026");
 
       assert.equal(env.format, "ergo-pq-keystore-v1");
+      assert.equal(env.templateVersion, "v2-hardened");
       assert.equal(env.kdf.iterations, 200000);
       assert.equal(env.maxLeaves, 64);
       assert.equal(env.nextLeafIndex, 5);
-      assert.ok(env.warning.includes("STATEFUL OTS KEYSTORE"));
+      assert.ok(env.warning.includes("STOP and refuse to sign if on-chain R4"));
+      assert.match(env.vaultErgoTreeHashHex, /^[0-9a-f]{64}$$/);
 
       const dec = await sdk.decryptKeystoreV1(env, "quantum-audit-passphrase-2026");
       assert.equal(dec.masterSeedHex, "$seedHex");
       assert.equal(dec.nextLeafIndex, 5);
       assert.equal(dec.merkleRootHex, env.merkleRootHex);
+      assert.equal(dec.vaultErgoTreeHashHex, env.vaultErgoTreeHashHex);
 
       // Wrong passphrase MUST fail closed
       await assert.rejects(() => sdk.decryptKeystoreV1(env, "wrong-passphrase-999"), /decryption failed/i);
 
-      // Tampered metadata AAD (merkleRootHex) MUST fail closed
-      const badEnv = structuredClone(env);
-      badEnv.merkleRootHex = "00".repeat(16);
-      await assert.rejects(() => sdk.decryptKeystoreV1(badEnv, "quantum-audit-passphrase-2026"), /decryption failed/i);
+      // Tampered metadata AAD (merkleRootHex OR vaultErgoTreeHashHex) MUST fail closed
+      const badRoot = structuredClone(env);
+      badRoot.merkleRootHex = "00".repeat(32);
+      await assert.rejects(() => sdk.decryptKeystoreV1(badRoot, "quantum-audit-passphrase-2026"), /decryption failed/i);
+
+      const badTreeHash = structuredClone(env);
+      badTreeHash.vaultErgoTreeHashHex = "ff".repeat(32);
+      await assert.rejects(() => sdk.decryptKeystoreV1(badTreeHash, "quantum-audit-passphrase-2026"), /decryption failed/i);
 
       console.log("KEYSTORE_OK root=" + env.merkleRootHex + " iter=" + env.kdf.iterations);
     """)
     assert(res.startsWith("KEYSTORE_OK"), s"Unexpected keystore output: $res")
     info(s"[WEBCRYPTO KEYSTORE v1] $res")
+  }
+
+  test("6. Pure-JS buildDepositMergeTx sweeps two DEPOSIT_BOX_L5 boxes (+8 ERG, canonical 0.001 ERG fee) into HASH_L5_D4 and verifies TRUE on Scala 6.0.3") {
+    val nft     = WotsPlus.randomBytes(32, 9501L)
+    val nftHex  = Base16.encode(nft)
+    val seed    = WotsPlus.randomBytes(32, 9502L)
+    val seedHex = Base16.encode(seed)
+    val xmss    = WotsPlus.buildXmssTree(WotsPlus.L5_256, 4, seed, nft, 0.toByte)
+    val rootHex = Base16.encode(xmss.root)
+
+    val (vaultTree, vaultBytes) = QuantumVaultContracts.compileV6(
+      QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),
+      QuantumVaultContracts.wotsEnv(nft, 4)
+    )
+    val vaultHash    = Blake2b256.hash(vaultBytes)
+    val vaultHashHex = Base16.encode(vaultHash)
+    val (depTree, _) = QuantumVaultContracts.compileV6(
+      QuantumVaultContracts.VaultDepositBoxScript,
+      QuantumVaultContracts.vaultDepositEnv(nft, vaultHash, xmss.root)
+    )
+
+    val h0       = 1_900_000
+    val nftTok: (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
+    val vaultBox = new ErgoBox(100L * OneErg, vaultTree, Colls.fromItems(nftTok), Map(R4 -> IntConstant(0), R5 -> ByteArrayConstant(xmss.root)), DummyTxId, 0.toShort, h0)
+    val dep1     = new ErgoBox(5L * OneErg, depTree, Colls.emptyColl, Map.empty, DummyTxId, 1.toShort, h0 + 1)
+    val dep2     = new ErgoBox(3L * OneErg, depTree, Colls.emptyColl, Map.empty, DummyTxId, 2.toShort, h0 + 2)
+
+    val jsJson = runNode(s"""
+      import assert from "node:assert/strict";
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      const sdk = require("$sdkAbsPath");
+      const vaultTreeHex = sdk.patchTemplateErgoTree("HASH_L5_D4", "$nftHex");
+      const depTreeHex = sdk.patchDepositBoxTemplate("$nftHex", "$vaultHashHex", "$rootHex");
+      // Missing inputCreationHeight MUST fail closed
+      assert.throws(() => sdk.buildDepositMergeTx({
+        tierName: "L5-256",
+        treeDepth: 4,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: vaultTreeHex,
+        inputBoxIdHex: "${Base16.encode(vaultBox.id)}",
+        inputValue: ${100L * OneErg},
+        leafIndex: 0,
+        depositInputs: [{ boxIdHex: "${Base16.encode(dep1.id)}", value: ${5L * OneErg} }],
+        feeAmount: 1000000,
+        height: ${h0 + 5}
+      }), /inputCreationHeight is required/i);
+      // Token-bearing deposit input MUST be rejected so tokens are never silently burned
+      assert.throws(() => sdk.buildDepositMergeTx({
+        tierName: "L5-256",
+        treeDepth: 4,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: vaultTreeHex,
+        inputBoxIdHex: "${Base16.encode(vaultBox.id)}",
+        inputValue: ${100L * OneErg},
+        inputCreationHeight: $h0,
+        leafIndex: 0,
+        depositInputs: [{ boxIdHex: "${Base16.encode(dep1.id)}", value: ${5L * OneErg}, assets: [{ tokenId: "$nftHex", amount: 1 }] }],
+        feeAmount: 1000000,
+        height: ${h0 + 5}
+      }), /ERG-only/i);
+      const built = sdk.buildDepositMergeTx({
+        tierName: "L5-256",
+        treeDepth: 4,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: vaultTreeHex,
+        inputBoxIdHex: "${Base16.encode(vaultBox.id)}",
+        inputValue: ${100L * OneErg},
+        inputCreationHeight: $h0,
+        leafIndex: 0,
+        depositInputs: [
+          { boxIdHex: "${Base16.encode(dep1.id)}", value: ${5L * OneErg} },
+          { boxIdHex: "${Base16.encode(dep2.id)}", value: ${3L * OneErg} }
+        ],
+        feeAmount: 1000000,
+        height: ${h0 + 5}
+      });
+      console.log(JSON.stringify(built));
+    """)
+
+    val (exts, outs, proofs) = parseJsTxMulti(jsJson)
+    assert(proofs.forall(_.isEmpty) && exts.length == 3)
+    assert(outs.length == 2 && outs.head.value == 108L * OneErg - 1_000_000L)
+    assert(outs.head.additionalRegisters(R4) == IntConstant(1))
+    val (ok, costs, pLens) = verifySpendMulti(IndexedSeq(vaultBox, dep1, dep2), exts, outs, h0 + 5)
+    assert(ok && pLens.forall(_ == 0), s"Pure-JS deposit merge sweep failed: ok=$ok costs=$costs")
+    info(s"[JS DEPOSIT MERGE SWEEP <-> SCALA 6.0.3] ok=true | vaultCost=${costs(0)} | dep1Cost=${costs(1)} | dep2Cost=${costs(2)} | proof=0B")
   }
 }

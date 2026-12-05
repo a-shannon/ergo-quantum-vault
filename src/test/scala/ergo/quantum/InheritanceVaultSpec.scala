@@ -83,10 +83,11 @@ class InheritanceVaultSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  private val detKeyCounter = new java.util.concurrent.atomic.AtomicLong(2000L)
   private def p2pkTree(): ErgoTree =
     ErgoTree.fromProposition(
       ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion),
-      DLogProverInput.random().publicImage
+      DLogProverInput(java.math.BigInteger.valueOf(detKeyCounter.incrementAndGet())).publicImage
     )
 
   "Inheritance Vault (Sovereign PQ Dead-Man's Switch)" should

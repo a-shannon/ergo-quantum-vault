@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ergo Zero-Fork Quantum Vaults — Interactive Sigma v6 Playground</title>
+  <title>Ergo Zero-Fork Quantum Vaults - Interactive Sigma v6 Playground</title>
   <style>
     :root {
       --bg: #080c14;
@@ -145,7 +145,7 @@
     <header class="hero">
       <div class="pill-row">
         <span class="pill orange">Zero Consensus Fork</span>
-        <span class="pill green">16/16 Parity on ergo-6.0.3.jar</span>
+        <span class="pill green">Sigma v6.0.3 (v2-hardened)</span>
         <span class="pill purple">Pure-JS Browser Tx SDK → SigmaPropVerifier</span>
         <span class="pill" style="color:var(--amber);border-color:rgba(245,158,11,0.5);background:var(--amber-soft);" id="qvLiveBadge">LIVE Testnet: Connecting…</span>
         <span class="pill">Sigma v6 (treeVersion = 3)</span>
@@ -154,7 +154,7 @@
       <h1>Ergo Zero-Fork Quantum Vaults (v4.0)</h1>
       <p class="lead">
         Interactive playground &amp; verified Sigma v6 benchmarks for <strong>ten</strong> hash-only and hybrid post-quantum
-        architectures running on Ergo today — including <strong>Dynamic Unlimited DAOs</strong>,
+        architectures running on Ergo today - including <strong>Dynamic Unlimited DAOs</strong>,
         <strong>Eltoo Payment Channels</strong>, <strong>Inheritance Vaults (Dead-Man's Switch)</strong>,
         <strong>Multi-Device Hash Vaults</strong>, <strong>Factoring-Free Bitcoin Taproot FROST</strong>, and a
         <strong>zero-dependency Pure-JS Browser Tx Builder</strong> proven end-to-end against Ergo's real Scala <code>SigmaPropVerifier</code>!
@@ -167,11 +167,12 @@
         <a class="btn success" href="https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675" target="_blank" rel="noopener">Mined 0-Schnorr PQ Tx #670,037 ↗</a>
       </div>
       <div class="stage-box safe" style="margin-top:14px;font-size:0.84rem;">
-        <strong>Mined On-Chain Post-Quantum Proof (Ergo Testnet Block <code>#670,037</code> — Zero Consensus Fork, <code>0 B</code> Schnorr!):</strong>
-        Singleton NFT <code>7cff9d47…e82f</code> locked in <code>Single-Device Hash Vault L1-128</code> (<code>1,380 B</code>) and spent <strong>twice consecutively</strong> via pure Blake2b-256 WOTS+ (<code>proofBytes = ""</code>):
+        <strong>Historical Pre-Hardening Testnet Proof (Ergo Testnet Block <code>#670,037</code> - Zero Consensus Fork, <code>0 B</code> Schnorr):</strong>
+        Singleton NFT <code>7cff9d47…e82f</code> locked in the v1 pre-hardening <code>Single-Device Hash Vault L1-128</code> (<code>1,380 B</code>) and spent <strong>twice consecutively</strong> via pure Blake2b-256 WOTS+ (<code>proofBytes = ""</code>):
         <a href="https://testnet.ergoplatform.com/en/transactions/ab2dba212b174aefcc46fc51fdfe2bf2b844fad8fd8c8504af374b2d30943351" target="_blank" rel="noopener" style="color:var(--blue);">PQ-1 Mint/Lock ↗</a> ·
-        <a href="https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675" target="_blank" rel="noopener" style="color:var(--green);">PQ-2 WOTS+ Leaf #0 (0 B Schnorr · 1.15%) ↗</a> ·
-        <a href="https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b" target="_blank" rel="noopener" style="color:var(--green);">PQ-3 WOTS+ Leaf #1 (0 B Schnorr · 1.17%) ↗</a>
+        <a href="https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675" target="_blank" rel="noopener" style="color:var(--green);">PQ-2 WOTS+ Leaf #0 (0 B Schnorr) ↗</a> ·
+        <a href="https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b" target="_blank" rel="noopener" style="color:var(--green);">PQ-3 WOTS+ Leaf #1 (0 B Schnorr) ↗</a>
+        (Current <code>v2-hardened</code> templates default to <code>L5-256</code> and replace the v1 top-up branch with solo 3-year rent refresh + merge-only <code>DEPOSIT_BOX_L5</code>.)
       </div>
     </header>
 
@@ -190,11 +191,11 @@
       <div class="card">
         <h2>Real Measured Ergo Sigma v6 Costs &amp; Sizes (<code>sigma-state 6.0.3</code>, <code>treeVersion = 3</code>)</h2>
         <p class="sub">
-          Every bar below comes directly from real <code>SigmaPropProver</code> + <code>SigmaPropVerifier</code> runs against Ergo's
-          default <code>1,000,000</code> block cost ceiling, <code>4,096 B</code> ErgoTree ceiling, and <code>98,304 B</code> tx-size policy.
+          Every bar below comes directly from deterministic <code>v2-hardened</code> <code>SigmaPropProver</code> + <code>SigmaPropVerifier</code> runs (`sigma-state 6.0.3`, `initCost = 0`, excluding fixed per-tx and token-access node overhead) normalized against Ergo mainnet's
+          <code>8,001,091</code> block cost ceiling, <code>4,096 B</code> box ceiling, and <code>98,304 B</code> tx-size policy.
         </p>
         <div class="metric-switch">
-          <button class="btn primary" data-metric="cost">% of 1M Block Cost</button>
+          <button class="btn primary" data-metric="cost">% of 8M Block (Script)</button>
           <button class="btn" data-metric="ext">Witness / ContextExtension Bytes</button>
           <button class="btn" data-metric="tree">ErgoTree Script Bytes</button>
         </div>
@@ -203,20 +204,20 @@
 
       <div class="grid-4">
         <div class="card">
-          <h3 style="color:var(--green);">560 B Signature (L1-128)</h3>
-          <p class="sub" style="margin:0;">Smaller than Falcon-512 (~666 B) and 4.3× smaller than ML-DSA-44 (~2,420 B), using only native <code>blake2b256</code>.</p>
+          <h3 style="color:var(--green);">64 B Stub / 177 B Box (L5-256)</h3>
+          <p class="sub" style="margin:0;">Hash-pinned <code>executeFromVar</code> wrapper shrinks resting <code>L5-256</code> box by <strong>88.78%</strong> (<code>94</code>-char P2S; requires AST backup).</p>
         </div>
         <div class="card">
-          <h3 style="color:var(--purple);">2.39% Dynamic Unlimited DAO</h3>
-          <p class="sub" style="margin:0;"><code>AvlTree 0x07</code> stores unlimited guardians in 33 bytes with on-chain Add, Revoke, and Infinite Root Rotation.</p>
+          <h3 style="color:var(--purple);">0.54% Dynamic Unlimited DAO (L5)</h3>
+          <p class="sub" style="margin:0;"><code>AvlTree 0x07</code> stores unlimited guardians in 33 bytes (<code>43,189</code> L5 / <code>23,711</code> L1 script units vs 8M block).</p>
         </div>
         <div class="card">
-          <h3 style="color:var(--blue);">2.29% Eltoo Payment Channel</h3>
-          <p class="sub" style="margin:0;">Instant hash-only off-chain payments with zero toxic state and <strong>0.02%</strong> (0-signature!) timeout finalization.</p>
+          <h3 style="color:var(--blue);">0.50% Eltoo Payment Channel (L5)</h3>
+          <p class="sub" style="margin:0;">Off-chain WOTS+ updates, value-neutral 3-year rent refresh, and <strong>251</strong> script-unit 0-sig timeout finalization.</p>
         </div>
         <div class="card">
-          <h3 style="color:var(--amber);">0 Paillier / 0 RSA Bridge</h3>
-          <p class="sub" style="margin:0;">3-of-5 Bitcoin Taproot FROST (BIP-340) + Ergo 3-of-5 Bridge Guard eliminates the real GG18/GG20 classical factoring attack vector.</p>
+          <h3 style="color:var(--amber);">0 Paillier / 0 RSA Bridge Model</h3>
+          <p class="sub" style="margin:0;">3-of-5 Taproot FROST (BIP-340 vectors verified locally) + Ergo 3-of-5 Bridge Guard removes GG18/GG20 Paillier factoring exposure.</p>
         </div>
       </div>
     </section>
@@ -257,9 +258,9 @@
           <div>
             <label class="sub" style="display:block;margin-bottom:4px;"><strong>Security Tier:</strong></label>
             <select id="kgTier">
-              <option value="L1-128">L1-128 (16 B hash · 560 B sig)</option>
+              <option value="L5-256" selected>L5-256 (Default · 32 B hash · 2,144 B sig)</option>
               <option value="L3-192">L3-192 (24 B hash · 1,224 B sig)</option>
-              <option value="L5-256">L5-256 (32 B hash · 2,144 B sig)</option>
+              <option value="L1-128">L1-128 (16 B hash · 560 B sig)</option>
             </select>
           </div>
           <div>
@@ -267,7 +268,7 @@
             <input type="text" id="kgSeed" value="ergo-pq-browser-demo-seed-2026" />
           </div>
           <div>
-            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Leaf Index to Sign (0–15):</strong></label>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Leaf Index to Sign (0-15):</strong></label>
             <input type="text" id="kgLeaf" value="3" />
           </div>
         </div>
@@ -300,15 +301,15 @@
         <h2>Inheritance Vault: Post-Quantum Sovereign Dead-Man's Switch (Pure Blake2b-256!)</h2>
         <p class="sub">
           Owner checks in periodically (or rotates their will on-chain). Permissionless 3-year storage-rent refresh <strong>never</strong>
-          resets the heartbeat timer! After 1 year of silence, the designated PQ heir triggers a 30-day grace veto window — owner can cancel in 1 block, or anyone finalizes with <strong>0 signatures (0.02% cost)</strong>!
+          resets the heartbeat timer. After 1 year of silence, the designated PQ heir triggers a 30-day grace veto window; the owner can cancel (subject to block inclusion), or anyone finalizes with <strong>0 signatures (205 script units / 0.003% of 8M)</strong>.
         </p>
         <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
-          <button class="btn info" id="inhHeartbeat">Owner Heartbeat + Update Will (1.16%)</button>
-          <button class="btn" id="inhRent">Third-Party Rent Refresh (No Heartbeat Reset!)</button>
-          <button class="btn warn" id="inhEarlyClaim">Heir Early Claim (&lt;1 yr) → Rejected</button>
-          <button class="btn danger" id="inhClaim">1 Year Elapsed → Heir Initiates Claim (30d Grace)</button>
-          <button class="btn success" id="inhVeto">Owner Returns → Instant 1-Block Veto!</button>
-          <button class="btn primary" id="inhFinalize">30d Grace Elapsed → 0-Sig Heir Finalize (0.02%!)</button>
+          <button class="btn info" id="inhHeartbeat">Owner Heartbeat + Update Will (11,855 script L1)</button>
+          <button class="btn" id="inhRent">Third-Party Rent Refresh (No Heartbeat Reset)</button>
+          <button class="btn warn" id="inhEarlyClaim">Heir Early Claim (&lt;1 yr) -> Rejected</button>
+          <button class="btn danger" id="inhClaim">1 Year Elapsed -> Heir Initiates Claim (30d Grace)</button>
+          <button class="btn success" id="inhVeto">Owner Returns -> PQ Veto (12,058 script L1)</button>
+          <button class="btn primary" id="inhFinalize">30d Grace Elapsed -> 0-Sig Heir Finalize (205 script)</button>
           <button class="btn" id="inhReset">Reset Inheritance Vault</button>
         </div>
         <div id="inhState" class="stage-box safe"></div>
@@ -322,7 +323,7 @@
         <h2>Dynamic Unlimited DAO (<code>AvlTree 0x07</code>)</h2>
         <p class="sub">
           Store an unlimited committee of post-quantum guardians in ONE constant <strong>33-byte <code>AvlTree</code></strong>.
-          Add new members, revoke compromised guardians, and rotate roots to fresh 1,024-key XMSS trees — all enforced on-chain at ~2.4% of a block!
+          Add new members, revoke compromised guardians, and rotate roots to fresh 1,024-key XMSS trees, enforced on-chain at ~0.30% (L1) / ~0.54% (L5) of an 8M block (script cost).
         </p>
         <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
           <button class="btn primary" id="daoSpendBtn">Action 0: Spend 500 ERG (#100 + #200)</button>
@@ -347,17 +348,17 @@
         </p>
         <div class="grid-3">
           <div class="stage-box">
-            <div style="font-weight:700;color:var(--blue);margin-bottom:6px;">Laptop (0–255)</div>
+            <div style="font-weight:700;color:var(--blue);margin-bottom:6px;">Laptop (0-255)</div>
             <button class="btn" onclick="spendAvl('Laptop', 3)">Spend #3</button>
             <button class="btn" onclick="spendAvl('Laptop', 42)" style="margin-left:6px;">Spend #42</button>
           </div>
           <div class="stage-box">
-            <div style="font-weight:700;color:var(--amber);margin-bottom:6px;">Cold Safe (256–511)</div>
+            <div style="font-weight:700;color:var(--amber);margin-bottom:6px;">Cold Safe (256-511)</div>
             <button class="btn" onclick="spendAvl('Cold Safe', 256)">Spend #256</button>
             <button class="btn" onclick="spendAvl('Cold Safe', 512)" style="margin-left:6px;">Spend #512</button>
           </div>
           <div class="stage-box">
-            <div style="font-weight:700;color:var(--purple);margin-bottom:6px;">Watchtower (512–1023)</div>
+            <div style="font-weight:700;color:var(--purple);margin-bottom:6px;">Watchtower (512-1023)</div>
             <button class="btn" onclick="spendAvl('Watchtower', 777)">Spend #777</button>
             <button class="btn danger" onclick="spendAvl('Attacker Replay', 777)" style="margin-left:6px;">Replay #777!</button>
           </div>
@@ -371,10 +372,10 @@
       </div>
     </section>
 
-    <!-- TAB 5: VAULT I — PQ ELTOO PAYMENT CHANNEL -->
+    <!-- TAB 5: VAULT I - PQ ELTOO PAYMENT CHANNEL -->
     <section class="panel" id="tab-eltoo">
       <div class="card">
-        <h2>Eltoo Payment Channel (Post-Quantum Bidirectional L2 — Pure Blake2b-256!)</h2>
+        <h2>Eltoo Payment Channel (Post-Quantum Bidirectional L2 - Pure Blake2b-256!)</h2>
         <p class="sub">
           Alice &amp; Bob lock <strong>100 ERG</strong> in one Ergo channel box. They exchange instant off-chain payments using WOTS+ state updates
           (<code>0 L1 fees</code>, zero <code>secp256k1</code>, zero toxic revocation state!). Try simulating a cheat attempt and watch Bob's watchtower crush it:
@@ -385,7 +386,7 @@
           <button class="btn success" id="chCoopBtn">Instant Cooperative Close (Leaf #1023 · 1 Block!)</button>
           <button class="btn danger" id="chCheatBtn">Alice Cheats: Broadcast Old Stale State!</button>
           <button class="btn primary" id="chSuperBtn">Watchtower: Fire Eltoo Supersede (Latest State!)</button>
-          <button class="btn warn" id="chFinalBtn">Timeout Finalize (0 Sigs · 0.02% Cost!)</button>
+          <button class="btn warn" id="chFinalBtn">Timeout Finalize (0 Sigs · 251 Script)</button>
           <button class="btn" id="chResetBtn">Reset Channel</button>
         </div>
         <div id="chStage" class="stage-box safe"></div>
@@ -426,13 +427,13 @@
               <td><strong>Ergo Guard Quorum</strong></td>
               <td>Hardcoded <code>secp256k1</code> threshold box</td>
               <td style="color:var(--amber);">Safe vs factoring, vulnerable to future CRQC</td>
-              <td style="color:var(--green);font-weight:700;">3-of-5 Bridge Guard: Pure-Hash WOTS+/XMSS Guard Box (3.54% block · 0 B Schnorr · zero Lock Box change!)</td>
+              <td style="color:var(--green);font-weight:700;">3-of-5 Bridge Guard: Pure-Hash WOTS+/XMSS Guard Box (36,284 script L1 / 51,216 L3 · 0 B Schnorr · local Lock Box model untouched)</td>
             </tr>
             <tr>
               <td><strong>Ergo Treasury Lock Box</strong></td>
               <td><code>NftGatedTreasuryLockScript</code></td>
               <td style="color:var(--green);">Immune (pure NFT presence check)</td>
-              <td style="color:var(--green);font-weight:700;">100% Untouched (26 block cost!) — zero-downtime Guard NFT rotation proven in <code>EndToEndHardeningSpec</code></td>
+              <td style="color:var(--green);font-weight:700;">100% Untouched (26 block cost!) - zero-downtime Guard NFT rotation proven in <code>EndToEndHardeningSpec</code></td>
             </tr>
             <tr>
               <td><strong>Dynamic Governance</strong></td>
@@ -448,10 +449,11 @@
     <!-- TAB 7: LIVE BROWSER ERGO NODE v6 TRANSACTION BUILDER (PURE JS SDK + LIVE TESTNET / NAUTILUS!) -->
     <section class="panel" id="tab-txsdk">
       <div class="card" style="border-color:rgba(34,197,94,0.55);background:linear-gradient(135deg,rgba(34,197,94,0.09),var(--panel));">
-        <h2>Live Blocks <code>#670,037</code> &amp; <code>#670,787</code> Zero-Schnorr PQ Vault Inspector (Read-Only · Zero Private Seed)</h2>
+        <h2>Historical Blocks <code>#670,037</code> &amp; <code>#670,787</code> Zero-Schnorr PQ Vault Inspector (Read-Only · v1 Pre-Hardening)</h2>
         <p class="sub">
-          Inspects the real deployed <strong>Single-Device Hash Vault L1-128</strong> (<code>1,380 B</code>, Singleton NFT <code>7cff9d47…e82f</code>, XMSS Root <code>eadd9306…fe544</code>) that executed <strong>2 consecutive <code>0 B</code> Schnorr WOTS+ spends</strong> in Block <code>#670,037</code> AND a live <strong>Permissionless Storage-Rent Refresh &amp; <code>+0.10 tERG</code> Top-Up</strong> in Block <code>#670,787</code> (<a href="https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04" target="_blank" rel="noopener" style="color:var(--blue);"><code>c1d1c327…</code> ↗</a> — <code>0 B</code> proof, <code>0 B</code> ext, <code>cost = 169</code>, <strong><code>R4 = 2</code> unchanged = 0 leaves burned!</strong>).
-          See <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/SECURITY_AUDIT_PACK.md" target="_blank" rel="noopener" style="color:var(--green);"><code>SECURITY_AUDIT_PACK.md</code> ↗</a> (<code>ergo-redteam-lab v0.5.0</code>: <code>0 ERROR</code> across all 10 architectures &amp; 4 browser templates).
+          Inspects the historical v1 pre-hardening <strong>Single-Device Hash Vault L1-128</strong> (<code>1,380 B</code>, Singleton NFT <code>7cff9d47…e82f</code>, XMSS Root <code>eadd9306…fe544</code>) that executed <strong>2 consecutive <code>0 B</code> Schnorr WOTS+ spends</strong> in Block <code>#670,037</code> and a historical v1 top-up in Block <code>#670,787</code> (<a href="https://testnet.ergoplatform.com/en/transactions/c1d1c327192caa488a52b85906c7832cec7a53b7baba8805b9557063a1ba2c04" target="_blank" rel="noopener" style="color:var(--blue);"><code>c1d1c327…</code> ↗</a>).
+          In <code>v2-hardened</code> templates below, any-height singleton top-ups are removed to defeat the V1 mempool race and replaced by merge-only <code>DEPOSIT_BOX_L5</code> + solo 3-year rent refresh.
+          See <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/SECURITY_AUDIT_PACK.md" target="_blank" rel="noopener" style="color:var(--green);"><code>SECURITY_AUDIT_PACK.md</code> ↗</a>.
         </p>
         <div id="qvStaleBanner" style="display:none;margin:8px 0 10px;padding:9px 12px;border-radius:8px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.5);color:#fde68a;font-size:0.82rem;"></div>
         <div id="qvLiveInspector" class="stage-box mono" style="font-size:0.81rem;margin-bottom:10px;">
@@ -478,22 +480,25 @@
       </div>
 
       <div class="card" style="border-color:rgba(56,189,248,0.5);">
-        <h2>Personal 1-Click Testnet PQ Vault — 16 / 64 Leaves, Hybrid Escape, Storage-Rent Refresh &amp; AES-256-GCM Keystore</h2>
+        <h2>Personal 1-Click Testnet PQ Vault (<code>v2-hardened</code>) - 16 / 64 Leaves, Hybrid Escape, Solo 3-Year Rent Refresh &amp; AES-256-GCM Keystore</h2>
         <p class="sub">
-          Generate your <strong>own</strong> 32-byte WOTS+ master seed locally in your browser (via <code>crypto.getRandomValues</code> — never transmitted).
-          Choose between compiled <strong>16-leaf</strong> (<code>1,380 B</code>), <strong>64-leaf</strong> (<code>1,384 B</code>), or <strong>Hybrid Escape</strong> (<code>1,842 B</code>, 720-block timelock + instant <code>0 B</code> PQ emergency veto) Sigma v6 templates — all verified byte-for-byte against Scala <code>6.0.3</code> in <code>AuditReadinessParitySpec</code> — plus 1-click <strong>Storage-Rent Refresh / Top-Up (<code>0 B</code> proof, 0 leaves burned)</strong> and <strong>WebCrypto AES-256-GCM</strong> encrypted backup/restore!
+          Generate your <strong>own</strong> 32-byte WOTS+ master seed locally in your browser (via <code>crypto.getRandomValues</code>, never transmitted).
+          Choose among compiled <code>v2-hardened</code> <strong>L5-256 default</strong> (<code>1,456 B</code> 16-leaf, <code>1,460 B</code> 64-leaf, <code>1,931 B</code> Hybrid Escape) or <strong>L1-128</strong> cost-curve Sigma v6 templates (all verified byte-for-byte against Scala <code>6.0.3</code> in <code>AuditReadinessParitySpec</code>), plus solo 3-year <strong>Storage-Rent Refresh (canonical miner fee, <code>0 B</code> proof, 0 leaves burned)</strong> and <strong>WebCrypto AES-256-GCM</strong> encrypted backup/restore with ErgoTree-hash AAD binding.
         </p>
         <div class="grid-3" style="margin-bottom:10px;">
           <div>
-            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Vault Profile (Compiled Sigma v6 Template):</strong></label>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Vault Profile (Compiled Sigma v6 <code>v2-hardened</code>):</strong></label>
             <select id="qvPersonalProfile">
-              <option value="HASH_L1_D4">Single-Device Hash L1-128 · 16 leaves (1,380 B)</option>
-              <option value="HASH_L1_D6">Single-Device Hash L1-128 · 64 leaves (1,384 B)</option>
-              <option value="HYBRID_L1_D4">Hybrid Escape Vault L1-128 · 16 leaves + 720b timelock (1,842 B)</option>
+              <option value="HASH_L5_D4">Single-Device Hash L5-256 (Default, 256-bit hash) · 16 leaves (1,456 B)</option>
+              <option value="HASH_L5_D6">Single-Device Hash L5-256 (Default, 256-bit hash) · 64 leaves (1,460 B)</option>
+              <option value="HYBRID_L5_D4">Hybrid Escape Vault L5-256 · 16 leaves + 720b timelock (1,931 B)</option>
+              <option value="HASH_L1_D4">Single-Device Hash L1-128 (128-bit cost curve) · 16 leaves (1,472 B)</option>
+              <option value="HASH_L1_D6">Single-Device Hash L1-128 (128-bit cost curve) · 64 leaves (1,476 B)</option>
+              <option value="HYBRID_L1_D4">Hybrid Escape Vault L1-128 (128-bit cost curve) · 16 leaves (1,949 B)</option>
             </select>
           </div>
           <div>
-            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Your Local Browser WOTS+ Seed (32 B hex — Testnet Only):</strong></label>
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Your Local Browser WOTS+ Seed (32 B hex - Testnet Only):</strong></label>
             <input type="text" id="qvPersonalSeed" />
           </div>
           <div>
@@ -514,8 +519,11 @@
             </div>
           </div>
           <div>
-            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Vault Input BoxId (for Spend / Storage-Rent Top-Up):</strong></label>
-            <input type="text" id="qvPersonalVaultBoxId" placeholder="Auto-filled after Lock or paste boxId" />
+            <label class="sub" style="display:block;margin-bottom:4px;"><strong>Vault Input BoxId &amp; Creation Height (for Spend / Solo Refresh):</strong></label>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="qvPersonalVaultBoxId" placeholder="Auto-filled after Lock or paste boxId" style="flex:1;" />
+              <input type="number" id="qvPersonalCreationHeight" placeholder="creationH" min="0" style="width:110px;" title="Live input box creationHeight (enforces mature-box guard)" />
+            </div>
           </div>
         </div>
         <div id="qvPersonalSummary" class="stage-box mono" style="font-size:0.79rem;margin-bottom:10px;"></div>
@@ -524,13 +532,13 @@
           <button class="btn success" id="qvMintLockBtn">1. Mint &amp; Lock Personal PQ Vault (Nautilus Testnet)</button>
           <button class="btn info" id="qvMintJsonBtn">1b. Export Lock EIP-12 JSON (Offline)</button>
           <button class="btn primary" id="qvSpendPersonalBtn">2. Sign Spend / PQ Veto (0 B Schnorr WOTS+) JSON</button>
-          <button class="btn" id="qvRentTopUpBtn" style="border-color:rgba(34,197,94,0.55);color:#86efac;">3. Build Storage-Rent Refresh / +0.10 tERG Top-Up (0 B, 0 Leaf Burned)</button>
+          <button class="btn" id="qvRentTopUpBtn" style="border-color:rgba(34,197,94,0.55);color:#86efac;">3. Build Solo 3-Year Storage-Rent Refresh (0 B, 0 Leaf Burned)</button>
           <button class="btn" id="qvBroadcastPersonalBtn">4. Broadcast Signed Tx to Node API</button>
         </div>
         <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.7);border:1px solid rgba(167,139,250,0.4);">
           <div style="font-size:0.83rem;margin-bottom:8px;">
             <strong style="color:var(--purple);">Encrypted Browser Keystore (WebCrypto <code>AES-256-GCM</code> + <code>PBKDF2-SHA256</code> 200,000 iter):</strong>
-            <span style="color:var(--amber);">⚠ Stateful OTS warning: always sync <code>nextLeafIndex</code> from on-chain <code>R4/R6</code> after restoring a backup!</span>
+            <span style="color:var(--amber);">Stateful OTS rule: maintain a local next-safe-leaf high-water mark. STOP and refuse to sign if on-chain <code>R4</code> (or Hybrid <code>R6</code>) is below your local mark or if an unconfirmed spend is still pending; sign only a reconciled, unreserved chain index.</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
             <input type="password" id="qvKeystorePass" placeholder="Passphrase (min 8 chars)" style="max-width:240px;" />
@@ -554,8 +562,8 @@
           <div>
             <label class="sub" style="display:block;margin-bottom:4px;"><strong>Security Tier (Compiled Sigma v6 Tree):</strong></label>
             <select id="txTier">
-              <option value="L1-128">Single-Device Hash Vault L1-128 (560 B sig · 1.14% block)</option>
-              <option value="L5-256">Single-Device Hash Vault L5-256 (2,144 B sig · 2.08% block)</option>
+              <option value="L5-256" selected>Single-Device Hash Vault L5-256 (Default · 2,144 B sig)</option>
+              <option value="L1-128">Single-Device Hash Vault L1-128 (Cost Curve · 560 B sig)</option>
             </select>
           </div>
           <div>
@@ -577,12 +585,11 @@
     </section>
 
     <footer>
-      <strong>Scope &amp; Verification:</strong> All benchmarks measured on <code>org.scorexfoundation:sigma-state:6.0.3</code>
-      (<code>treeVersion = 3</code>) with <strong>21/21</strong> Scala tests green across 7 suites, <strong>16/16</strong> contracts byte-for-byte verified against official
-      <code>ergo-6.0.3.jar</code>, <strong>4/4</strong> compiled browser templates scanned with <code>ergo-redteam-lab v0.5.0</code> (<code>0 ERROR</code> — see <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/SECURITY_AUDIT_PACK.md" target="_blank" rel="noopener" style="color:var(--blue);"><code>SECURITY_AUDIT_PACK.md</code></a>),
-      4/4 live Ergo Testnet proofs mined in Blocks <code>#670,037</code> &amp; <code>#670,787</code>, official Bitcoin BIP-340 vectors #0 &amp; #1 verified, and end-to-end <strong>Pure-JS Browser Tx SDK → Scala <code>SigmaPropVerifier</code></strong>
-      proven on L1-128 (16 &amp; 64 leaves), Hybrid Escape PQ Veto, Storage-Rent Refresh, and L5-256 in CI.
-      Research reference implementation (MIT, Copyright &copy; 2026 A. Shannon) — not externally audited for live mainnet custody.
+      <strong>Scope &amp; Verification:</strong> Benchmarks measured on <code>org.scorexfoundation:sigma-state:6.0.3</code>
+      (<code>treeVersion = 3</code>) across the Scala test suite and Pure-JS SDK parity harness (see <code>README.md</code> and
+      <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/SECURITY_AUDIT_PACK.md" target="_blank" rel="noopener" style="color:var(--blue);"><code>SECURITY_AUDIT_PACK.md</code></a>
+      for exact current pass counts, deterministic <code>n = 32</code> mainnet node-cost projections, and historical pre-hardening Block <code>#670,037</code> / <code>#670,787</code> testnet records).
+      Research reference implementation (MIT, Copyright &copy; 2026 A. Shannon); not externally audited for live mainnet custody.
     </footer>
   </div>
 
@@ -592,33 +599,35 @@
   <script>
     const PQ = window.ErgoPqBlake2b;
 
-    // --- TAB 1: REAL MEASURED SIGMA v6 BENCHMARKS (ALL 10 ARCHITECTURES) ---
+    // --- TAB 1: DETERMINISTIC MEASURED SIGMA v6 v2-HARDENED BENCHMARKS (ALL 10 ARCHITECTURES) ---
     const DATA = [
-      { label: "Single-Device Hash — Rent Refresh",       cost: 169,   ext: 0,    tree: 1372, color: "#22c55e" },
-      { label: "Dynamic Unlimited DAO — Rent Refresh",    cost: 189,   ext: 0,    tree: 2666, color: "#22c55e" },
-      { label: "Inheritance Vault — 0-Sig Finalize",      cost: 190,   ext: 0,    tree: 2113, color: "#22c55e" },
-      { label: "Eltoo Payment Channel — 0-Sig Finalize",  cost: 243,   ext: 0,    tree: 2312, color: "#38bdf8" },
-      { label: "Commit-Reveal Vault — Tx2 Reveal",        cost: 364,   ext: 39,   tree: 887,  color: "#22c55e" },
-      { label: "Hybrid Escape — Normal proveDlog",        cost: 902,   ext: 0,    tree: 1810, color: "#38bdf8" },
-      { label: "Atomic Swap Escrow — Claim (L1-128)",     cost: 10959, ext: 616,  tree: 890,  color: "#38bdf8" },
-      { label: "Multi-Device Hash — Spend (L1-128)",      cost: 11576, ext: 819,  tree: 1524, color: "#a78bfa" },
-      { label: "Inheritance Vault — Heartbeat (L1-128)",  cost: 11626, ext: 750,  tree: 2113, color: "#ff6b35" },
-      { label: "Single-Device Hash — Spend (L1-128)",     cost: 12720, ext: 748,  tree: 1388, color: "#ff6b35" },
-      { label: "Single-Device Hash — Spend (L3-192)",     cost: 17084, ext: 1500, tree: 1420, color: "#ff6b35" },
-      { label: "Atomic Swap Escrow — Claim (L5-256)",     cost: 18856, ext: 2216, tree: 892,  color: "#38bdf8" },
-      { label: "Hybrid Escape — EMERGENCY PQ Escape",     cost: 20001, ext: 2508, tree: 1810, color: "#ef4444" },
-      { label: "Multi-Device Hash — Spend (L5-256)",      cost: 20698, ext: 2579, tree: 1508, color: "#a78bfa" },
-      { label: "Single-Device Hash — Spend (L5-256)",     cost: 21136, ext: 2508, tree: 1372, color: "#ff6b35" },
-      { label: "Inheritance Vault — Heartbeat (L5-256)",  cost: 21424, ext: 2510, tree: 2095, color: "#ff6b35" },
-      { label: "Eltoo Payment Channel — Supersede (L1)",  cost: 22915, ext: 1499, tree: 2312, color: "#38bdf8" },
-      { label: "Eltoo Payment Channel — CoopClose (L1)",  cost: 23777, ext: 1499, tree: 2312, color: "#38bdf8" },
-      { label: "Fixed 2-of-3 DAO — Spend (L1-128)",       cost: 23841, ext: 1487, tree: 1729, color: "#f59e0b" },
-      { label: "Dynamic Unlimited DAO — Spend (L1-128)",  cost: 23882, ext: 2016, tree: 2666, color: "#a78bfa" },
-      { label: "Fixed 2-of-3 DAO — Spend (L3-192)",       cost: 33284, ext: 2991, tree: 1769, color: "#f59e0b" },
-      { label: "3-of-5 Bridge Guard — Release (L1-128)",  cost: 35435, ext: 2228, tree: 1802, color: "#22c55e" },
-      { label: "Eltoo Payment Channel — CoopClose (L5)",  cost: 40646, ext: 5019, tree: 2294, color: "#38bdf8" },
-      { label: "Dynamic Unlimited DAO — Spend (L5-256)",  cost: 40671, ext: 5468, tree: 2648, color: "#a78bfa" },
-      { label: "3-of-5 Bridge Guard — Release (L3-192)",  cost: 50602, ext: 4484, tree: 1842, color: "#22c55e" }
+      { label: "Inheritance Vault - 0-Sig Finalize",      cost: 205,   ext: 0,    tree: 2217, color: "#22c55e" },
+      { label: "Single-Device Hash - Solo Rent Refresh",  cost: 217,   ext: 0,    tree: 1464, color: "#22c55e" },
+      { label: "Dynamic Unlimited DAO - Rent Refresh",    cost: 223,   ext: 0,    tree: 2755, color: "#22c55e" },
+      { label: "Eltoo Payment Channel - 0-Sig Finalize",  cost: 251,   ext: 0,    tree: 2308, color: "#38bdf8" },
+      { label: "VaultDepositBox (L5) - Merge Sweep",      cost: 252,   ext: 0,    tree: 473,  color: "#22c55e" },
+      { label: "Commit-Reveal Vault - Tx2 Reveal",        cost: 368,   ext: 39,   tree: 998,  color: "#22c55e" },
+      { label: "Hybrid Escape - Normal proveDlog",        cost: 925,   ext: 0,    tree: 1939, color: "#38bdf8" },
+      { label: "Atomic Swap Escrow - Claim (L1-128)",     cost: 11582, ext: 616,  tree: 890,  color: "#38bdf8" },
+      { label: "Multi-Device Hash - Spend (L1-128)",      cost: 11587, ext: 819,  tree: 1612, color: "#a78bfa" },
+      { label: "Inheritance Vault - Heartbeat (L1-128)",  cost: 11855, ext: 750,  tree: 2235, color: "#ff6b35" },
+      { label: "Single-Device Hash - Spend (L1-128)",     cost: 11907, ext: 748,  tree: 1480, color: "#ff6b35" },
+      { label: "Single-Device Hash - Spend (L3-192)",     cost: 16701, ext: 1500, tree: 1518, color: "#ff6b35" },
+      { label: "Atomic Swap Escrow - Claim (L5-256)",     cost: 19039, ext: 2216, tree: 892,  color: "#38bdf8" },
+      { label: "Multi-Device Hash - Spend (L5-256)",      cost: 19785, ext: 2579, tree: 1594, color: "#a78bfa" },
+      { label: "Single-Device Hash - Spend (L5-256)",     cost: 20426, ext: 2508, tree: 1464, color: "#ff6b35" },
+      { label: "Inheritance Vault - Heartbeat (L5-256)",  cost: 20906, ext: 2510, tree: 2217, color: "#ff6b35" },
+      { label: "Hybrid Escape - EMERGENCY PQ Escape",     cost: 21186, ext: 2508, tree: 1939, color: "#ef4444" },
+      { label: "Eltoo Payment Channel - CoopClose (L1)",  cost: 22555, ext: 1499, tree: 2326, color: "#38bdf8" },
+      { label: "Eltoo Payment Channel - Supersede (L1)",  cost: 22929, ext: 1499, tree: 2326, color: "#38bdf8" },
+      { label: "Fixed 2-of-3 DAO - Spend (L1-128)",       cost: 23241, ext: 1487, tree: 1828, color: "#f59e0b" },
+      { label: "Stub-Tree XMSS-1024 - Spend (L5-256)",    cost: 23392, ext: 3722, tree: 64,   color: "#22c55e" },
+      { label: "Dynamic Unlimited DAO - Spend (L1-128)",  cost: 23711, ext: 2016, tree: 2773, color: "#a78bfa" },
+      { label: "Fixed 2-of-3 DAO - Spend (L3-192)",       cost: 32453, ext: 2991, tree: 1868, color: "#f59e0b" },
+      { label: "3-of-5 Bridge Guard - Release (L1-128)",  cost: 36284, ext: 2228, tree: 1901, color: "#22c55e" },
+      { label: "Eltoo Payment Channel - CoopClose (L5)",  cost: 40286, ext: 5019, tree: 2308, color: "#38bdf8" },
+      { label: "Dynamic Unlimited DAO - Spend (L5-256)",  cost: 43189, ext: 5468, tree: 2755, color: "#a78bfa" },
+      { label: "3-of-5 Bridge Guard - Release (L3-192)",  cost: 51216, ext: 4484, tree: 1941, color: "#22c55e" }
     ];
 
     let activeMetric = "cost";
@@ -627,7 +636,7 @@
       document.getElementById("chartArea").innerHTML = DATA.map(d => {
         const v = d[activeMetric];
         const pct = Math.max(1.5, Math.min(100, (v / maxVal) * 100));
-        const txt = activeMetric === "cost" ? `${(v / 10000).toFixed(2)}% (${v.toLocaleString()})` : `${v.toLocaleString()} B`;
+        const txt = activeMetric === "cost" ? `${((v * 100) / 8001091).toFixed(3)}% (${v.toLocaleString()})` : `${v.toLocaleString()} B`;
         return `<div class="bar-row"><div>${d.label}</div><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${d.color};"></div></div><div class="bar-val">${txt}</div></div>`;
       }).join("");
     }
@@ -669,7 +678,7 @@
       const vEl = document.getElementById("wotsVerdict");
       if (d1.every((v, i) => v === d2[i])) {
         vEl.style.color = "var(--amber)";
-        vEl.textContent = "Identical message — edit the Attacker box to test a forgery!";
+        vEl.textContent = "Identical message - edit the Attacker box to test a forgery!";
       } else {
         vEl.style.color = "var(--green)";
         vEl.textContent = `FORGERY IMPOSSIBLE (Real Blake2b-256): ${drops}/35 chains dropped (red) → must invert Blake2b-256 backwards!`;
@@ -712,13 +721,13 @@
       const box = document.getElementById("escState");
       if (escPhase === "resting") {
         box.className = "stage-box safe";
-        box.innerHTML = `<strong>STATE 0 — RESTING (Hybrid Escape Vault):</strong> 1,000 ERG + Vault NFT safely held.<br/><span class="sub">Hot key: secp256k1 · Offline Panic Key: L5-256 XMSS (1,024 leaves) · Normal day cost: 0.09%</span>`;
+        box.innerHTML = `<strong>STATE 0 - RESTING (Hybrid Escape Vault):</strong> 1,000 ERG + Vault NFT safely held.<br/><span class="sub">Hot key: secp256k1 · Offline Panic Key: L5-256 XMSS (1,024 leaves) · Normal day script cost: 875 / 925 (0.011% of 8M)</span>`;
       } else if (escPhase === "armed") {
         box.className = "stage-box alert";
-        box.innerHTML = `<strong>STATE 1 — ALERT! UNAUTHORIZED secp256k1 DRAIN DETECTED:</strong> 1,000 ERG TRAPPED in 720-block (~24h) staging box!<br/><span class="sub">Thief forged proveDlog (cost: 868), but the Hybrid Escape Vault forces 100% of ERG to remain locked until HEIGHT >= +720. Watchtower sees rogue digest in R9!</span>`;
+        box.innerHTML = `<strong>STATE 1 - ALERT! UNAUTHORIZED secp256k1 DRAIN DETECTED:</strong> 1,000 ERG TRAPPED in 720-block (~24h) staging box!<br/><span class="sub">Thief forged proveDlog (script cost: 875), but the Hybrid Escape Vault forces 100% of ERG to remain locked until HEIGHT >= +720. Watchtower sees rogue digest in R9!</span>`;
       } else {
         box.className = "stage-box safe";
-        box.innerHTML = `<strong>RESCUED — FUNDS IN SINGLE-DEVICE HASH VAULT:</strong> 1,000 ERG teleported to a pure hash-only Single-Device Hash Vault (L5-256)!<br/><span class="sub">Branch 3 fired at block +3 (717 blocks before unlock), 0 B Schnorr proof, cost 20,001 (2.00% of 1M block). Thief gets 0 nanoERG!</span>`;
+        box.innerHTML = `<strong>RESCUED - FUNDS IN SINGLE-DEVICE HASH VAULT:</strong> 1,000 ERG moved to a pure hash-only Single-Device Hash Vault (L5-256)!<br/><span class="sub">Branch 3 fired at block +3 (717 blocks before unlock, subject to block inclusion), 0 B Schnorr proof, script cost 21,186 (0.265% of 8M block). Thief gets 0 nanoERG!</span>`;
       }
       if (logLine) {
         const lg = document.getElementById("escLog");
@@ -727,9 +736,9 @@
       }
     }
     document.getElementById("escReset").addEventListener("click", () => { escPhase = "resting"; document.getElementById("escLog").textContent = ""; renderEsc("[Block 1,500,000] Hybrid Escape Vault initialized: 1,000 ERG locked (R5=0 Resting)."); });
-    document.getElementById("escHack").addEventListener("click", () => { if (escPhase !== "resting") return renderEsc("[Info] Reset first."); escPhase = "armed"; renderEsc("[Block 1,500,000] THIEF compromises secp256k1 key & submits Branch 1 Arm (cost=868) -> 1,000 ERG TRAPPED 720 blocks!"); });
+    document.getElementById("escHack").addEventListener("click", () => { if (escPhase !== "resting") return renderEsc("[Info] Reset first."); escPhase = "armed"; renderEsc("[Block 1,500,000] THIEF compromises secp256k1 key & submits Branch 1 Arm (script cost=875) -> 1,000 ERG TRAPPED 720 blocks!"); });
     document.getElementById("escEarly").addEventListener("click", () => { if (escPhase !== "armed") return renderEsc("[Info] Arm first."); renderEsc("[Block 1,500,005] THIEF attempts Branch 2 Execute early -> REJECTED by consensus (HEIGHT < R8)!"); });
-    document.getElementById("escVeto").addEventListener("click", () => { if (escPhase !== "armed") return renderEsc("[Info] Arm first."); escPhase = "rescued"; renderEsc("[Block 1,500,003] WATCHTOWER fires Branch 3 Instant WOTS+ Veto (0B Schnorr, cost=20,001) -> 1,000 ERG SAFE in Single-Device Hash Vault!"); });
+    document.getElementById("escVeto").addEventListener("click", () => { if (escPhase !== "armed") return renderEsc("[Info] Arm first."); escPhase = "rescued"; renderEsc("[Block 1,500,003] WATCHTOWER fires Branch 3 PQ WOTS+ Veto (0B Schnorr, script cost=21,186 / 0.265% of 8M) -> 1,000 ERG SAFE in Single-Device Hash Vault!"); });
     renderEsc("[Block 1,500,000] Hybrid Escape Vault initialized: 1,000 ERG locked (R5=0 Resting).");
 
     // --- TAB 4A: VAULT H DYNAMIC AVL+ PQ DAO ---
@@ -761,26 +770,26 @@
     document.getElementById("daoSpendBtn").addEventListener("click", () => {
       if (daoErg < 500) return renderDao("[Info] Reset DAO to refill balance.");
       daoMembers.get(100).leaf++; daoMembers.get(200).leaf++; daoErg -= 500;
-      renderDao("[ACCEPTED · Action 0 Spend] #100 + #200 disbursed 500 ERG -> AvlTree.update incremented both counters (L1-128 cost ~25,138 / 2.51%)!");
+      renderDao("[ACCEPTED · Action 0 Spend] #100 + #200 disbursed 500 ERG -> AvlTree.update incremented both counters (L1-128 script=23,711 / 0.296% of 8M; L5=43,189)!");
     });
     document.getElementById("daoAddBtn").addEventListener("click", () => {
       if (daoMembers.has(9999)) return renderDao("[REJECTED · Action 1] Guardian #9999 already exists (AvlTree.insert rejects duplicate key!).");
       daoMembers.get(100).leaf++; daoMembers.get(200).leaf++;
       daoMembers.set(9999, { epoch: 1, leaf: 0 });
-      renderDao("[ACCEPTED · Action 1 Add] #100 + #200 inserted Guardian #9999 at leaf 0 -> R5 memberCount +1 (L1-128 cost ~24,058 / 2.41%)!");
+      renderDao("[ACCEPTED · Action 1 Add] #100 + #200 inserted Guardian #9999 at leaf 0 -> R5 memberCount +1 (L1-128 script=23,257 / 0.291% of 8M; L5=41,692)!");
     });
     document.getElementById("daoRevokeBtn").addEventListener("click", () => {
       if (!daoMembers.has(300)) return renderDao("[Info] Guardian #300 is already revoked.");
       if (daoMembers.size <= 2) return renderDao("[REJECTED] Consensus forbids revoking below 2-of-N threshold!");
       daoMembers.get(100).leaf++; daoMembers.get(200).leaf++;
       daoMembers.delete(300); daoRevoked.add(300);
-      renderDao("[ACCEPTED · Action 2 Revoke] #100 + #200 removed compromised Guardian #300 via AvlTree.remove (L1-128 cost ~23,458 / 2.35%)!");
+      renderDao("[ACCEPTED · Action 2 Revoke] #100 + #200 removed compromised Guardian #300 via AvlTree.remove (L1-128 script=23,696 / 0.296% of 8M; L5=41,728)!");
     });
     document.getElementById("daoRotateBtn").addEventListener("click", () => {
       const g100 = daoMembers.get(100);
       g100.epoch++; g100.leaf = 0;
       daoMembers.get(200).leaf++;
-      renderDao(`[ACCEPTED · Action 3 Rotate] Guardian #100 rotated to fresh 1,024-key XMSS Root v${g100.epoch} (leaf reset → 0, L1-128 cost ~23,894)!`);
+      renderDao(`[ACCEPTED · Action 3 Rotate] Guardian #100 rotated to fresh 1,024-key XMSS Root v${g100.epoch} (leaf reset -> 0, L1-128 script=25,192 / 0.315% of 8M; L5=42,312)!`);
     });
     document.getElementById("daoEvilBtn").addEventListener("click", () => {
       if (daoMembers.has(300)) return renderDao("[Hint] Revoke Guardian #300 first (Action 2), then test the attack!");
@@ -800,7 +809,7 @@
     }
     window.spendAvl = function(device, leaf) {
       if (avlSet.has(leaf)) updateAvlView(`[REJECTED] ${device} tried leaf #${leaf} -> AvlTree.insert() returned None (replay blocked at consensus)!`);
-      else { avlSet.add(leaf); updateAvlView(`[ACCEPTED] ${device} spent leaf #${leaf} out-of-order -> real Blake2b AVL+ digest updated (L1-128 ~1.18%)!`); }
+      else { avlSet.add(leaf); updateAvlView(`[ACCEPTED] ${device} spent leaf #${leaf} out-of-order -> real Blake2b AVL+ digest updated (L1-128 script=11,587 / 0.145% of 8M; L5=19,785)!`); }
     };
     document.getElementById("avlReset").addEventListener("click", () => { avlSet = new Set(); document.getElementById("avlLog").textContent = ""; updateAvlView("[Init] Fresh InsertOnly AvlTree (keyLength=32, valueLength=1, flags=0x01)."); });
     updateAvlView("[Init] Fresh InsertOnly AvlTree (keyLength=32, valueLength=1, flags=0x01).");
@@ -824,11 +833,11 @@
       const st = document.getElementById("chStage");
       if (chStatus === "open") {
         st.className = "stage-box safe";
-        st.innerHTML = `<strong>STATUS 0 — OPEN CHANNEL:</strong> Off-chain latest state <code>seq = #${chSeq}</code> (Alice ${chAlice} ERG / Bob ${chBob} ERG).<br/><span class="sub">Zero L1 transactions spent on off-chain payments! Reserved leaf #1023 ready for 1-block Cooperative Close.</span>`;
+        st.innerHTML = `<strong>STATUS 0 - OPEN CHANNEL:</strong> Off-chain latest state <code>seq = #${chSeq}</code> (Alice ${chAlice} ERG / Bob ${chBob} ERG).<br/><span class="sub">Zero L1 transactions spent on off-chain payments; reserved leaf #1023 ready for Cooperative Close.</span>`;
       } else if (chStatus === "contested") {
         const isStale = chOnChainSeq < chSeq;
         st.className = isStale ? "stage-box alert" : "stage-box info";
-        st.innerHTML = `<strong>STATUS 1 — CONTESTED (144-block dispute window):</strong> On-chain claimed <code>seq = #${chOnChainSeq}</code> (Alice ${chOnChainA} / Bob ${chOnChainB}) · True latest off-chain <code>seq = #${chSeq}</code> (Alice ${chAlice} / Bob ${chBob}).<br/><span class="sub">${isStale ? "ALERT! Stale state broadcast — Watchtower can fire Eltoo Supersede (mode=2) to overwrite it!" : "Latest honest state locked on-chain! Waiting for timeout -> 0-signature Finalize (0.02% cost)."}</span>`;
+        st.innerHTML = `<strong>STATUS 1 - CONTESTED (144-block dispute window):</strong> On-chain claimed <code>seq = #${chOnChainSeq}</code> (Alice ${chOnChainA} / Bob ${chOnChainB}) · True latest off-chain <code>seq = #${chSeq}</code> (Alice ${chAlice} / Bob ${chBob}).<br/><span class="sub">${isStale ? "ALERT! Stale state broadcast - Watchtower can fire Eltoo Supersede (mode=2) to overwrite it!" : "Latest honest state locked on-chain; waiting for timeout -> 0-signature Finalize (251 script units / 0.003% of 8M)."}</span>`;
       } else {
         st.className = "stage-box safe";
         st.innerHTML = `<strong>CLOSED &amp; SETTLED ON ERGO L1:</strong> Alice received <strong>${dispA} ERG</strong> · Bob received <strong>${dispB} ERG</strong> (Channel NFT burned/released).`;
@@ -850,25 +859,25 @@
     document.getElementById("chCoopBtn").addEventListener("click", () => {
       if (chStatus === "closed") return renderChannel("[Info] Already closed.");
       chOnChainA = chAlice; chOnChainB = chBob; chStatus = "closed";
-      renderChannel(`[L1 ACCEPTED · Mode 0 CoopClose] Reserved leaf #1023 settled instantly in 1 block (L1-128 cost=22,322 / 2.23%)!`);
+      renderChannel(`[L1 ACCEPTED · Mode 0 CoopClose] Reserved leaf #1023 settled (L1-128 script=22,555 / 0.282% of 8M; L5=40,286)!`);
     });
     document.getElementById("chCheatBtn").addEventListener("click", () => {
       if (chStatus !== "open") return renderChannel("[Info] Reset channel to Open first.");
       if (chSeq === 0) return renderChannel("[Hint] Make at least 1 off-chain payment first so Alice has an older state to cheat with!");
       const old = chHistory[0];
       chStatus = "contested"; chOnChainSeq = old.seq; chOnChainA = old.a; chOnChainB = old.b;
-      renderChannel(`[L1 ALERT · Mode 1 Unilateral] Alice broadcast STALE state seq=#${old.seq} (Alice ${old.a} / Bob ${old.b})! Funds locked 144 blocks (cost=22,906)!`);
+      renderChannel(`[L1 ALERT · Mode 1 Unilateral] Alice broadcast STALE state seq=#${old.seq} (Alice ${old.a} / Bob ${old.b})! Funds locked 144 blocks (L1-128 script=22,918 / 0.286% of 8M; L5=41,876)!`);
     });
     document.getElementById("chSuperBtn").addEventListener("click", () => {
       if (chStatus !== "contested") return renderChannel("[Info] Trigger a stale Unilateral Close first!");
       if (chOnChainSeq >= chSeq) return renderChannel("[Info] On-chain state is already the latest state.");
       chOnChainSeq = chSeq; chOnChainA = chAlice; chOnChainB = chBob;
-      renderChannel(`[L1 WATCHTOWER · Mode 2 Eltoo Supersede] Broadcast newer co-signed seq=#${chSeq} -> OVERWROTE Alice's cheat cleanly (cost=22,915 / 2.29%)!`);
+      renderChannel(`[L1 WATCHTOWER · Mode 2 Eltoo Supersede] Broadcast newer co-signed seq=#${chSeq} -> OVERWROTE Alice's cheat cleanly (L1-128 script=22,929 / 0.287% of 8M; L5=40,755)!`);
     });
     document.getElementById("chFinalBtn").addEventListener("click", () => {
       if (chStatus !== "contested") return renderChannel("[Info] Channel must be in Contested state to Timeout Finalize.");
       chStatus = "closed";
-      renderChannel(`[L1 ACCEPTED · Timeout Finalize] Contest window elapsed -> settled with ZERO WOTS+ signatures (0 B ext, cost=243 / 0.02%)!`);
+      renderChannel(`[L1 ACCEPTED · Timeout Finalize] Contest window elapsed -> settled with ZERO WOTS+ signatures (0 B ext, script=251 / 0.003% of 8M)!`);
     });
     document.getElementById("chResetBtn").addEventListener("click", resetChannel);
     resetChannel();
@@ -884,24 +893,24 @@
       const el = document.getElementById("inhState");
       if (inhStatus === "active") {
         el.className = "stage-box safe";
-        el.innerHTML = `<strong>STATUS 0 — OWNER ALIVE:</strong> 5,000 ERG protected · Will v${inhWillVer} · Last Check-In: block <code>${inhLastCheck.toLocaleString()}</code> · Owner leaf #${inhOwnerLeaf} / Heir leaf #${inhHeirLeaf}.`;
+        el.innerHTML = `<strong>STATUS 0 - OWNER ALIVE:</strong> 5,000 ERG protected · Will v${inhWillVer} · Last Check-In: block <code>${inhLastCheck.toLocaleString()}</code> · Owner leaf #${inhOwnerLeaf} / Heir leaf #${inhHeirLeaf}.`;
       } else if (inhStatus === "claiming") {
         el.className = "stage-box alert";
-        el.innerHTML = `<strong>STATUS 1 — HEIR CLAIM PENDING (30-DAY GRACE VETO WINDOW):</strong> Owner silent &gt; 1 year! Owner can still veto in 1 block (1.24%), or after 21,600 blocks anyone finalizes with <strong>0 signatures (0.02%)</strong>.`;
+        el.innerHTML = `<strong>STATUS 1 - HEIR CLAIM PENDING (30-DAY GRACE VETO WINDOW):</strong> Owner silent &gt; 1 year! Owner can still veto (12,058 script L1 / 20,513 L5, subject to block inclusion), or after 21,600 blocks anyone finalizes with <strong>0 signatures (205 script / 0.003% of 8M)</strong>.`;
       } else {
         el.className = "stage-box info";
-        el.innerHTML = `<strong>INHERITANCE FINALIZED:</strong> 5,000 ERG distributed to Heir v${inhWillVer}'s committed outputs — <strong>0 WOTS+ signatures, 0 B extension, 190 block cost (0.02%)!</strong>`;
+        el.innerHTML = `<strong>INHERITANCE FINALIZED:</strong> 5,000 ERG distributed to Heir v${inhWillVer}'s committed outputs - <strong>0 WOTS+ signatures, 0 B extension, 205 script units (0.003% of 8M)!</strong>`;
       }
       if (msg) { const lg = document.getElementById("inhLog"); lg.textContent += msg + "\n"; lg.scrollTop = lg.scrollHeight; }
     }
     document.getElementById("inhHeartbeat").addEventListener("click", () => {
       if (inhStatus === "finalized") return renderInh("[Info] Reset Inheritance Vault first.");
       inhStatus = "active"; inhOwnerLeaf++; inhWillVer++; inhLastCheck += 50000;
-      renderInh(`[ACCEPTED] Owner signed heartbeat (leaf #${inhOwnerLeaf - 1}) & rotated Will -> v${inhWillVer}, lastCheckIn=${inhLastCheck.toLocaleString()} (L1-128 cost=11,626 / 1.16%)!`);
+      renderInh(`[ACCEPTED] Owner signed heartbeat (leaf #${inhOwnerLeaf - 1}) & rotated Will -> v${inhWillVer}, lastCheckIn=${inhLastCheck.toLocaleString()} (L1-128 script=11,855 / 0.148% of 8M; L5=20,906)!`);
     });
     document.getElementById("inhRent").addEventListener("click", () => {
       if (inhStatus !== "active") return renderInh("[Info] Rent refresh runs in Active state only.");
-      renderInh(`[ACCEPTED] Permissionless 3-yr Rent Refresh (cost=296): creationHeight refreshed while lastCheckInHeight stays strictly locked at ${inhLastCheck.toLocaleString()}!`);
+      renderInh(`[ACCEPTED] Permissionless 3-yr Rent Refresh (script=329 / 0.004% of 8M): creationHeight refreshed while lastCheckInHeight stays strictly locked at ${inhLastCheck.toLocaleString()}!`);
     });
     document.getElementById("inhEarlyClaim").addEventListener("click", () => {
       if (inhStatus !== "active") return renderInh("[Info] Reset to Active first.");
@@ -910,29 +919,29 @@
     document.getElementById("inhClaim").addEventListener("click", () => {
       if (inhStatus !== "active") return renderInh("[Info] Must be Active to initiate claim.");
       inhStatus = "claiming"; inhHeirLeaf++;
-      renderInh(`[ALERT · STATUS 0 -> 1] 1 year elapsed! Heir v${inhWillVer} signed Claim (cost=11,873) -> 30-day grace veto window opened!`);
+      renderInh(`[ALERT · STATUS 0 -> 1] 1 year elapsed! Heir v${inhWillVer} signed Claim (L1-128 script=12,711 / 0.159% of 8M; L5=20,926) -> 30-day grace veto window opened!`);
     });
     document.getElementById("inhVeto").addEventListener("click", () => {
       if (inhStatus !== "claiming") return renderInh("[Info] Initiate an Heir Claim first to test Owner Veto.");
       inhStatus = "active"; inhOwnerLeaf++; inhLastCheck += 263000;
-      renderInh(`[VETOED IN 1 BLOCK!] Owner returned during 30-day grace -> cancelled claim & refreshed heartbeat (cost=12,435 / 1.24%)!`);
+      renderInh(`[VETOED!] Owner returned during 30-day grace -> cancelled claim & refreshed heartbeat (L1-128 script=12,058 / 0.151% of 8M; L5=20,513)!`);
     });
     document.getElementById("inhFinalize").addEventListener("click", () => {
       if (inhStatus !== "claiming") return renderInh("[Info] Initiate an Heir Claim first.");
       inhStatus = "finalized";
-      renderInh(`[FINALIZED · 0 SIGNATURES!] 30-day grace expired with zero veto -> committed heir outputs executed (0 B ext, cost=190 / 0.02%)!`);
+      renderInh(`[FINALIZED · 0 SIGNATURES!] 30-day grace expired with zero veto -> committed heir outputs executed (0 B ext, script=205 / 0.003% of 8M)!`);
     });
     document.getElementById("inhReset").addEventListener("click", resetInh);
     resetInh();
 
-    // --- TAB 7: LIVE BROWSER ERGO NODE v6 TX BUILDER (REAL SIGMA v6 SERIALIZATION!) ---
+    // --- TAB 7: LIVE BROWSER ERGO NODE v6 TX BUILDER (REAL SIGMA v6 v2-HARDENED SERIALIZATION!) ---
     const TX_FIXTURES = {
       "L1-128": {
         tierName: "L1-128",
         treeDepth: 4,
         masterSeedHex: "3e36075b41ea2608e67c12ea7f87cc09afc0d3bedbce154665f571c882ecee53",
         vaultNftHex: "bb379b5fb558633c3fb8b6eea3bef4ca1687e34296d8386bbc029a2ace395370",
-        vaultErgoTreeHex: "1be10a760e20bb379b5fb558633c3fb8b6eea3bef4ca1687e34296d8386bbc029a2ace3953700400040004000502040004000400040004000502040a058084af5f04e09e600201010102000402042001000480090480010420040004200200042004800904000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04000404040204200e0f4552474f5f50515f574f54535f5632040004200e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d0400042004000480040420042004200400042004000420040204200400042004000420041e041e100400020406040004020404044004200402042004800404200420042004200400042004000420040402010200042004020420040404020400042004000420010001000100d80ad601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d60491b1a57305d605957204b2a5730600a7d606edededededed720493c27205c2a791b1db630872057307938cb2db63087205730800017202938cb2db6308720573090002730ae6c672050404e6c67205050ed607e4c6a70404d608e4c6a7050ed609edededededed7203720693db630872057201928cc772050199a3730b93e4c672050404720793e4c67205050e7208d802d609c17205d60ac1a7ec9272099a720a730ced92a39a8cc7a701730d927209720ad60ae3000ed1ec720995ededef72097203edede6720ae6e3010ee6e30202d801d60be4e30202959593720b730e730f9593720b7310d801d60c9a72077311ededed8f720c7312720693e4c672050404720c93e4c67205050e72087313d802d60ce4720ad60de4e3010e95edededed93b1720c731493b1720d731593b17208731692720773178f72077318d806d60e8301027319d60fb3b37202720e7a7e720705d610b4720c731a731bd611830f04731c731d731e731f7320732173227323732473257326732773287329732ad612b0831004732b732c732d732e732f7330733173327333733473357336733773387339733a8602b3720e720f733bd901124c4c0ed809d6148c721201d6158c721202d6169c7215733cd6179a7216733dd6189c7217733ed6197eb2b4cbb3b3b3733fb4720c73407341720fb0a57342d901193c0e63cbb38c721901c48c7219027343734472150004d61a958f721973459a721973467219d61b9d721a7347d61c9e721a73488602b4cbb3b4cbb38c721401b07211b472109c721673497218d9011d4c0ed802d61f8c721d02d6208c721d019592721f721bb4cbb3b3720f8302027d7216027d721f027220734a734b7220734c734db07211b4721072189c9a7217734e734fd9011d4c0ed802d61f8c721d02d6208c721d019592721f721cb4cbb3b3720f8302027d7217027d721f027220735073517220735273539a9a8c721402997354721b997355721cd6138c721202938cb073568602b08303047357735873598c721201d901144c0ed802d6168c721402d6179a735a7216b4cbb38c721401b07211b472109c7217735b9c9a7217735c735dd901184c0ed802d61a8c721802d61b8c7218019592721ab28303049e9d7213735e735f9e9d7213736073619e72137362721600b4cbb3b3720f8302027d7217027d721a02721b73637364721b736573667207d901144c4c0ed807d6168c721401d6178c721602d6188c721402d6199d72177367d61ab3b3b38301027368720283020273697d7218027a7e721905d61bb4720d9c7218736a9c9a7218736b736cd61c8c721601860295939e7217736d736eb4cbb3b3721a721b721c736f7370b4cbb3b3721a721c721b737173727219017208737373747375",
+        vaultErgoTreeHex: window.ErgoPqTxSdk.patchTemplateErgoTree("HASH_L1_D4", "bb379b5fb558633c3fb8b6eea3bef4ca1687e34296d8386bbc029a2ace395370"),
         recipientErgoTreeHex: "0b2308cd0291295b42af77f1b2db1a0ab6c17ed2922540ad10603da5a6039f8a7548b524a1",
         inputBoxIdHex: "6309d5870e045110447d963d9671351a11ad61b0479b47d5fd9cd43325cda38f"
       },
@@ -941,13 +950,15 @@
         treeDepth: 4,
         masterSeedHex: "0c25655b413032ba934d9e3345fa83384b90e39e764389a388e23944dcde78a8",
         vaultNftHex: "8926f95fb69e6eeeeb8842386931acf9b256f322314dacc8e0ef61a6282cddc4",
-        vaultErgoTreeHex: "1bd10a740e208926f95fb69e6eeeeb8842386931acf9b256f322314dacc8e0ef61a6282cddc40400040004000502040004000400040004000502040a058084af5f04e09e600201010102000402042001000480220480020440040004200200044004802204000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04200422042404260428042a042c042e04300432043404360438043a043c043e04000404040204400e0f4552474f5f50515f574f54535f5632040004400e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d040004800404200420044004020440041e041e100400020406040004020404048001044004020440048004042004200420042004040201020004400402044004040402010001000100d80ad601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d60491b1a57305d605957204b2a5730600a7d606edededededed720493c27205c2a791b1db630872057307938cb2db63087205730800017202938cb2db6308720573090002730ae6c672050404e6c67205050ed607e4c6a70404d608e4c6a7050ed609edededededed7203720693db630872057201928cc772050199a3730b93e4c672050404720793e4c67205050e7208d802d609c17205d60ac1a7ec9272099a720a730ced92a39a8cc7a701730d927209720ad60ae3000ed1ec720995ededef72097203edede6720ae6e3010ee6e30202d801d60be4e30202959593720b730e730f9593720b7310d801d60c9a72077311ededed8f720c7312720693e4c672050404720c93e4c67205050e72087313d802d60ce4720ad60de4e3010e95edededed93b1720c731493b1720d731593b17208731692720773178f72077318d806d60e8301027319d60fb3b37202720e7a7e720705d610b4720c731a731bd611830f04731c731d731e731f7320732173227323732473257326732773287329732ad612b0832004732b732c732d732e732f7330733173327333733473357336733773387339733a733b733c733d733e733f7340734173427343734473457346734773487349734a8602b3720e720f734bd901124c4c0ed809d6148c721201d6158c721202d6169c7215734cd6179a7216734dd6189c7217734ed6197eb2cbb3b3b3734fb4720c73507351720fb0a57352d901193c0e63cbb38c721901c48c72190272150004d61a958f721973539a721973547219d61b9d721a7355d61c9e721a73568602cbb3cbb38c721401b07211b472109c721673577218d9011d4c0ed802d61f8c721d02d6208c721d019592721f721bcbb3b3720f8302027d7216027d721f0272207220b07211b4721072189c9a721773587359d9011d4c0ed802d61f8c721d02d6208c721d019592721f721ccbb3b3720f8302027d7217027d721f02722072209a9a8c72140299735a721b99735b721cd6138c721202938cb0735c8602b0830304735d735e735f8c721201d901144c0ed802d6168c721402d6179a73607216cbb38c721401b07211b472109c721773619c9a721773627363d901184c0ed802d61a8c721802d61b8c7218019592721ab28303049e9d7213736473659e9d7213736673679e72137368721600cbb3b3720f8302027d7217027d721a02721b721b7207d901144c4c0ed807d6168c721401d6178c721602d6188c721402d6199d72177369d61ab3b3b3830102736a7202830202736b7d7218027a7e721905d61bb4720d9c7218736c9c9a7218736d736ed61c8c721601860295939e7217736f7370cbb3b3721a721b721ccbb3b3721a721c721b7219017208737173727373",
+        vaultErgoTreeHex: window.ErgoPqTxSdk.patchTemplateErgoTree("HASH_L5_D4", "8926f95fb69e6eeeeb8842386931acf9b256f322314dacc8e0ef61a6282cddc4"),
         recipientErgoTreeHex: "0b2308cd022eeaa9c211ab435a33eeb942f0b36e714c93bfd765ee5c128d5c57ff360712c4",
         inputBoxIdHex: "f5f2abf01ba097f18cd4a562ba505f2289dda72808b2e4ebd0afdffa38d9c6d1"
       }
     };
     let lastBuiltTxStr = "";
     let lastPersonalSignedTx = null;
+    let lastPersonalIsPreview = true;
+    let importedVaultErgoTreeHex = null;
     let qvWalletCtx = null;
     let qvActiveApi = "https://api-testnet.ergoplatform.com";
     const TN_KIT = window.ErgoTestnetKit;
@@ -964,15 +975,17 @@
 
     function getSelectedProfile() {
       const sel = document.getElementById("qvPersonalProfile");
-      const id = sel ? sel.value : "HASH_L1_D4";
-      return window.ErgoPqTxSdk.VAULT_TEMPLATES[id] || window.ErgoPqTxSdk.VAULT_TEMPLATES.HASH_L1_D4;
+      const id = sel ? sel.value : "HASH_L5_D4";
+      return window.ErgoPqTxSdk.VAULT_TEMPLATES[id] || window.ErgoPqTxSdk.VAULT_TEMPLATES.HASH_L5_D4;
     }
 
     function patchL1ErgoTreeForNft(nftHex64, profileId) {
-      return window.ErgoPqTxSdk.patchTemplateErgoTree(profileId || "HASH_L1_D4", nftHex64);
+      return window.ErgoPqTxSdk.patchTemplateErgoTree(profileId || "HASH_L5_D4", nftHex64);
     }
 
-    const LIVE_PQ_TREE_HEX = patchL1ErgoTreeForNft(LIVE_PQ_BLOCK670037.nftId, "HASH_L1_D4");
+    // Historical pre-V1-fix testnet deployment at Block #670,037 (preserved read-only for the live explorer widget)
+    const HISTORICAL_BLOCK670037_TEMPLATE_HEX = "1be10a760e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0400040004000502040004000400040004000502040a058084af5f04e09e600201010102000402042001000480090480010420040004200200042004800904000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04000404040204200e0f4552474f5f50515f574f54535f5632040004200e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d0400042004000480040420042004200400042004000420040204200400042004000420041e041e100400020406040004020404044004200402042004800404200420042004200400042004000420040402010200042004020420040404020400042004000420010001000100d80ad601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d60491b1a57305d605957204b2a5730600a7d606edededededed720493c27205c2a791b1db630872057307938cb2db63087205730800017202938cb2db6308720573090002730ae6c672050404e6c67205050ed607e4c6a70404d608e4c6a7050ed609edededededed7203720693db630872057201928cc772050199a3730b93e4c672050404720793e4c67205050e7208d802d609c17205d60ac1a7ec9272099a720a730ced92a39a8cc7a701730d927209720ad60ae3000ed1ec720995ededef72097203edede6720ae6e3010ee6e30202d801d60be4e30202959593720b730e730f9593720b7310d801d60c9a72077311ededed8f720c7312720693e4c672050404720c93e4c67205050e72087313d802d60ce4720ad60de4e3010e95edededed93b1720c731493b1720d731593b17208731692720773178f72077318d806d60e8301027319d60fb3b37202720e7a7e720705d610b4720c731a731bd611830f04731c731d731e731f7320732173227323732473257326732773287329732ad612b0831004732b732c732d732e732f7330733173327333733473357336733773387339733a8602b3720e720f733bd901124c4c0ed809d6148c721201d6158c721202d6169c7215733cd6179a7216733dd6189c7217733ed6197eb2b4cbb3b3b3733fb4720c73407341720fb0a57342d901193c0e63cbb38c721901c48c7219027343734472150004d61a958f721973459a721973467219d61b9d721a7347d61c9e721a73488602b4cbb3b4cbb38c721401b07211b472109c721673497218d9011d4c0ed802d61f8c721d02d6208c721d019592721f721bb4cbb3b3720f8302027d7216027d721f027220734a734b7220734c734db07211b4721072189c9a7217734e734fd9011d4c0ed802d61f8c721d02d6208c721d019592721f721cb4cbb3b3720f8302027d7217027d721f027220735073517220735273539a9a8c721402997354721b997355721cd6138c721202938cb073568602b08303047357735873598c721201d901144c0ed802d6168c721402d6179a735a7216b4cbb38c721401b07211b472109c7217735b9c9a7217735c735dd901184c0ed802d61a8c721802d61b8c7218019592721ab28303049e9d7213735e735f9e9d7213736073619e72137362721600b4cbb3b3720f8302027d7217027d721a02721b73637364721b736573667207d901144c4c0ed807d6168c721401d6178c721602d6188c721402d6199d72177367d61ab3b3b38301027368720283020273697d7218027a7e721905d61bb4720d9c7218736a9c9a7218736b736cd61c8c721601860295939e7217736d736eb4cbb3b3721a721b721c736f7370b4cbb3b3721a721c721b737173727219017208737373747375";
+    const LIVE_PQ_TREE_HEX = HISTORICAL_BLOCK670037_TEMPLATE_HEX.replace(window.ErgoPqTxSdk.SENTINEL_NFT_HEX, LIVE_PQ_BLOCK670037.nftId);
     const LIVE_PQ_P2S = TN_KIT ? TN_KIT.encodeP2S(LIVE_PQ_TREE_HEX, "testnet") : "";
 
     function randomHex32() {
@@ -987,7 +1000,7 @@
       const exp = TN_KIT ? TN_KIT.TESTNET_EXPLORER_WEB : "https://testnet.ergoplatform.com/en";
       let leafIdx = LIVE_PQ_BLOCK670037.knownLeaf;
       let valErg = (LIVE_PQ_BLOCK670037.knownValNano / 1e9).toFixed(4);
-      let boxNote = `Confirmed @ Block #670,787 after Permissionless +0.10 tERG Top-Up (0 B proof, 0 B ext, cost=169, creationHeight=${LIVE_PQ_BLOCK670037.knownCreationHeight})`;
+      let boxNote = `Historical pre-hardening v1 vault @ Block #670,787 (creationHeight=${LIVE_PQ_BLOCK670037.knownCreationHeight})`;
       if (boxOpt) {
         try { leafIdx = TN_KIT.Sigma.decodeInt(TN_KIT.regHex(boxOpt, "R4")); } catch (_) {}
         valErg = (Number(boxOpt.value) / 1e9).toFixed(4);
@@ -996,9 +1009,9 @@
       const rem = Math.max(0, LIVE_PQ_BLOCK670037.maxLeaves - leafIdx);
       const pct = Math.min(100, Math.round((leafIdx / LIVE_PQ_BLOCK670037.maxLeaves) * 100));
       el.innerHTML =
-        `<div><strong>Blocks #670,037 &amp; #670,787 Live Hash Vault L1-128 (Read-Only):</strong> <span style="color:var(--green);">${boxNote}</span></div>` +
+        `<div><strong>Historical Blocks #670,037 &amp; #670,787 Hash Vault L1-128 (Read-Only, v1 Pre-Hardening):</strong> <span style="color:var(--green);">${boxNote}</span></div>` +
         `<div style="margin-top:4px;">Balance: <b>${valErg} tERG</b> · Singleton NFT: <code>${LIVE_PQ_BLOCK670037.nftId.slice(0, 16)}…${LIVE_PQ_BLOCK670037.nftId.slice(-8)}</code> · XMSS Root (R5): <code>${LIVE_PQ_BLOCK670037.rootHex}</code></div>` +
-        `<div style="margin-top:4px;">WOTS+ Leaf Budget (R4): <b>${leafIdx} / ${LIVE_PQ_BLOCK670037.maxLeaves} spent</b> → <b style="color:var(--green);">${rem} one-time keys remaining</b> (preserved through Storage-Rent Top-Up!) · <a href="${exp}/transactions/${LIVE_PQ_BLOCK670037.rentRefreshTxId}" target="_blank" rel="noopener" style="color:var(--blue);">PQ-4 Top-Up Tx ↗</a> · <a href="${exp}/addresses/${LIVE_PQ_P2S}" target="_blank" rel="noopener" style="color:var(--blue);">P2S Explorer ↗</a></div>` +
+        `<div style="margin-top:4px;">WOTS+ Leaf Budget (R4): <b>${leafIdx} / ${LIVE_PQ_BLOCK670037.maxLeaves} spent</b> → <b style="color:var(--green);">${rem} one-time keys remaining</b> · <a href="${exp}/transactions/${LIVE_PQ_BLOCK670037.rentRefreshTxId}" target="_blank" rel="noopener" style="color:var(--blue);">Historical PQ-4 Tx ↗</a> · <a href="${exp}/addresses/${LIVE_PQ_P2S}" target="_blank" rel="noopener" style="color:var(--blue);">P2S Explorer ↗</a></div>` +
         `<div style="height:8px;width:100%;background:#182442;border-radius:999px;overflow:hidden;margin-top:6px;border:1px solid #293c66;"><div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#22c55e,#38bdf8);"></div></div>`;
     }
 
@@ -1014,7 +1027,7 @@
           el.textContent = "Enter a 64-hex local seed and 64-hex singleton NFT ID (auto-populated when Nautilus Testnet connects).";
           return;
         }
-        const treeHex = patchL1ErgoTreeForNft(nftHex, prof.id);
+        const treeHex = importedVaultErgoTreeHex || patchL1ErgoTreeForNft(nftHex, prof.id);
         const p2s = TN_KIT.encodeP2S(treeHex, "testnet");
         const xmss = PQ.buildXmssTree(PQ.TIERS[prof.tierName], prof.treeDepth, PQ.fromHex(seedHex), PQ.fromHex(nftHex), 0);
         const rootHex = PQ.toHex(xmss.root);
@@ -1090,7 +1103,7 @@
           document.getElementById("qvPersonalNft").value = qvWalletCtx.utxos[0].boxId;
         }
         document.getElementById("qvLiveStatus").textContent =
-          `Nautilus Testnet connected (${qvWalletCtx.changeAddress.slice(0, 14)}… · ${(Number(qvWalletCtx.balanceNano)/1e9).toFixed(3)} tERG) — recipient & personal NFT ID auto-filled!`;
+          `Nautilus Testnet connected (${qvWalletCtx.changeAddress.slice(0, 14)}… · ${(Number(qvWalletCtx.balanceNano)/1e9).toFixed(3)} tERG) - recipient & personal NFT ID auto-filled!`;
         updatePersonalSummary();
         buildBrowserTx();
       } catch (e) {
@@ -1187,21 +1200,34 @@
       }
     }
 
+    function invalidatePersonalTx(resetImported) {
+      lastPersonalSignedTx = null;
+      if (resetImported) importedVaultErgoTreeHex = null;
+    }
+
     function buildPersonalZeroSchnorrSpend() {
       const statusEl = document.getElementById("qvPersonalStatus");
+      lastPersonalSignedTx = null;
       try {
         const prof = getSelectedProfile();
         const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
         const nftHex  = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
-        const boxId   = (document.getElementById("qvPersonalVaultBoxId").value || "").trim().toLowerCase() || nftHex;
+        const explicitBoxId = (document.getElementById("qvPersonalVaultBoxId").value || "").trim().toLowerCase();
+        const rawCh = (document.getElementById("qvPersonalCreationHeight").value || "").trim();
+        const customAddr = (document.getElementById("qvRecipientAddr").value || "").trim();
+        if (!/^[0-9a-f]{64}$/.test(explicitBoxId) || rawCh === "" || !customAddr) {
+          throw new Error(
+            "Refusing to sign with your personal seed without a resolved live Vault Input BoxId (64-hex), its actual on-chain Creation Height, and an explicit Recipient address. Use the separate Demo Fixture Builder below for offline previews."
+          );
+        }
+        const inputCreationHeight = parseInt(rawCh, 10);
         const leafIdx = Math.max(0, Math.min(prof.maxLeaves - 1, parseInt(document.getElementById("qvPersonalLeafIdx").value, 10) || 0));
         const lockNano  = Math.round(Number(document.getElementById("qvPersonalLockErg").value || 0.1) * 1e9);
         const spendNano = Math.round(Number(document.getElementById("qvPersonalSpendErg").value || 0.04) * 1e9);
         const feeNano   = 2000000;
         const height    = parseInt(document.getElementById("txHeight").value, 10) || 670787;
-        const customAddr = (document.getElementById("qvRecipientAddr").value || "").trim();
-        const recipTreeHex = customAddr ? TN_KIT.decodeAddress(customAddr).ergoTreeHex : TX_FIXTURES["L1-128"].recipientErgoTreeHex;
-        const treeHex = patchL1ErgoTreeForNft(nftHex, prof.id);
+        const recipTreeHex = TN_KIT.decodeAddress(customAddr).ergoTreeHex;
+        const treeHex = importedVaultErgoTreeHex || patchL1ErgoTreeForNft(nftHex, prof.id);
         const isFinalLeaf = (leafIdx + 1 >= prof.maxLeaves);
         let built;
         if (prof.kind === "hybrid") {
@@ -1213,9 +1239,10 @@
             vaultErgoTreeHex: treeHex,
             newHotOwnerPkHex: getHotOwnerPkHex(),
             recipientErgoTreeHex: recipTreeHex,
-            feeErgoTreeHex: TN_KIT.MINER_FEE_ERGO_TREE,
-            inputBoxIdHex: boxId,
+            feeErgoTreeHex: window.ErgoPqTxSdk.MINER_FEE_ERGO_TREE_HEX,
+            inputBoxIdHex: explicitBoxId,
             inputValue: lockNano,
+            inputCreationHeight,
             leafIndex: leafIdx,
             sendAmount: isFinalLeaf ? (lockNano - feeNano) : spendNano,
             feeAmount: feeNano,
@@ -1230,9 +1257,10 @@
             vaultNftHex: nftHex,
             vaultErgoTreeHex: treeHex,
             recipientErgoTreeHex: recipTreeHex,
-            feeErgoTreeHex: TN_KIT.MINER_FEE_ERGO_TREE,
-            inputBoxIdHex: boxId,
+            feeErgoTreeHex: window.ErgoPqTxSdk.MINER_FEE_ERGO_TREE_HEX,
+            inputBoxIdHex: explicitBoxId,
             inputValue: lockNano,
+            inputCreationHeight,
             leafIndex: leafIdx,
             sendAmount: isFinalLeaf ? (lockNano - feeNano) : spendNano,
             feeAmount: feeNano,
@@ -1241,43 +1269,57 @@
           });
         }
         lastPersonalSignedTx = built.tx;
+        lastPersonalIsPreview = false;
         lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
         document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
-        statusEl.textContent = `✔ Signed ${prof.id} Leaf #${leafIdx} in pure JS! proofBytes="" (0 B Schnorr!) · outsDigest=${built.outsDigestHex.slice(0, 16)}… · Ready to copy or broadcast!`;
+        statusEl.textContent = `Signed ${prof.id} Leaf #${leafIdx} in pure JS (proofBytes="", 0 B Schnorr, outsDigest=${built.outsDigestHex.slice(0, 16)}...). Note: this demo UI has no durable leaf reservation; record leaf #${leafIdx} as used before releasing this witness.`;
       } catch (e) {
+        lastPersonalSignedTx = null;
         statusEl.textContent = "Personal WOTS+ Sign Error: " + e.message;
       }
     }
 
     function buildPersonalRentTopUp() {
       const statusEl = document.getElementById("qvPersonalStatus");
+      lastPersonalSignedTx = null;
       try {
         const prof = getSelectedProfile();
         const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
         const nftHex  = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
-        const boxId   = (document.getElementById("qvPersonalVaultBoxId").value || "").trim().toLowerCase() || nftHex;
+        const explicitBoxId = (document.getElementById("qvPersonalVaultBoxId").value || "").trim().toLowerCase();
+        const rawCh = (document.getElementById("qvPersonalCreationHeight").value || "").trim();
+        if (!/^[0-9a-f]{64}$/.test(explicitBoxId) || rawCh === "") {
+          throw new Error(
+            "Enter the live Vault Input BoxId (64-hex) and its real on-chain Creation Height before building a live solo 3-year rent refresh (no synthetic age fallback)."
+          );
+        }
+        const inputCreationHeight = parseInt(rawCh, 10);
         const leafIdx = Math.max(0, Math.min(prof.maxLeaves - 1, parseInt(document.getElementById("qvPersonalLeafIdx").value, 10) || 0));
         const lockNano = Math.round(Number(document.getElementById("qvPersonalLockErg").value || 0.1) * 1e9);
-        const height   = parseInt(document.getElementById("txHeight").value, 10) || 670787;
-        const treeHex  = patchL1ErgoTreeForNft(nftHex, prof.id);
+        const height   = parseInt(document.getElementById("txHeight").value, 10) || 1900000;
+        const treeHex  = importedVaultErgoTreeHex || patchL1ErgoTreeForNft(nftHex, prof.id);
         const xmss     = PQ.buildXmssTree(PQ.TIERS[prof.tierName], prof.treeDepth, PQ.fromHex(seedHex), PQ.fromHex(nftHex), 0);
-        const built = window.ErgoPqTxSdk.buildRentRefreshOrTopUpTx({
+        const built = window.ErgoPqTxSdk.buildSoloRentRefreshTx({
           kind: prof.kind,
           vaultNftHex: nftHex,
           vaultErgoTreeHex: treeHex,
           merkleRootHex: PQ.toHex(xmss.root),
           hotOwnerPkHex: prof.kind === "hybrid" ? getHotOwnerPkHex() : undefined,
-          inputBoxIdHex: boxId,
+          inputBoxIdHex: explicitBoxId,
           inputValue: lockNano,
+          inputCreationHeight,
           leafIndex: leafIdx,
-          topUpAmount: 100000000,
+          feeAmount: 1000000,
+          feeErgoTreeHex: window.ErgoPqTxSdk.MINER_FEE_ERGO_TREE_HEX,
           height
         });
         lastPersonalSignedTx = built.tx;
+        lastPersonalIsPreview = false;
         lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
         document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
-        statusEl.textContent = `✔ Built Storage-Rent Refresh / +0.10 tERG Top-Up (${prof.id}): proofBytes="" (0 B), extension={} (0 B), leaf #${leafIdx} UNCHANGED (0 keys burned! Add your P2PK funding input1 to cover +0.10 tERG + fee).`;
+        statusEl.textContent = `Built balanced Solo 3-Year Storage-Rent Refresh (${prof.id}): INPUTS.size=1, OUTPUTS(1)=canonical miner fee (0.001 ERG), proofBytes="" (0 B), extension={} (0 B), leaf #${leafIdx} unchanged.`;
       } catch (e) {
+        lastPersonalSignedTx = null;
         statusEl.textContent = "Storage-Rent Refresh Error: " + e.message;
       }
     }
@@ -1296,6 +1338,7 @@
           treeDepth: prof.treeDepth,
           masterSeedHex: seedHex,
           vaultNftHex: nftHex,
+          vaultErgoTreeHex: importedVaultErgoTreeHex || undefined,
           nextLeafIndex: leafIdx
         }, pass);
         const json = JSON.stringify(env, null, 2);
@@ -1323,11 +1366,12 @@
         if (dec.templateId && document.getElementById("qvPersonalProfile")) {
           document.getElementById("qvPersonalProfile").value = dec.templateId;
         }
+        importedVaultErgoTreeHex = dec.vaultErgoTreeHex || null;
         document.getElementById("qvPersonalSeed").value = dec.masterSeedHex;
         document.getElementById("qvPersonalNft").value = dec.vaultNftHex;
         document.getElementById("qvPersonalLeafIdx").value = String(dec.nextLeafIndex || 0);
         updatePersonalSummary();
-        statusEl.textContent = `✔ Decrypted & verified keystore (root=${dec.merkleRootHex} · nextLeafIndex=${dec.nextLeafIndex})! Verify on-chain R4/R6 >= ${dec.nextLeafIndex} before signing!`;
+        statusEl.textContent = `Decrypted & verified keystore (${dec.templateVersion || "v1-legacy"} · root=${dec.merkleRootHex} · nextLeafIndex=${dec.nextLeafIndex}). STOP before signing if on-chain R4 (or Hybrid R6) is below your local high-water mark.`;
       } catch (e) {
         statusEl.textContent = "Keystore Import Error: " + e.message;
       }
@@ -1338,10 +1382,13 @@
       try {
         if (!lastPersonalSignedTx) buildPersonalZeroSchnorrSpend();
         if (!lastPersonalSignedTx) return;
+        if (lastPersonalIsPreview) {
+          throw new Error("Refusing to broadcast an offline preview transaction. Enter your live unspent Vault Input BoxId (and Recipient address for spends) first.");
+        }
         const res = await TN_KIT.submitSignedTx(lastPersonalSignedTx, qvActiveApi);
         statusEl.innerHTML = `✔ ZERO-SCHNORR WOTS+ TX BROADCAST! TxId: <a href="${res.explorerUrl}" target="_blank" rel="noopener" style="color:var(--blue);">${res.txId} ↗</a>`;
       } catch (e) {
-        statusEl.textContent = "Broadcast response (ensure your personal vault boxId is minted/unspent on the target node): " + e.message;
+        statusEl.textContent = "Broadcast response: " + e.message;
       }
     }
 
@@ -1366,6 +1413,7 @@
       const built = window.ErgoPqTxSdk.buildAndSignHashVaultTx({
         ...fix,
         inputValue: 100_000_000_000,
+        inputCreationHeight: Math.max(0, height - 10),
         leafIndex: 0,
         sendAmount: sendErg * 1_000_000_000,
         feeAmount: 0,
@@ -1382,14 +1430,17 @@
     document.getElementById("qvPersonalSeed").value = randomHex32();
     document.getElementById("qvPersonalNft").value = randomHex32();
     document.getElementById("qvGenSeedBtn").addEventListener("click", () => {
+      invalidatePersonalTx(true);
       document.getElementById("qvPersonalSeed").value = randomHex32();
       if (!qvWalletCtx) document.getElementById("qvPersonalNft").value = randomHex32();
       updatePersonalSummary();
     });
-    document.getElementById("qvPersonalProfile").addEventListener("change", updatePersonalSummary);
-    document.getElementById("qvPersonalLeafIdx").addEventListener("input", updatePersonalSummary);
-    document.getElementById("qvPersonalSeed").addEventListener("input", updatePersonalSummary);
-    document.getElementById("qvPersonalNft").addEventListener("input", updatePersonalSummary);
+    document.getElementById("qvPersonalProfile").addEventListener("change", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
+    document.getElementById("qvPersonalLeafIdx").addEventListener("input", () => { invalidatePersonalTx(false); updatePersonalSummary(); });
+    document.getElementById("qvPersonalSeed").addEventListener("input", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
+    document.getElementById("qvPersonalNft").addEventListener("input", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
+    document.getElementById("qvPersonalVaultBoxId").addEventListener("input", () => invalidatePersonalTx(false));
+    document.getElementById("qvPersonalCreationHeight").addEventListener("input", () => invalidatePersonalTx(false));
     document.getElementById("qvMintLockBtn").addEventListener("click", () => mintPersonalPqVault(true));
     document.getElementById("qvMintJsonBtn").addEventListener("click", () => mintPersonalPqVault(false));
     document.getElementById("qvSpendPersonalBtn").addEventListener("click", buildPersonalZeroSchnorrSpend);

@@ -141,8 +141,9 @@ class AdversarialSixGateAuditSpec extends AnyFunSuite {
     val attacker = p2pkTree()
 
     // Attack 1a: Attempt 0-sig +0.10 ERG top-up co-spending untouched 50,000 ERG Lock Box -> MUST FAIL!
-    val guardTopUp = new ErgoBoxCandidate(10L * OneErg + QuantumVaultContracts.DefaultMinTopUpErg, guardTree, h0 + 1, Colls.fromItems(tok(guardNft)), guardRegs)
-    val stealOut1  = new ErgoBoxCandidate(50_000L * OneErg - QuantumVaultContracts.DefaultMinTopUpErg, attacker, h0 + 1)
+    val legacyTopUpNano = 100_000_000L
+    val guardTopUp = new ErgoBoxCandidate(10L * OneErg + legacyTopUpNano, guardTree, h0 + 1, Colls.fromItems(tok(guardNft)), guardRegs)
+    val stealOut1  = new ErgoBoxCandidate(50_000L * OneErg - legacyTopUpNano, attacker, h0 + 1)
     assertRejected(
       verifyMulti(IndexedSeq(guardBox, lockBox), IndexedSeq(ContextExtension.empty, ContextExtension.empty), IndexedSeq(guardTopUp, stealOut1), h0 + 1),
       "BridgeGuard 0-sig top-up Lock Box drain"
@@ -157,12 +158,14 @@ class AdversarialSixGateAuditSpec extends AnyFunSuite {
       "BridgeGuard 0-sig 3yr rent refresh co-spending Lock Box"
     )
 
-    // Positive 1c: Legitimate SOLO (`INPUTS.size == 1`) 3-year storage-rent refresh self-funding 0.002 ERG fee -> MUST PASS!
-    val minerFeeTree = p2pkTree()
+    // Positive 1c: Legitimate SOLO (`INPUTS.size == 1`) 3-year storage-rent refresh self-funding 0.002 ERG canonical miner fee -> MUST PASS!
+    val minerFeeTree = QuantumVaultContracts.CanonicalMinerFeeErgoTree
     val soloRefSucc  = new ErgoBoxCandidate(10L * OneErg - 2_000_000L, guardTree, hRent, Colls.fromItems(tok(guardNft)), guardRegs)
     val soloFeeOut   = new ErgoBoxCandidate(2_000_000L, minerFeeTree, hRent)
     val (okSolo, costSolo) = verifySingle(guardBox, IndexedSeq(soloRefSucc, soloFeeOut), hRent).get
-    assert(okSolo, "Solo 3-year rent refresh with <= 0.002 ERG self-funded fee must succeed")
+    assert(okSolo, "Solo 3-year rent refresh with <= 0.002 ERG canonical miner fee must succeed")
+    // Negative 1c-divert: Diverting 0.002 ERG to a non-fee P2PK address MUST BE REJECTED!
+    assertRejected(verifySingle(guardBox, IndexedSeq(soloRefSucc, new ErgoBoxCandidate(2_000_000L, attacker, hRent)), hRent), "BridgeGuard solo refresh non-fee output diversion")
     info(s"[BRIDGE GUARD SOLO 3-YR RENT REFRESH] ok=true | cost=$costSolo | INPUTS.size=1 | R5 unchanged (0 guardian keys burned)")
 
     // Negative 1d: Premature solo refresh (< 3yr), excessive fee skim (> 0.002 ERG), EIP-39-legal stale creationHeight (== SELF.creationHeight), OUTPUTS.size > 2

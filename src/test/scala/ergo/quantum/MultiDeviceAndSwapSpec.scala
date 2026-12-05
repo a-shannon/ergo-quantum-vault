@@ -30,18 +30,18 @@ class MultiDeviceAndSwapSpec extends AnyFlatSpec with Matchers {
   private val CostLimit: Long       = 1_000_000L
   private val TreeDepth: Int        = 10
   private val OneErg: Long          = 1_000_000_000L
-  private val MinTopUp: Long        = QuantumVaultContracts.DefaultMinTopUpErg
+  private val LegacyTopUpNano: Long = 100_000_000L
   private val RentRefreshAge: Int   = QuantumVaultContracts.DefaultStorageRentAge
   private val DummyTxId1: ModifierId = bytesToId(WotsPlus.randomBytes(32, 6001L))
   private val DummyTxId2: ModifierId = bytesToId(WotsPlus.randomBytes(32, 6002L))
   private val VaultNftF: Array[Byte] = WotsPlus.randomBytes(32, 606L)
 
   private val RecipientTree: ErgoTree =
-    ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput.random().publicImage)
+    ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput(new java.math.BigInteger("5050505050505050505050505050505050505050505050505050505050505055", 16)).publicImage)
   private val AttackerTree: ErgoTree =
-    ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput.random().publicImage)
+    ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput(new java.math.BigInteger("6060606060606060606060606060606060606060606060606060606060606066", 16)).publicImage)
   private val SenderTree: ErgoTree =
-    ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput.random().publicImage)
+    ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion), DLogProverInput(new java.math.BigInteger("7070707070707070707070707070707070707070707070707070707070707077", 16)).publicImage)
 
   case class Row(vault: String, op: String, treeB: Int, extB: Int, cost: Long)
   private val rows = ArrayBuffer.empty[Row]
@@ -139,8 +139,8 @@ class MultiDeviceAndSwapSpec extends AnyFlatSpec with Matchers {
       val initialAvl = avlProver.currentTreeData
       val box0      = makeBoxF(100L * OneErg, initialAvl, 0, h0)
 
-      // Permissionless Storage-Rent Refresh & Top-Up preserving exact AvlTree digest!
-      proveAndVerify(box0, IndexedSeq(makeCandF(100L * OneErg + MinTopUp, initialAvl, 0, h0 + 1)), h0 + 1).get._1 shouldBe true
+      // Any-height permissionless top-up MUST be rejected (V1 leaf-exhaustion race defense), while 3-year solo rent refresh passes!
+      assertRejected(proveAndVerify(box0, IndexedSeq(makeCandF(100L * OneErg + LegacyTopUpNano, initialAvl, 0, h0 + 1)), h0 + 1), s"Vault F ${tier.name} V1 any-height top-up race")
       proveAndVerify(box0, IndexedSeq(makeCandF(100L * OneErg, initialAvl, 0, h0 + RentRefreshAge)), h0 + RentRefreshAge).get._1 shouldBe true
 
       // --- OUT-OF-ORDER SPEND #1: Watchtower / Device C spends leaf #777 FIRST! ---

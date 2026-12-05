@@ -116,15 +116,36 @@ object EscapeWatchtower {
     if (state == 0) {
       val age = currentHeight - vaultBox.creationHeight
       if (age >= storageRentRefreshAge) {
-        // Build zero-key permissionless Storage-Rent Refresh transaction
-        val refreshedCand = new ErgoBoxCandidate(
-          vaultBox.value,
-          vaultBox.ergoTree,
-          currentHeight,
-          vaultBox.additionalTokens,
-          vaultBox.additionalRegisters
-        )
-        val (stx, cost) = proveAndBuildTx(vaultBox, IndexedSeq(refreshedCand), ContextExtension.empty, currentHeight)
+        // Build zero-key permissionless SOLO Storage-Rent Refresh transaction self-funding 0.001 ERG canonical miner fee
+        val minerFeeNano = 1_000_000L
+        val refreshOuts: IndexedSeq[ErgoBoxCandidate] =
+          if (vaultBox.value >= 3_000_000L) {
+            IndexedSeq(
+              new ErgoBoxCandidate(
+                vaultBox.value - minerFeeNano,
+                vaultBox.ergoTree,
+                currentHeight,
+                vaultBox.additionalTokens,
+                vaultBox.additionalRegisters
+              ),
+              new ErgoBoxCandidate(
+                minerFeeNano,
+                QuantumVaultContracts.CanonicalMinerFeeErgoTree,
+                currentHeight
+              )
+            )
+          } else {
+            IndexedSeq(
+              new ErgoBoxCandidate(
+                vaultBox.value,
+                vaultBox.ergoTree,
+                currentHeight,
+                vaultBox.additionalTokens,
+                vaultBox.additionalRegisters
+              )
+            )
+          }
+        val (stx, cost) = proveAndBuildTx(vaultBox, refreshOuts, ContextExtension.empty, currentHeight)
         StorageRentRefreshNeeded(
           currentHeight = currentHeight,
           signedRefreshTx = stx,

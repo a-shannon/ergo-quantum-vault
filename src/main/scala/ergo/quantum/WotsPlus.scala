@@ -10,11 +10,11 @@ import java.security.SecureRandom
   * Multi-tier randomized hash-based post-quantum signature engine (WOTS+ w=16 + Tweakable Binary Merkle Tree / XMSS)
   * built strictly over Blake2b-256 for zero-fork ErgoScript v6 vault contracts.
   *
-  * Cryptographic design (aligned with RFC 8391 / NIST FIPS 205 principles):
+  * Cryptographic design (inspired by RFC 8391 / FIPS 205 principles; bespoke tweakable Blake2b WOTS+, not a NIST FIPS scheme):
   * - Three explicit security tiers parameterized by hash output length n in {16, 24, 32} bytes:
-  *     * L1_128 (n = 16 B): 32 msg + 3 csum = 35 chains -> 560 B signature (NIST Level 1; smaller than Falcon-512)
-  *     * L3_192 (n = 24 B): 48 msg + 3 csum = 51 chains -> 1,224 B signature (NIST Level 3; 96-bit Grover preimage)
-  *     * L5_256 (n = 32 B): 64 msg + 3 csum = 67 chains -> 2,144 B signature (NIST Level 5; 128-bit Grover preimage)
+  *     * L5_256 (n = 32 B, RECOMMENDED DEFAULT): 64 msg + 3 csum = 67 chains -> 2,144 B signature (256-bit Blake2b; targets Category-5 preimage work factor: 2^256 classical / 2^128 Grover query scale; unreviewed custom construction)
+  *     * L3_192 (n = 24 B): 48 msg + 3 csum = 51 chains -> 1,224 B signature (192-bit truncated Blake2b; 2^192 classical / 2^96 Grover query scale)
+  *     * L1_128 (n = 16 B, cost-curve only): 32 msg + 3 csum = 35 chains -> 560 B signature (128-bit truncated Blake2b; 2^128 classical / ~2^64 Grover query scale; NOT recommended as default for long-term PQ custody)
   * - Per-signature message randomizer R (n bytes) mixed into the message hash so security reduces to
   *   second-preimage resistance rather than collision resistance.
   * - Tweakable domain separation on every chaining hash AND every Merkle internal node:
@@ -45,11 +45,12 @@ object WotsPlus {
     }
   }
 
-  case object L1_128 extends SecurityTier("L1-128", 16, "128-bit randomized (NIST L1 / 64-bit Grover)")
-  case object L3_192 extends SecurityTier("L3-192", 24, "192-bit randomized (NIST L3 / 96-bit Grover)")
-  case object L5_256 extends SecurityTier("L5-256", 32, "256-bit randomized (NIST L5 / 128-bit Grover)")
+  case object L1_128 extends SecurityTier("L1-128", 16, "128-bit classical / ~64-bit Grover query (cost-curve only, bespoke Blake2b WOTS+)")
+  case object L3_192 extends SecurityTier("L3-192", 24, "192-bit classical / 96-bit Grover query (bespoke Blake2b WOTS+)")
+  case object L5_256 extends SecurityTier("L5-256", 32, "256-bit classical / 128-bit Grover query (recommended default, bespoke Blake2b WOTS+)")
 
-  val AllTiers: Seq[SecurityTier] = Seq(L1_128, L3_192, L5_256)
+  val DefaultTier: SecurityTier   = L5_256
+  val AllTiers: Seq[SecurityTier] = Seq(L5_256, L3_192, L1_128)
 
   val OutputsInitSeed: Array[Byte]  = Blake2b256.hash("ERGO_PQ_VAULT_OUTS_V2".getBytes("UTF-8"))
   val WotsDomainTag: Array[Byte]    = "ERGO_PQ_WOTS_V2".getBytes("UTF-8")

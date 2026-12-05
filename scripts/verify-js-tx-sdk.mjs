@@ -31,6 +31,7 @@ const built = sdk.buildAndSignHashVaultTx({
   recipientErgoTreeHex: fixture.recipientErgoTreeHex,
   inputBoxIdHex: fixture.inputBoxIdHex,
   inputValue: fixture.inputValue,
+  inputCreationHeight: fixture.inputCreationHeight,
   leafIndex: fixture.leafIndex,
   sendAmount: fixture.sendAmount,
   feeAmount: fixture.feeAmount,

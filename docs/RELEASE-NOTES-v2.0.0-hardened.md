@@ -16,7 +16,7 @@
   - Shrinks resting `L5-256` (`n = 32`, `depth = 10`) `ErgoBox` size from `1,577 B` to `177 B` (`-88.78%` 4-year storage-rent exposure: `0.22125 ERG` vs `1.97125 ERG`) and mainnet P2S address length from `2,006` to `94` characters (requiring wallet descriptor backup of the `1,214 B` standalone verifier AST prior to funding).
 - **Pure-JS SDK & Browser Demo Hardening (`docs/ergo-pq-tx-sdk.js`, `docs/index.html`):**
   - Promotes `L5-256` (`n = 32`) to default across CLI, SDK, and browser UI.
-  - Embeds all 7 compiled `v2-hardened` templates (`HASH_L5_D4/D6`, `HYBRID_L5_D4`, `HASH_L1_D4/D6`, `HYBRID_L1_D4`, `DEPOSIT_BOX_L5`) + `MINER_FEE_ERGO_TREE_HEX`.
+  - Embeds all 9 compiled `v2-hardened` templates (`STUB_HASH_L5_D4/D6` `64 B` + `1,206/1,210 B` AST, `HASH_L5_D4/D6`, `HYBRID_L5_D4`, `HASH_L1_D4/D6`, `HYBRID_L1_D4`, `DEPOSIT_BOX_L5`) + `MINER_FEE_ERGO_TREE_HEX`, plus interactive `64 B` Stub Descriptor export/verify and local zero-server `NUMS Canary #0` recomputation.
   - Mandates explicit `inputCreationHeight` on all signing builders (fail-closed mature-box guard at age `>= 787,400`), binds `templateVersion` + `vaultErgoTreeHashHex` in WebCrypto AES-256-GCM AAD (`PBKDF2 >= 100,000` iterations), removes synthetic height/age fallbacks from personal browser signing/refresh, and enforces STOP-on-rollback guidance (`on-chain R4/R6 < local high-water mark`).
 
 ---
@@ -71,4 +71,5 @@ Verified serialized `ErgoBox` + `ErgoLikeTransaction` bytes directly through off
 - **Companion Draft Specifications (`docs/`):**
   - [`docs/DRAFT-EIP-RULE-B-KEY-DERIVATION.md`](DRAFT-EIP-RULE-B-KEY-DERIVATION.md)
   - [`docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md`](DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md)
-- **Test Suite:** **35 / 35** deterministic ScalaTest specs passing across **10 suites**.
+  - [`docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md`](DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md)
+- **Test Suite:** **36 / 36** deterministic ScalaTest specs passing across **10 suites**.

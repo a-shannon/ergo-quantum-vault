@@ -171,24 +171,31 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     (ok, costs.head, pLens.head)
   }
 
-  test("1. All 7 embedded JS ErgoTree templates & canonical miner fee match Scala compileV6 byte-for-byte after patching") {
+  test("1. All 9 embedded JS ErgoTree templates & canonical miner fee match Scala compileV6 byte-for-byte after patching") {
     val testNft      = WotsPlus.randomBytes(32, 20261128L)
     val testNftHex   = Base16.encode(testNft)
     val testSeed     = WotsPlus.randomBytes(32, 20261129L)
     val testXmss     = WotsPlus.buildXmssTree(WotsPlus.L5_256, 4, testSeed, testNft, 0.toByte)
-    val (_, h5d4Bytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256), QuantumVaultContracts.wotsEnv(testNft, 4))
+    val (h5d4Tree, h5d4Bytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256), QuantumVaultContracts.wotsEnv(testNft, 4))
+    val (h5d6Tree, h5d6Bytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256), QuantumVaultContracts.wotsEnv(testNft, 6))
+    val stubD4Ast   = QuantumVaultContracts.serializeStandaloneVerifier(h5d4Tree)
+    val stubD6Ast   = QuantumVaultContracts.serializeStandaloneVerifier(h5d6Tree)
+    val (_, stubD4Bytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.stubHashPinnedVaultScript(7), QuantumVaultContracts.stubHashPinnedEnv(Blake2b256.hash(stubD4Ast)))
+    val (_, stubD6Bytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.stubHashPinnedVaultScript(7), QuantumVaultContracts.stubHashPinnedEnv(Blake2b256.hash(stubD6Ast)))
     val scriptHash    = Blake2b256.hash(h5d4Bytes)
     val scriptHashHex = Base16.encode(scriptHash)
     val rootHex       = Base16.encode(testXmss.root)
 
     val expected = Seq(
-      ("HASH_L5_D4",     Base16.encode(h5d4Bytes)),
-      ("HASH_L5_D6",     Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),       QuantumVaultContracts.wotsEnv(testNft, 6))._2)),
-      ("HYBRID_L5_D4",   Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L5_256), QuantumVaultContracts.hybridVaultEnv(testNft, 4, 720))._2)),
-      ("HASH_L1_D4",     Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 4))._2)),
-      ("HASH_L1_D6",     Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 6))._2)),
-      ("HYBRID_L1_D4",   Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128), QuantumVaultContracts.hybridVaultEnv(testNft, 4, 720))._2)),
-      ("DEPOSIT_BOX_L5", Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.VaultDepositBoxScript,                          QuantumVaultContracts.vaultDepositEnv(testNft, scriptHash, testXmss.root))._2))
+      ("STUB_HASH_L5_D4", Base16.encode(stubD4Bytes)),
+      ("STUB_HASH_L5_D6", Base16.encode(stubD6Bytes)),
+      ("HASH_L5_D4",      Base16.encode(h5d4Bytes)),
+      ("HASH_L5_D6",      Base16.encode(h5d6Bytes)),
+      ("HYBRID_L5_D4",    Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L5_256), QuantumVaultContracts.hybridVaultEnv(testNft, 4, 720))._2)),
+      ("HASH_L1_D4",      Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 4))._2)),
+      ("HASH_L1_D6",      Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 6))._2)),
+      ("HYBRID_L1_D4",    Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128), QuantumVaultContracts.hybridVaultEnv(testNft, 4, 720))._2)),
+      ("DEPOSIT_BOX_L5",  Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.VaultDepositBoxScript,                          QuantumVaultContracts.vaultDepositEnv(testNft, scriptHash, testXmss.root))._2))
     )
 
     val out = runNode(s"""
@@ -198,7 +205,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       const sdk = require("$sdkAbsPath");
       assert.equal(sdk.MINER_FEE_ERGO_TREE_HEX, "${QuantumVaultContracts.CanonicalMinerFeeErgoTreeHex}");
       assert.throws(() => sdk.patchTemplateErgoTree("DEPOSIT_BOX_L5", "$testNftHex"), /patchDepositBoxTemplate/i);
-      const ids = ["HASH_L5_D4", "HASH_L5_D6", "HYBRID_L5_D4", "HASH_L1_D4", "HASH_L1_D6", "HYBRID_L1_D4"];
+      const ids = ["STUB_HASH_L5_D4", "STUB_HASH_L5_D6", "HASH_L5_D4", "HASH_L5_D6", "HYBRID_L5_D4", "HASH_L1_D4", "HASH_L1_D6", "HYBRID_L1_D4"];
       for (const id of ids) {
         console.log(id + "=" + sdk.patchTemplateErgoTree(id, "$testNftHex"));
       }
@@ -733,5 +740,143 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     val (ok, costs, pLens) = verifySpendMulti(IndexedSeq(vaultBox, dep1, dep2), exts, outs, h0 + 5)
     assert(ok && pLens.forall(_ == 0), s"Pure-JS deposit merge sweep failed: ok=$ok costs=$costs")
     info(s"[JS DEPOSIT MERGE SWEEP <-> SCALA 6.0.3] ok=true | vaultCost=${costs(0)} | dep1Cost=${costs(1)} | dep2Cost=${costs(2)} | proof=0B")
+  }
+
+  test("7. Pure-JS 64 B Stub-Tree (spend, 2-deposit merge, solo refresh, descriptor & keystore) and NUMS Canary #0..3 match Scala 6.0.3 bit-for-bit") {
+    val nft     = WotsPlus.randomBytes(32, 9701L)
+    val nftHex  = Base16.encode(nft)
+    val seed    = WotsPlus.randomBytes(32, 9702L)
+    val seedHex = Base16.encode(seed)
+    val xmss    = WotsPlus.buildXmssTree(WotsPlus.L5_256, 4, seed, nft, 0.toByte)
+    val rootHex = Base16.encode(xmss.root)
+
+    val (inlineTree, _) = QuantumVaultContracts.compileV6(
+      QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),
+      QuantumVaultContracts.wotsEnv(nft, 4)
+    )
+    val astBytes = QuantumVaultContracts.serializeStandaloneVerifier(inlineTree)
+    val (stubTree, stubBytes) = QuantumVaultContracts.compileV6(
+      QuantumVaultContracts.stubHashPinnedVaultScript(7),
+      QuantumVaultContracts.stubHashPinnedEnv(Blake2b256.hash(astBytes))
+    )
+    val stubHash    = Blake2b256.hash(stubBytes)
+    val stubMainP2s = QuantumVaultContracts.p2sAddress(stubTree, mainnet = true)
+    val stubTestP2s = QuantumVaultContracts.p2sAddress(stubTree, mainnet = false)
+    val (depTree, _) = QuantumVaultContracts.compileV6(
+      QuantumVaultContracts.VaultDepositBoxScript,
+      QuantumVaultContracts.vaultDepositEnv(nft, stubHash, xmss.root)
+    )
+    val recipSk   = DLogProverInput(BigInt(9703L).bigInteger)
+    val recipTree = ErgoTree.fromProposition(ErgoTree.defaultHeaderWithVersion(0.toByte), recipSk.publicImage)
+    val recipHex  = Base16.encode(ErgoTreeSerializer.DefaultSerializer.serializeErgoTree(recipTree))
+
+    val h0       = 1_900_000
+    val nftTok: (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
+    val stubBox  = new ErgoBox(100L * OneErg, stubTree, Colls.fromItems(nftTok), Map(R4 -> IntConstant(0), R5 -> ByteArrayConstant(xmss.root)), DummyTxId, 0.toShort, h0)
+    val dep1     = new ErgoBox(4L * OneErg, depTree, Colls.emptyColl, Map.empty, DummyTxId, 1.toShort, h0 + 1)
+    val dep2     = new ErgoBox(6L * OneErg, depTree, Colls.emptyColl, Map.empty, DummyTxId, 2.toShort, h0 + 2)
+
+    val scalaCanaries = (0 to 3).map(NumsCanaryGenerator.deriveCanary)
+
+    val jsOut = runNode(s"""
+      import assert from "node:assert/strict";
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      const sdk = require("$sdkAbsPath");
+
+      // 1. Descriptor derivation, verification & tamper rejection
+      const desc = sdk.deriveStubVault("STUB_HASH_L5_D4", "$nftHex");
+      assert.equal(desc.stubErgoTreeByteLength, 64);
+      assert.equal(desc.mainnetP2s, "$stubMainP2s");
+      assert.equal(desc.testnetP2s, "$stubTestP2s");
+      assert.equal(desc.mainnetP2s.length, 94);
+      assert.equal(sdk.verifyStubDescriptor(desc).ok, true);
+      assert.throws(() => sdk.verifyStubDescriptor({ ...desc, verifierHashHex: "00".repeat(32) }), /hash mismatch/i);
+
+      // 2. Fail-closed when verifierAstHex is missing or mismatched
+      assert.throws(() => sdk.buildAndSignHashVaultTx({
+        tierName: "L5-256", treeDepth: 4, masterSeedHex: "$seedHex", vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: desc.stubErgoTreeHex, recipientErgoTreeHex: "$recipHex",
+        feeErgoTreeHex: sdk.MINER_FEE_ERGO_TREE_HEX, inputBoxIdHex: "${Base16.encode(stubBox.id)}",
+        inputValue: ${100L * OneErg}, inputCreationHeight: $h0, leafIndex: 0,
+        sendAmount: ${20L * OneErg}, feeAmount: 1000000, height: ${h0 + 5}, isTerminal: false
+      }), /requires params\\.verifierAstHex/i);
+      assert.throws(() => sdk.buildAndSignHashVaultTx({
+        tierName: "L5-256", treeDepth: 4, masterSeedHex: "$seedHex", vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: desc.stubErgoTreeHex, verifierAstHex: "deadbeef", recipientErgoTreeHex: "$recipHex",
+        feeErgoTreeHex: sdk.MINER_FEE_ERGO_TREE_HEX, inputBoxIdHex: "${Base16.encode(stubBox.id)}",
+        inputValue: ${100L * OneErg}, inputCreationHeight: $h0, leafIndex: 0,
+        sendAmount: ${20L * OneErg}, feeAmount: 1000000, height: ${h0 + 5}, isTerminal: false
+      }), /hash mismatch/i);
+
+      // 3. Build 3 real 64 B Stub-Tree txs: spend, 2-deposit merge, solo 3-yr refresh
+      const spendBuilt = sdk.buildAndSignHashVaultTx({
+        tierName: "L5-256", treeDepth: 4, masterSeedHex: "$seedHex", vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: desc.stubErgoTreeHex, verifierAstHex: desc.verifierAstHex,
+        recipientErgoTreeHex: "$recipHex", feeErgoTreeHex: sdk.MINER_FEE_ERGO_TREE_HEX,
+        inputBoxIdHex: "${Base16.encode(stubBox.id)}", inputValue: ${100L * OneErg},
+        inputCreationHeight: $h0, leafIndex: 0, sendAmount: ${20L * OneErg},
+        feeAmount: 1000000, height: ${h0 + 5}, isTerminal: false
+      });
+      const mergeBuilt = sdk.buildDepositMergeTx({
+        tierName: "L5-256", treeDepth: 4, masterSeedHex: "$seedHex", vaultNftHex: "$nftHex",
+        vaultErgoTreeHex: desc.stubErgoTreeHex, verifierAstHex: desc.verifierAstHex,
+        inputBoxIdHex: "${Base16.encode(stubBox.id)}", inputValue: ${100L * OneErg},
+        inputCreationHeight: $h0, leafIndex: 0,
+        depositInputs: [
+          { boxIdHex: "${Base16.encode(dep1.id)}", value: ${4L * OneErg} },
+          { boxIdHex: "${Base16.encode(dep2.id)}", value: ${6L * OneErg} }
+        ],
+        feeAmount: 1000000, height: ${h0 + 5}
+      });
+      const refreshBuilt = sdk.buildSoloRentRefreshTx({
+        kind: "stub-hash", vaultNftHex: "$nftHex", vaultErgoTreeHex: desc.stubErgoTreeHex,
+        verifierAstHex: desc.verifierAstHex, merkleRootHex: "$rootHex",
+        inputBoxIdHex: "${Base16.encode(stubBox.id)}", inputValue: ${100L * OneErg},
+        inputCreationHeight: $h0, leafIndex: 0, feeAmount: 1000000,
+        feeErgoTreeHex: sdk.MINER_FEE_ERGO_TREE_HEX, height: ${h0 + 788_400}
+      });
+
+      // 4. WebCrypto AES-256-GCM keystore preserves & verifies Stub-Tree AST
+      const env = await sdk.encryptKeystoreV1({
+        templateId: "STUB_HASH_L5_D4", tierName: "L5-256", treeDepth: 4,
+        masterSeedHex: "$seedHex", vaultNftHex: "$nftHex", nextLeafIndex: 0
+      }, "stub-keystore-pass-2026", { iterations: 100_000 });
+      const dec = await sdk.decryptKeystoreV1(env, "stub-keystore-pass-2026");
+      assert.equal(dec.verifierAstHex, desc.verifierAstHex);
+      assert.equal(dec.vaultErgoTreeHex, desc.stubErgoTreeHex);
+
+      // 5. NUMS Canaries 0..3 exact parity with Scala NumsCanaryGenerator
+      const canaries = [0, 1, 2, 3].map(i => sdk.deriveNumsCanary(i));
+
+      console.log("SPEND=" + JSON.stringify(spendBuilt));
+      console.log("MERGE=" + JSON.stringify(mergeBuilt));
+      console.log("REFRESH=" + JSON.stringify(refreshBuilt));
+      console.log("CANARIES=" + JSON.stringify(canaries.map(c => c.index + ":" + c.counter + ":" + c.mainnetP2pk + ":" + c.testnetP2pk + ":" + c.ergoTreeHex)));
+    """)
+
+    val lines = jsOut.linesIterator.map { l => val i = l.indexOf('='); l.substring(0, i) -> l.substring(i + 1) }.toMap
+
+    val (sExt, sOuts, sProof) = parseJsTx(lines("SPEND"))
+    assert(sProof.isEmpty && sExt.values.contains(7.toByte))
+    val (sOk, sCost, sPLen) = verifySpend(stubBox, sOuts, h0 + 5, sExt)
+    assert(sOk && sPLen == 0, s"Pure-JS Stub64 spend failed: ok=$sOk cost=$sCost")
+
+    val (mExts, mOuts, mProofs) = parseJsTxMulti(lines("MERGE"))
+    assert(mProofs.forall(_.isEmpty) && mExts.head.values.contains(7.toByte))
+    val (mOk, mCosts, mPLens) = verifySpendMulti(IndexedSeq(stubBox, dep1, dep2), mExts, mOuts, h0 + 5)
+    assert(mOk && mPLens.forall(_ == 0), s"Pure-JS Stub64 deposit merge failed: ok=$mOk costs=$mCosts")
+
+    val (rExt, rOuts, rProof) = parseJsTx(lines("REFRESH"))
+    assert(rProof.isEmpty && rExt.values.contains(7.toByte))
+    val (rOk, rCost, rPLen) = verifySpend(stubBox, rOuts, h0 + 788_400, rExt)
+    assert(rOk && rPLen == 0, s"Pure-JS Stub64 solo refresh failed: ok=$rOk cost=$rCost")
+
+    val expectedCanaries = scalaCanaries.map(c => s"${c.index}:${c.counter}:${c.mainnetP2pk}:${c.testnetP2pk}:${c.ergoTreeHex}")
+    expectedCanaries.foreach { exp =>
+      assert(lines("CANARIES").contains(exp), s"NUMS Canary JS/Scala mismatch: expected $exp in ${lines("CANARIES")}")
+    }
+
+    info(s"[JS STUB64 + NUMS CANARY <-> SCALA 6.0.3] spendCost=$sCost | mergeCosts=${mCosts.mkString("/")} | refreshCost=$rCost | canaries=4/4 exact match")
   }
 }

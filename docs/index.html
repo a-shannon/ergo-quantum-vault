@@ -161,18 +161,28 @@
       </p>
       <div class="hero-links">
         <a class="btn primary" href="https://github.com/a-shannon/ergo-quantum-vault" target="_blank" rel="noopener">GitHub Repository</a>
+        <a class="btn" href="https://github.com/a-shannon/ergo-quantum-vault/releases/tag/v2.0.0-hardened" target="_blank" rel="noopener">v2.0.0-hardened Release</a>
         <a class="btn" href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/DESIGN.md" target="_blank" rel="noopener">Technical Spec (DESIGN.md)</a>
-        <a class="btn" href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/docs/DRAFT-EIP-PQ-VAULT-STANDARD.md" target="_blank" rel="noopener">Draft EIP Standard</a>
-        <a class="btn" href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/docs/BRIDGE-FACTORING-HARDENING.md" target="_blank" rel="noopener">Bridge Factoring Guide</a>
-        <a class="btn success" href="https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675" target="_blank" rel="noopener">Mined 0-Schnorr PQ Tx #670,037 ↗</a>
+        <a class="btn" href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/docs/DRAFT-EIP-RULE-B-KEY-DERIVATION.md" target="_blank" rel="noopener">Draft EIPs (Rule B / L1 / L2)</a>
+        <a class="btn success" href="https://ergexplorer.com/transactions/faab3ad1644aa75cc7566b94ff833c81304a53237d8b777a83d41fa1d977d448" target="_blank" rel="noopener">Live Mainnet 0-Schnorr #1,931,687 ↗</a>
       </div>
       <div class="stage-box safe" style="margin-top:14px;font-size:0.84rem;">
-        <strong>Historical Pre-Hardening Testnet Proof (Ergo Testnet Block <code>#670,037</code> - Zero Consensus Fork, <code>0 B</code> Schnorr):</strong>
-        Singleton NFT <code>7cff9d47…e82f</code> locked in the v1 pre-hardening <code>Single-Device Hash Vault L1-128</code> (<code>1,380 B</code>) and spent <strong>twice consecutively</strong> via pure Blake2b-256 WOTS+ (<code>proofBytes = ""</code>):
-        <a href="https://testnet.ergoplatform.com/en/transactions/ab2dba212b174aefcc46fc51fdfe2bf2b844fad8fd8c8504af374b2d30943351" target="_blank" rel="noopener" style="color:var(--blue);">PQ-1 Mint/Lock ↗</a> ·
-        <a href="https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675" target="_blank" rel="noopener" style="color:var(--green);">PQ-2 WOTS+ Leaf #0 (0 B Schnorr) ↗</a> ·
-        <a href="https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b" target="_blank" rel="noopener" style="color:var(--green);">PQ-3 WOTS+ Leaf #1 (0 B Schnorr) ↗</a>
-        (Current <code>v2-hardened</code> templates default to <code>L5-256</code> and replace the v1 top-up branch with solo 3-year rent refresh + merge-only <code>DEPOSIT_BOX_L5</code>.)
+        <div>
+          <strong>Live Ergo Mainnet <code>v2-hardened</code> Proof-of-Concept (Block <code>#1,931,687</code> - <code>0.01 ERG</code> PoC, Zero Fork, <code>0 B</code> Schnorr):</strong>
+          <code>64 B</code> Stub-Tree <code>L5-256</code> (<code>94</code>-char P2S <code>2o3LeikP…t9aa</code>, <code>-88.78%</code> 4-yr rent) + 2x <code>473 B</code> <code>VaultDepositBox</code> mined atomically:
+          <a href="https://ergexplorer.com/transactions/244ec2130ba70208fd24fd009720b7cffe377bcfc92b42e3111f7df6de03e18c" target="_blank" rel="noopener" style="color:var(--blue);">PQ-M1 Mint+Stub64 ↗</a> ·
+          <a href="https://ergexplorer.com/transactions/6d15f47c38120523538fa904e8a60457f380cbaa786c3c801ab94b1a5d1b9aa1" target="_blank" rel="noopener" style="color:var(--green);">PQ-M2 2-Deposit Merge (0 B Schnorr) ↗</a> ·
+          <a href="https://ergexplorer.com/transactions/faab3ad1644aa75cc7566b94ff833c81304a53237d8b777a83d41fa1d977d448" target="_blank" rel="noopener" style="color:var(--green);">PQ-M3 Spend -> NUMS Canary #0 (0.012 ERG) ↗</a>
+          (small-value technical PoC only, NOT an external audit substitute).
+        </div>
+        <div style="margin-top:6px;color:var(--muted);">
+          <strong>Also confirmed:</strong> Ergo Testnet <code>v2-hardened</code> Block <code>#684,203</code>
+          (<a href="https://testnet.ergoplatform.com/en/transactions/1b0ec4880ff57102cfcb1945e5872f1752610ce56f71c9cb00f735ad79664bd1" target="_blank" rel="noopener" style="color:var(--blue);">PQ-V2-2 Merge ↗</a> ·
+          <a href="https://testnet.ergoplatform.com/en/transactions/3de356b8f08b137347b278c9eab0cb00b83cf2d43feb976aed4718591947947d" target="_blank" rel="noopener" style="color:var(--blue);">PQ-V2-3 Payment ↗</a>)
+          and Historical v1 Testnet Block <code>#670,037</code>
+          (<a href="https://testnet.ergoplatform.com/en/transactions/bb4162a3dee977eb3f9f9b6f4d5a9e11e8d8d342cc8b9e5fd878c2f98cf55675" target="_blank" rel="noopener" style="color:var(--muted);">PQ-2 ↗</a> ·
+          <a href="https://testnet.ergoplatform.com/en/transactions/ef77a6837eb867e6a2692314fcdd728799137c14b4b6dd6681aae3fe566c241b" target="_blank" rel="noopener" style="color:var(--muted);">PQ-3 ↗</a>).
+        </div>
       </div>
     </header>
 
@@ -489,8 +499,10 @@
           <div>
             <label class="sub" style="display:block;margin-bottom:4px;"><strong>Vault Profile (Compiled Sigma v6 <code>v2-hardened</code>):</strong></label>
             <select id="qvPersonalProfile">
-              <option value="HASH_L5_D4">Single-Device Hash L5-256 (Default, 256-bit hash) · 16 leaves (1,456 B)</option>
-              <option value="HASH_L5_D6">Single-Device Hash L5-256 (Default, 256-bit hash) · 64 leaves (1,460 B)</option>
+              <option value="STUB_HASH_L5_D4" selected>64 B Stub-Tree Hash L5-256 (94-char P2S, -88.78% rent) · 16 leaves (64 B + 1,206 B AST)</option>
+              <option value="STUB_HASH_L5_D6">64 B Stub-Tree Hash L5-256 (94-char P2S, -88.78% rent) · 64 leaves (64 B + 1,210 B AST)</option>
+              <option value="HASH_L5_D4">Single-Device Hash L5-256 (Inline Default, 256-bit hash) · 16 leaves (1,456 B)</option>
+              <option value="HASH_L5_D6">Single-Device Hash L5-256 (Inline Default, 256-bit hash) · 64 leaves (1,460 B)</option>
               <option value="HYBRID_L5_D4">Hybrid Escape Vault L5-256 · 16 leaves + 720b timelock (1,931 B)</option>
               <option value="HASH_L1_D4">Single-Device Hash L1-128 (128-bit cost curve) · 16 leaves (1,472 B)</option>
               <option value="HASH_L1_D6">Single-Device Hash L1-128 (128-bit cost curve) · 64 leaves (1,476 B)</option>
@@ -544,16 +556,36 @@
             <input type="password" id="qvKeystorePass" placeholder="Passphrase (min 8 chars)" style="max-width:240px;" />
             <button class="btn info" id="qvExportKsBtn">Encrypt &amp; Download Keystore JSON</button>
             <button class="btn" id="qvImportKsBtn">Import &amp; Decrypt Keystore JSON</button>
+            <button class="btn" id="qvExportStubDescBtn" style="border-color:rgba(249,115,22,0.55);color:#fdba74;">Export &amp; Verify 64 B Stub Descriptor JSON</button>
             <input type="file" id="qvImportKsFile" accept=".json,application/json" style="display:none;" />
           </div>
         </div>
         <div id="qvPersonalStatus" class="mono" style="font-size:0.82rem;color:var(--green);margin:8px 0 6px;"></div>
       </div>
 
+      <div class="card" style="border-color:rgba(249,115,22,0.55);background:linear-gradient(135deg,rgba(249,115,22,0.08),var(--panel));">
+        <h2>Zero-Fork Verifiable NUMS Canary &amp; Mainnet <code>#1,931,687</code> Stub64 Local Verifier</h2>
+        <p class="sub">
+          Independently recompute Ergo's deterministic unknown-discrete-log secp256k1 <strong>NUMS Canary</strong>
+          (<code>Blake2b256("ERGO_PQ_NUMS_CANARY_V1" || uint32(index) || uint32(counter))</code>) and the live
+          <strong>Mainnet Block <code>#1,931,687</code> <code>64 B</code> Stub-Tree <code>94</code>-char P2S address</strong>
+          100% locally in your browser with zero server trust. Any spend of Canary <code>#0</code> before storage-rent height
+          <code>#2,982,873</code> is an objective, oracle-free on-chain proof that <code>secp256k1</code> ECDLP has been broken.
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
+          <label class="sub"><strong>Canary Index:</strong></label>
+          <input type="number" id="qvCanaryIdx" value="0" min="0" max="999" style="width:90px;" />
+          <button class="btn primary" id="qvVerifyCanaryBtn">Recompute NUMS Canary Locally</button>
+          <button class="btn success" id="qvVerifyMainnetStubBtn">Verify Mainnet #1,931,687 Stub64 P2S Locally</button>
+          <a class="btn" href="https://ergexplorer.com/addresses/9fveNG1rtU9VXuo2oVQn1Pu2TNWYNViHJvgGoHDAdtKePwaK1rM" target="_blank" rel="noopener">Inspect Canary #0 on Explorer ↗</a>
+        </div>
+        <div id="qvCanaryOut" class="stage-box mono" style="font-size:0.8rem;"></div>
+      </div>
+
       <div class="card">
         <h2>Live Zero-Dependency Browser Ergo Node v6 Transaction Builder (<code>ergo-pq-tx-sdk.js</code>)</h2>
         <p class="sub">
-          Constructs and signs a <strong>real Ergo Node v6 <code>POST /transactions</code> JSON</strong> for the <strong>Single-Device Hash Vault (Stateful WOTS+ / XMSS)</strong>
+          Constructs and signs a <strong>real Ergo Node v6 <code>POST /transactions</code> JSON</strong> for the <strong>Single-Device Hash Vault (Inline or <code>64 B</code> Stub-Tree)</strong>
           100% client-side in pure JavaScript (VLQ + ZigZag + Sigma <code>ValueSerializer</code> + canonical <code>ErgoBoxCandidate.bytesWithoutRef</code>
           + RFC 7693 <code>Blake2b-256</code> WOTS+ signing). Every CI commit feeds transactions built by this exact JS module directly into
           Ergo's real Scala <code>SigmaPropVerifier</code> (<code>sigma-state 6.0.3</code>) and verifies <code>ok = true</code> with <code>0 B</code> Schnorr proof!
@@ -562,8 +594,9 @@
           <div>
             <label class="sub" style="display:block;margin-bottom:4px;"><strong>Security Tier (Compiled Sigma v6 Tree):</strong></label>
             <select id="txTier">
-              <option value="L5-256" selected>Single-Device Hash Vault L5-256 (Default · 2,144 B sig)</option>
-              <option value="L1-128">Single-Device Hash Vault L1-128 (Cost Curve · 560 B sig)</option>
+              <option value="STUB-L5-256" selected>64 B Stub-Tree Hash Vault L5-256 (executeFromVar(7) · 94-char P2S)</option>
+              <option value="L5-256">Inline Single-Device Hash Vault L5-256 (1,456 B · 2,144 B sig)</option>
+              <option value="L1-128">Inline Single-Device Hash Vault L1-128 (Cost Curve · 560 B sig)</option>
             </select>
           </div>
           <div>
@@ -953,12 +986,27 @@
         vaultErgoTreeHex: window.ErgoPqTxSdk.patchTemplateErgoTree("HASH_L5_D4", "8926f95fb69e6eeeeb8842386931acf9b256f322314dacc8e0ef61a6282cddc4"),
         recipientErgoTreeHex: "0b2308cd022eeaa9c211ab435a33eeb942f0b36e714c93bfd765ee5c128d5c57ff360712c4",
         inputBoxIdHex: "f5f2abf01ba097f18cd4a562ba505f2289dda72808b2e4ebd0afdffa38d9c6d1"
-      }
+      },
+      "STUB-L5-256": (() => {
+        const nft = "1dcdc703ccb12560a64f8301e766416c08fdf13788377d7556480fc605782730";
+        const stub = window.ErgoPqTxSdk.deriveStubVault("STUB_HASH_L5_D4", nft);
+        return {
+          tierName: "L5-256",
+          treeDepth: 4,
+          masterSeedHex: "0c25655b413032ba934d9e3345fa83384b90e39e764389a388e23944dcde78a8",
+          vaultNftHex: nft,
+          vaultErgoTreeHex: stub.stubErgoTreeHex,
+          verifierAstHex: stub.verifierAstHex,
+          recipientErgoTreeHex: "0008cd02b93ee506177a0565ef2627e0f7fc253a6870cc935eb399c188e072c135dd7416",
+          inputBoxIdHex: "f5f2abf01ba097f18cd4a562ba505f2289dda72808b2e4ebd0afdffa38d9c6d1"
+        };
+      })()
     };
     let lastBuiltTxStr = "";
     let lastPersonalSignedTx = null;
     let lastPersonalIsPreview = true;
     let importedVaultErgoTreeHex = null;
+    let importedVerifierAstHex = null;
     let qvWalletCtx = null;
     let qvActiveApi = "https://api-testnet.ergoplatform.com";
     const TN_KIT = window.ErgoTestnetKit;
@@ -1028,13 +1076,22 @@
           return;
         }
         const treeHex = importedVaultErgoTreeHex || patchL1ErgoTreeForNft(nftHex, prof.id);
-        const p2s = TN_KIT.encodeP2S(treeHex, "testnet");
+        const p2s = window.ErgoPqTxSdk.encodeP2SAddress(treeHex, "testnet");
         const xmss = PQ.buildXmssTree(PQ.TIERS[prof.tierName], prof.treeDepth, PQ.fromHex(seedHex), PQ.fromHex(nftHex), 0);
         const rootHex = PQ.toHex(xmss.root);
         const regLabel = prof.kind === "hybrid" ? "R7 (Hybrid Escape)" : "R5 (Hash Vault)";
-        el.innerHTML =
-          `<div><strong>Derived ${prof.label} (${prof.bytes.toLocaleString()} B Sigma v6):</strong> XMSS Root (${regLabel}): <code style="color:var(--green);">${rootHex}</code> (${prof.maxLeaves} one-time keys · nextLeafIndex=${leafIdx})</div>` +
-          `<div style="margin-top:4px;">Personal Testnet P2S: <code style="color:var(--muted);">${p2s.slice(0, 56)}…${p2s.slice(-14)}</code></div>`;
+        if (prof.kind === "stub-hash") {
+          const stub = window.ErgoPqTxSdk.deriveStubVault(prof.id, nftHex);
+          el.innerHTML =
+            `<div><strong>Derived ${prof.label}:</strong> XMSS Root (${regLabel}): <code style="color:var(--green);">${rootHex}</code> (${prof.maxLeaves} keys · nextLeafIndex=${leafIdx})</div>` +
+            `<div style="margin-top:4px;">Testnet 94-char P2S: <code style="color:var(--blue);">${stub.testnetP2s}</code> (${stub.testnetP2s.length} chars)</div>` +
+            `<div style="margin-top:4px;">Mainnet 94-char P2S: <code style="color:var(--green);">${stub.mainnetP2s}</code> · AST Hash (var 7): <code style="color:var(--muted);">${stub.verifierHashHex.slice(0, 24)}…</code> (${stub.verifierAstByteLength} B)</div>` +
+            `<div style="margin-top:4px;color:var(--amber);"><b>Mandatory Backup Rule:</b> Click "Export &amp; Verify 64 B Stub Descriptor JSON" before funding; losing the ${stub.verifierAstByteLength} B verifier AST freezes the box.</div>`;
+        } else {
+          el.innerHTML =
+            `<div><strong>Derived ${prof.label} (${prof.bytes.toLocaleString()} B Sigma v6):</strong> XMSS Root (${regLabel}): <code style="color:var(--green);">${rootHex}</code> (${prof.maxLeaves} one-time keys · nextLeafIndex=${leafIdx})</div>` +
+            `<div style="margin-top:4px;">Personal Testnet P2S: <code style="color:var(--muted);">${p2s.slice(0, 56)}…${p2s.slice(-14)}</code> (${p2s.length} chars)</div>`;
+        }
       } catch (e) {
         el.textContent = "Personal vault derivation note: " + e.message;
       }
@@ -1202,7 +1259,16 @@
 
     function invalidatePersonalTx(resetImported) {
       lastPersonalSignedTx = null;
-      if (resetImported) importedVaultErgoTreeHex = null;
+      if (resetImported) {
+        importedVaultErgoTreeHex = null;
+        importedVerifierAstHex = null;
+      }
+    }
+
+    function resolvePersonalVerifierAstHex(prof, nftHex) {
+      if (importedVerifierAstHex) return importedVerifierAstHex;
+      if (prof.kind === "stub-hash") return window.ErgoPqTxSdk.deriveStubVault(prof.id, nftHex).verifierAstHex;
+      return undefined;
     }
 
     function buildPersonalZeroSchnorrSpend() {
@@ -1256,6 +1322,7 @@
             masterSeedHex: seedHex,
             vaultNftHex: nftHex,
             vaultErgoTreeHex: treeHex,
+            verifierAstHex: resolvePersonalVerifierAstHex(prof, nftHex),
             recipientErgoTreeHex: recipTreeHex,
             feeErgoTreeHex: window.ErgoPqTxSdk.MINER_FEE_ERGO_TREE_HEX,
             inputBoxIdHex: explicitBoxId,
@@ -1303,6 +1370,7 @@
           kind: prof.kind,
           vaultNftHex: nftHex,
           vaultErgoTreeHex: treeHex,
+          verifierAstHex: resolvePersonalVerifierAstHex(prof, nftHex),
           merkleRootHex: PQ.toHex(xmss.root),
           hotOwnerPkHex: prof.kind === "hybrid" ? getHotOwnerPkHex() : undefined,
           inputBoxIdHex: explicitBoxId,
@@ -1317,7 +1385,7 @@
         lastPersonalIsPreview = false;
         lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
         document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
-        statusEl.textContent = `Built balanced Solo 3-Year Storage-Rent Refresh (${prof.id}): INPUTS.size=1, OUTPUTS(1)=canonical miner fee (0.001 ERG), proofBytes="" (0 B), extension={} (0 B), leaf #${leafIdx} unchanged.`;
+        statusEl.textContent = `Built balanced Solo 3-Year Storage-Rent Refresh (${prof.id}): INPUTS.size=1, OUTPUTS(1)=canonical miner fee (0.001 ERG), proofBytes="" (0 B), extension=${built.vaultExtensionBytes} B, leaf #${leafIdx} unchanged.`;
       } catch (e) {
         lastPersonalSignedTx = null;
         statusEl.textContent = "Storage-Rent Refresh Error: " + e.message;
@@ -1367,6 +1435,7 @@
           document.getElementById("qvPersonalProfile").value = dec.templateId;
         }
         importedVaultErgoTreeHex = dec.vaultErgoTreeHex || null;
+        importedVerifierAstHex = dec.verifierAstHex || null;
         document.getElementById("qvPersonalSeed").value = dec.masterSeedHex;
         document.getElementById("qvPersonalNft").value = dec.vaultNftHex;
         document.getElementById("qvPersonalLeafIdx").value = String(dec.nextLeafIndex || 0);
@@ -1446,7 +1515,74 @@
     document.getElementById("qvSpendPersonalBtn").addEventListener("click", buildPersonalZeroSchnorrSpend);
     document.getElementById("qvRentTopUpBtn").addEventListener("click", buildPersonalRentTopUp);
     document.getElementById("qvBroadcastPersonalBtn").addEventListener("click", broadcastPersonalZeroSchnorrTx);
+    function exportAndVerifyStubDescriptor() {
+      const statusEl = document.getElementById("qvPersonalStatus");
+      try {
+        const prof = getSelectedProfile();
+        if (prof.kind !== "stub-hash") {
+          throw new Error("Select a 64 B Stub-Tree profile (STUB_HASH_L5_D4 or STUB_HASH_L5_D6) first.");
+        }
+        const nftHex = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
+        const desc = window.ErgoPqTxSdk.deriveStubVault(prof.id, nftHex);
+        const check = window.ErgoPqTxSdk.verifyStubDescriptor(desc);
+        const json = JSON.stringify(desc, null, 2);
+        lastBuiltTxStr = json;
+        document.getElementById("txJsonOut").textContent = json;
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `ergo-pq-stub-descriptor-${prof.id.toLowerCase()}-${nftHex.slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        statusEl.textContent = `Verified & exported ${prof.id} Descriptor JSON (check.ok=${check.ok} · AST=${check.verifierAstByteLength} B · Mainnet 94-char P2S=${check.mainnetP2s}).`;
+      } catch (e) {
+        statusEl.textContent = "Stub Descriptor Error: " + e.message;
+      }
+    }
+
+    function renderCanaryVerification() {
+      const outEl = document.getElementById("qvCanaryOut");
+      try {
+        const idx = Math.max(0, parseInt(document.getElementById("qvCanaryIdx").value, 10) || 0);
+        const t0 = performance.now();
+        const c = window.ErgoPqTxSdk.deriveNumsCanary(idx);
+        const ms = (performance.now() - t0).toFixed(1);
+        const isLiveCanary0 = idx === 0 && c.mainnetP2pk === "9fveNG1rtU9VXuo2oVQn1Pu2TNWYNViHJvgGoHDAdtKePwaK1rM";
+        const badge = isLiveCanary0
+          ? `<div style="margin-top:6px;color:var(--green);"><b>EXACT MATCH with Live Ergo Mainnet NUMS Canary #0</b> (funded Block #1,931,675 + PQ-M3 top-up Block #1,931,687 -> <b>0.012 ERG</b>; rent-free until #2,982,873) · <a href="https://ergexplorer.com/transactions/4787c2a04c1bb202942752ce3172956b1b1f30f2fafdf10d68a8583c1779f99c" target="_blank" rel="noopener" style="color:var(--blue);">Funding Tx ↗</a></div>`
+          : "";
+        outEl.innerHTML =
+          `<div><strong>Recomputed NUMS Canary #${c.index} locally in ${ms} ms</strong> (tag=<code>${c.domainTagAscii}</code>, counter=<b>${c.counter}</b>)</div>` +
+          `<div style="margin-top:4px;">Mainnet P2PK: <code style="color:var(--green);">${c.mainnetP2pk}</code> · Testnet P2PK: <code style="color:var(--muted);">${c.testnetP2pk}</code></div>` +
+          `<div style="margin-top:4px;">Compressed PK (33 B): <code>${c.compressedPkHex}</code></div>` +
+          `<div style="margin-top:4px;">ErgoTree (36 B): <code>${c.ergoTreeHex}</code></div>` +
+          badge;
+      } catch (e) {
+        outEl.textContent = "Canary derivation error: " + e.message;
+      }
+    }
+
+    function renderMainnetStubVerification() {
+      const outEl = document.getElementById("qvCanaryOut");
+      const liveNft = "1dcdc703ccb12560a64f8301e766416c08fdf13788377d7556480fc605782730";
+      const expectedMainnetP2s = "2o3LeikPcNj9M4TzJWX8eRH69u2eiyMNWYWD6wQSWGbU2B9UsLXQqFqyz9T6UDk6w9MsJdkxNjucDbgNCFvwyF2miUt9aa";
+      const t0 = performance.now();
+      const desc = window.ErgoPqTxSdk.deriveStubVault("STUB_HASH_L5_D4", liveNft);
+      const check = window.ErgoPqTxSdk.verifyStubDescriptor(desc);
+      const ms = (performance.now() - t0).toFixed(1);
+      const matched = check.ok && desc.mainnetP2s === expectedMainnetP2s;
+      outEl.innerHTML =
+        `<div><strong>Recomputed Mainnet Block #1,931,687 <code>64 B</code> Stub-Tree locally in ${ms} ms:</strong> <span style="color:${matched ? "var(--green)" : "var(--red)"};">${matched ? "EXACT BIT-FOR-BIT MATCH!" : "MISMATCH"}</span></div>` +
+        `<div style="margin-top:4px;">Vault NFT: <code>${liveNft}</code> · Stub ErgoTree: <b>${desc.stubErgoTreeByteLength} B</b> · Verifier AST (var 7): <b>${desc.verifierAstByteLength} B</b></div>` +
+        `<div style="margin-top:4px;">Mainnet 94-char P2S: <code style="color:var(--green);">${desc.mainnetP2s}</code></div>` +
+        `<div style="margin-top:4px;">Live Mainnet Block #1,931,687 Receipts: <a href="https://ergexplorer.com/transactions/244ec2130ba70208fd24fd009720b7cffe377bcfc92b42e3111f7df6de03e18c" target="_blank" rel="noopener" style="color:var(--blue);">PQ-M1 Mint ↗</a> · <a href="https://ergexplorer.com/transactions/6d15f47c38120523538fa904e8a60457f380cbaa786c3c801ab94b1a5d1b9aa1" target="_blank" rel="noopener" style="color:var(--green);">PQ-M2 0-Schnorr Merge ↗</a> · <a href="https://ergexplorer.com/transactions/faab3ad1644aa75cc7566b94ff833c81304a53237d8b777a83d41fa1d977d448" target="_blank" rel="noopener" style="color:var(--green);">PQ-M3 0-Schnorr -> Canary #0 ↗</a></div>`;
+    }
+
     document.getElementById("qvExportKsBtn").addEventListener("click", exportEncryptedKeystore);
+    document.getElementById("qvExportStubDescBtn").addEventListener("click", exportAndVerifyStubDescriptor);
+    document.getElementById("qvVerifyCanaryBtn").addEventListener("click", renderCanaryVerification);
+    document.getElementById("qvVerifyMainnetStubBtn").addEventListener("click", renderMainnetStubVerification);
     document.getElementById("qvImportKsBtn").addEventListener("click", () => document.getElementById("qvImportKsFile").click());
     document.getElementById("qvImportKsFile").addEventListener("change", (ev) => {
       if (ev.target.files && ev.target.files[0]) handleKeystoreImport(ev.target.files[0]);
@@ -1473,6 +1609,7 @@
       document.getElementById("txMetaInfo").textContent = "Copied Ergo Node v6 Signed Transaction JSON to clipboard!";
     });
     renderLiveInspector(null, "670037", "baseline");
+    renderCanaryVerification();
     updatePersonalSummary();
     renderQvP2S();
     buildBrowserTx();

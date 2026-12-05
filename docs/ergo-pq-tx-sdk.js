@@ -6,17 +6,21 @@
  *   - Sigma `ValueSerializer` constants (SByte, SInt, SLong, SGroupElement, Coll[Byte], Coll[Int], Coll[Long])
  *   - `ErgoBoxCandidate.bytesWithoutRef` canonical serializer (for exact `WotsPlus.outputsDigest`)
  *   - Compiled Sigma v6 (`treeVersion = 3`, `v2-hardened`) sentinel-patchable ErgoTree templates:
- *       * `HASH_L5_D4`     - Single-Device Hash Vault L5-256 (16 leaves, 1,456 B, recommended default)
- *       * `HASH_L5_D6`     - Single-Device Hash Vault L5-256 (64 leaves, 1,460 B, recommended default)
- *       * `HYBRID_L5_D4`   - Hybrid Escape Vault L5-256 (16 leaves, 720-block timelock, 1,931 B)
- *       * `HASH_L1_D4`     - Single-Device Hash Vault L1-128 (16 leaves, 1,472 B, 128-bit cost curve)
- *       * `HASH_L1_D6`     - Single-Device Hash Vault L1-128 (64 leaves, 1,476 B, 128-bit cost curve)
- *       * `HYBRID_L1_D4`   - Hybrid Escape Vault L1-128 (16 leaves, 720-block timelock, 1,949 B, 128-bit cost curve)
- *       * `DEPOSIT_BOX_L5` - Merge-only VaultDepositBox for Single-Device Hash Vault L5-256 (473 B, pins NFT + scriptHash + R5 root + canonical miner fee)
- *   - Transaction builders:
- *       * `buildAndSignHashVaultTx`     - Stateful WOTS+/XMSS 1-tx spend (`proofBytes = ""`, 0 B Schnorr) with mature-box race guard
- *       * `buildDepositMergeTx`         - Merge-only sweep of one or more `DEPOSIT_BOX_L5` UTXOs into a Single-Device Hash Vault
- *       * `buildSoloRentRefreshTx`      - Permissionless SOLO 3-year storage-rent refresh (`INPUTS.size == 1`, canonical miner fee <= 0.002 ERG, 0 B proof, 0 B ext, ZERO leaf burned)
+ *       * `STUB_HASH_L5_D4` - 64 B Hash-Pinned Stub-Tree L5-256 (16 leaves, 94-char P2S, -88.78% rent, 1,206 B AST, live on Mainnet Block #1,931,687)
+ *       * `STUB_HASH_L5_D6` - 64 B Hash-Pinned Stub-Tree L5-256 (64 leaves, 94-char P2S, -88.78% rent, 1,210 B AST)
+ *       * `HASH_L5_D4`      - Single-Device Hash Vault L5-256 (16 leaves, 1,456 B, inline default)
+ *       * `HASH_L5_D6`      - Single-Device Hash Vault L5-256 (64 leaves, 1,460 B, inline default)
+ *       * `HYBRID_L5_D4`    - Hybrid Escape Vault L5-256 (16 leaves, 720-block timelock, 1,931 B)
+ *       * `HASH_L1_D4`      - Single-Device Hash Vault L1-128 (16 leaves, 1,472 B, 128-bit cost curve)
+ *       * `HASH_L1_D6`      - Single-Device Hash Vault L1-128 (64 leaves, 1,476 B, 128-bit cost curve)
+ *       * `HYBRID_L1_D4`    - Hybrid Escape Vault L1-128 (16 leaves, 720-block timelock, 1,949 B, 128-bit cost curve)
+ *       * `DEPOSIT_BOX_L5`  - Merge-only VaultDepositBox for Single-Device Hash Vault L5-256 (473 B, pins NFT + scriptHash + R5 root + canonical miner fee)
+ *   - Transaction builders & verifiers:
+ *       * `deriveStubVault` / `verifyStubDescriptor` - 64 B Stub-Tree derivation, 94-char Base58Check P2S, & fail-closed AST hash-pinning
+ *       * `deriveNumsCanary`            - Verifiable zero-fork secp256k1 NUMS Canary generator (`ERGO_PQ_NUMS_CANARY_V1`)
+ *       * `buildAndSignHashVaultTx`     - Stateful WOTS+/XMSS 1-tx spend (inline or 64 B Stub-Tree, `proofBytes = ""`, 0 B Schnorr) with mature-box race guard
+ *       * `buildDepositMergeTx`         - Merge-only sweep of one or more `DEPOSIT_BOX_L5` UTXOs into an inline or 64 B Stub-Tree Single-Device Hash Vault
+ *       * `buildSoloRentRefreshTx`      - Permissionless SOLO 3-year storage-rent refresh (`INPUTS.size == 1`, canonical miner fee <= 0.002 ERG, 0 B proof, ZERO leaf burned)
  *       * `buildAndSignHybridEscapeTx`  - Instant PQ WOTS+ emergency veto from state=0 or armed state=1 (0 B Schnorr) with mature-box race guard
  *   - WebCrypto Keystore (`encryptKeystoreV1` / `decryptKeystoreV1`):
  *       * AES-256-GCM + PBKDF2-SHA256 (200,000 iterations) with template-version & ErgoTree-hash AAD binding, strict (tier, depth) checks, and OTS reuse warning
@@ -59,7 +63,43 @@
   const SENTINEL_HASH_HEX = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
   const SENTINEL_ROOT_HEX = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
+  // 64 B Hash-Pinned `executeFromVar[SigmaProp](7)` Stub-Tree wrapper (Sigma v6, treeVersion = 3).
+  const STUB_WRAPPER_V7_HEX =
+    "1b3e020e20bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0100d801d601e3070e95ede6720193cbe472017300d40807d17301";
+  const STUB_WRAPPER_V7_PREFIX = "1b3e020e20";
+  const STUB_WRAPPER_V7_SUFFIX = "0100d801d601e3070e95ede6720193cbe472017300d40807d17301";
+
   const VAULT_TEMPLATES = {
+    STUB_HASH_L5_D4: {
+      id: "STUB_HASH_L5_D4",
+      version: TEMPLATE_VERSION,
+      label: "64 B Stub-Tree Hash Vault L5-256 (16 leaves, 94-char P2S, -88.78% rent)",
+      kind: "stub-hash",
+      tierName: "L5-256",
+      treeDepth: 4,
+      maxLeaves: 16,
+      bytes: 64,
+      verifierVarId: 7,
+      verifierAstBytes: 1206,
+      storageRentRefreshAge: DEFAULT_STORAGE_RENT_REFRESH_AGE,
+      ergoTreeHex: STUB_WRAPPER_V7_HEX,
+      verifierAstHex: "d80bd601db6308a7d6020e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaad603eded91b172010400938cb27201040000017202938cb27201040000020502d604b1a5d6059172040400d606957205b2a5040000a7d607edededededed720593c27206c2a791b1db630872060400938cb2db63087206040000017202938cb2db63087206040000020502e6c672060404e6c67206050ed608e4c6a70404d609e4c6a7050ed60aededededededededededededed720393b1a404029072040404ec937204040293cbc2b2a50402000e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37592a39a8cc7a70104e09e60720793db630872067201928cc772060199a3040a92c1720699c1a7058092f40190c17206c1a792c17206058092f40190b1c472069ab1c4a7040293e4c672060404720893e4c67206050e7209d60be3000ed1ec720a95ededef720a7203edede6720be6e3010ee6e30202d801d60ce4e30202959593720c020101019593720c0200d801d60d9a72080402ededed8f720d0420720793e4c672060404720d93e4c67206050e72090100d802d60de4720bd60ee4e3010e95edededed93b1720d04802293b1720e04800293b17209044092720804008f72080420d806d60f8301020200d610b3b37202720f7a7e720805d611b4720d0440048022d612830f0404000402040404060408040a040c040e04100412041404160418041a041cd613b083200404000402040404060408040a040c040e04100412041404160418041a041c041e04200422042404260428042a042c042e04300432043404360438043a043c043e8602b3720f72100400d901134c4c0ed809d6158c721301d6168c721302d6179c72160404d6189a72170402d6199c72180440d61a7eb2cbb3b3b30e0f4552474f5f50515f574f54535f5632b4720d040004407210b0a50e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40dd9011a3c0e63cbb38c721a01c48c721a0272160004d61b958f721a04009a721a048004721ad61c9d721b0420d61d9e721b04208602cbb3cbb38c721501b07212b472119c721704407219d9011e4c0ed802d6208c721e02d6218c721e0195927220721ccbb3b372108302027d7217027d72200272217221b07212b4721172199c9a721804020440d9011e4c0ed802d6208c721e02d6218c721e0195927220721dcbb3b372108302027d7218027d722002722172219a9a8c72150299041e721c99041e721dd6148c721302938cb01004000204068602b08303040400040204048c721301d901154c0ed802d6178c721502d6189a0480017217cbb38c721501b07212b472119c721804409c9a721804020440d901194c0ed802d61b8c721902d61c8c7219019592721bb28303049e9d721404800404209e9d7214042004209e72140420721700cbb3b372108302027d7218027d721b02721c721c7208d901154c4c0ed807d6178c721501d6188c721702d6198c721502d61a9d72180404d61bb3b3b38301020201720283020202007d7219027a7e721a05d61cb4720e9c721904409c9a721904020440d61d8c721701860295939e721804040402cbb3b3721b721c721dcbb3b3721b721d721c721a017209010001000100"
+    },
+    STUB_HASH_L5_D6: {
+      id: "STUB_HASH_L5_D6",
+      version: TEMPLATE_VERSION,
+      label: "64 B Stub-Tree Hash Vault L5-256 (64 leaves, 94-char P2S, -88.78% rent)",
+      kind: "stub-hash",
+      tierName: "L5-256",
+      treeDepth: 6,
+      maxLeaves: 64,
+      bytes: 64,
+      verifierVarId: 7,
+      verifierAstBytes: 1210,
+      storageRentRefreshAge: DEFAULT_STORAGE_RENT_REFRESH_AGE,
+      ergoTreeHex: STUB_WRAPPER_V7_HEX,
+      verifierAstHex: "d80bd601db6308a7d6020e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaad603eded91b172010400938cb27201040000017202938cb27201040000020502d604b1a5d6059172040400d606957205b2a5040000a7d607edededededed720593c27206c2a791b1db630872060400938cb2db63087206040000017202938cb2db63087206040000020502e6c672060404e6c67206050ed608e4c6a70404d609e4c6a7050ed60aededededededededededededed720393b1a404029072040404ec937204040293cbc2b2a50402000e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37592a39a8cc7a70104e09e60720793db630872067201928cc772060199a3040a92c1720699c1a7058092f40190c17206c1a792c17206058092f40190b1c472069ab1c4a7040293e4c672060404720893e4c67206050e7209d60be3000ed1ec720a95ededef720a7203edede6720be6e3010ee6e30202d801d60ce4e30202959593720c020101019593720c0200d801d60d9a72080402ededed8f720d048001720793e4c672060404720d93e4c67206050e72090100d802d60de4720bd60ee4e3010e95edededed93b1720d04802293b1720e04800393b17209044092720804008f7208048001d806d60f8301020200d610b3b37202720f7a7e720805d611b4720d0440048022d612830f0404000402040404060408040a040c040e04100412041404160418041a041cd613b083200404000402040404060408040a040c040e04100412041404160418041a041c041e04200422042404260428042a042c042e04300432043404360438043a043c043e8602b3720f72100400d901134c4c0ed809d6158c721301d6168c721302d6179c72160404d6189a72170402d6199c72180440d61a7eb2cbb3b3b30e0f4552474f5f50515f574f54535f5632b4720d040004407210b0a50e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40dd9011a3c0e63cbb38c721a01c48c721a0272160004d61b958f721a04009a721a048004721ad61c9d721b0420d61d9e721b04208602cbb3cbb38c721501b07212b472119c721704407219d9011e4c0ed802d6208c721e02d6218c721e0195927220721ccbb3b372108302027d7217027d72200272217221b07212b4721172199c9a721804020440d9011e4c0ed802d6208c721e02d6218c721e0195927220721dcbb3b372108302027d7218027d722002722172219a9a8c72150299041e721c99041e721dd6148c721302938cb0100600020406080a8602b08303040400040204048c721301d901154c0ed802d6178c721502d6189a0480017217cbb38c721501b07212b472119c721804409c9a721804020440d901194c0ed802d61b8c721902d61c8c7219019592721bb28303049e9d721404800404209e9d7214042004209e72140420721700cbb3b372108302027d7218027d721b02721c721c7208d901154c4c0ed807d6178c721501d6188c721702d6198c721502d61a9d72180404d61bb3b3b38301020201720283020202007d7219027a7e721a05d61cb4720e9c721904409c9a721904020440d61d8c721701860295939e721804040402cbb3b3721b721c721dcbb3b3721b721d721c721a017209010001000100"
+    },
     HASH_L5_D4: {
       id: "HASH_L5_D4",
       version: TEMPLATE_VERSION,
@@ -176,11 +216,222 @@
     return hex.replace(sentinel, replacement);
   }
 
+  // --- Exact Ergo Base58Check Address Codecs (zero external dependencies) ---
+  const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+  function base58Encode(bytes) {
+    let leadingZeros = 0;
+    while (leadingZeros < bytes.length && bytes[leadingZeros] === 0) leadingZeros++;
+    let num = 0n;
+    for (let i = 0; i < bytes.length; i++) num = (num << 8n) | BigInt(bytes[i]);
+    let chars = "";
+    while (num > 0n) {
+      const rem = Number(num % 58n);
+      chars = BASE58_ALPHABET[rem] + chars;
+      num /= 58n;
+    }
+    return "1".repeat(leadingZeros) + chars;
+  }
+
+  function encodeErgoAddress(prefixByte, payloadBytes) {
+    const pq = getPq();
+    const headAndBody = concatBytes(new Uint8Array([prefixByte & 0xff]), payloadBytes);
+    const checksum = pq.blake2b256(headAndBody).slice(0, 4);
+    return base58Encode(concatBytes(headAndBody, checksum));
+  }
+
+  function encodeP2SAddress(ergoTreeHex, network) {
+    const pq = getPq();
+    const net = (network || "mainnet").toLowerCase();
+    const prefix = net === "testnet" ? 0x13 : 0x03;
+    return encodeErgoAddress(prefix, pq.fromHex(ergoTreeHex));
+  }
+
+  function encodeP2PKAddress(compressedPkHex, network) {
+    const pq = getPq();
+    const pkBytes = pq.fromHex(compressedPkHex);
+    if (pkBytes.length !== 33 || (pkBytes[0] !== 0x02 && pkBytes[0] !== 0x03)) {
+      throw new Error("Compressed secp256k1 pubkey must be 33 bytes (0x02/0x03 prefix).");
+    }
+    const net = (network || "mainnet").toLowerCase();
+    const prefix = net === "testnet" ? 0x11 : 0x01;
+    return encodeErgoAddress(prefix, pkBytes);
+  }
+
+  /**
+   * Derive a 64 B Hash-Pinned `executeFromVar[SigmaProp](7)` Stub-Tree vault + backup descriptor JSON.
+   * Owners MUST back up and hash-verify `verifierAstHex` before funding; losing it freezes the box.
+   */
+  function deriveStubVault(templateId, vaultNftHex) {
+    const pq = getPq();
+    const tpl = VAULT_TEMPLATES[templateId];
+    if (!tpl || tpl.kind !== "stub-hash") {
+      throw new Error(`Template '${templateId}' is not a 64 B stub-hash template (expected STUB_HASH_L5_D4 or STUB_HASH_L5_D6).`);
+    }
+    const cleanNft = assertHex32(vaultNftHex, "vaultNftHex");
+    const verifierAstHex = replaceUniqueSentinel(tpl.verifierAstHex, SENTINEL_NFT_HEX, cleanNft, `${templateId}:ast`);
+    const verifierAstBytes = pq.fromHex(verifierAstHex);
+    const verifierHashHex = pq.toHex(pq.blake2b256(verifierAstBytes));
+    const stubErgoTreeHex = replaceUniqueSentinel(STUB_WRAPPER_V7_HEX, SENTINEL_HASH_HEX, verifierHashHex, `${templateId}:stub`);
+    const stubErgoTreeHashHex = pq.toHex(pq.blake2b256(pq.fromHex(stubErgoTreeHex)));
+    return {
+      format: "ergo-pq-stub-descriptor-v1",
+      warning: "MANDATORY BACKUP: The 64 B Stub-Tree commits only to Blake2b256(verifierAstHex). Back up and verify this descriptor before funding; losing verifierAstHex freezes the box.",
+      templateVersion: TEMPLATE_VERSION,
+      templateId: tpl.id,
+      tierName: tpl.tierName,
+      treeDepth: tpl.treeDepth,
+      maxLeaves: tpl.maxLeaves,
+      verifierVarId: tpl.verifierVarId,
+      vaultNftHex: cleanNft,
+      verifierAstByteLength: verifierAstBytes.length,
+      verifierAstHex,
+      verifierHashHex,
+      stubErgoTreeByteLength: stubErgoTreeHex.length / 2,
+      stubErgoTreeHex,
+      stubErgoTreeHashHex,
+      mainnetP2s: encodeP2SAddress(stubErgoTreeHex, "mainnet"),
+      testnetP2s: encodeP2SAddress(stubErgoTreeHex, "testnet")
+    };
+  }
+
+  function verifyStubDescriptor(desc) {
+    const pq = getPq();
+    if (!desc || desc.format !== "ergo-pq-stub-descriptor-v1") {
+      throw new Error("Invalid descriptor format (expected ergo-pq-stub-descriptor-v1).");
+    }
+    const astBytes = pq.fromHex(desc.verifierAstHex);
+    const actualHash = pq.toHex(pq.blake2b256(astBytes));
+    if (actualHash !== String(desc.verifierHashHex || "").toLowerCase()) {
+      throw new Error(`Stub verifier AST hash mismatch: computed ${actualHash} !== expected ${desc.verifierHashHex}`);
+    }
+    const expectedStub = replaceUniqueSentinel(STUB_WRAPPER_V7_HEX, SENTINEL_HASH_HEX, actualHash, "verifyStubDescriptor");
+    if (expectedStub !== String(desc.stubErgoTreeHex || "").toLowerCase()) {
+      throw new Error("Stub ErgoTree hex does not match derived 64 B hash-pinned wrapper.");
+    }
+    const mainnetP2s = encodeP2SAddress(expectedStub, "mainnet");
+    const testnetP2s = encodeP2SAddress(expectedStub, "testnet");
+    if (desc.mainnetP2s && desc.mainnetP2s !== mainnetP2s) {
+      throw new Error(`Mainnet P2S mismatch: computed ${mainnetP2s} !== ${desc.mainnetP2s}`);
+    }
+    if (desc.testnetP2s && desc.testnetP2s !== testnetP2s) {
+      throw new Error(`Testnet P2S mismatch: computed ${testnetP2s} !== ${desc.testnetP2s}`);
+    }
+    return {
+      ok: true,
+      verifierAstByteLength: astBytes.length,
+      verifierHashHex: actualHash,
+      stubErgoTreeHex: expectedStub,
+      mainnetP2s,
+      testnetP2s
+    };
+  }
+
+  function extractStubV7PinnedHash(ergoTreeHex) {
+    const clean = String(ergoTreeHex || "").trim().toLowerCase();
+    if (clean.length === 128 && clean.startsWith(STUB_WRAPPER_V7_PREFIX) && clean.endsWith(STUB_WRAPPER_V7_SUFFIX)) {
+      return clean.slice(STUB_WRAPPER_V7_PREFIX.length, STUB_WRAPPER_V7_PREFIX.length + 64);
+    }
+    return null;
+  }
+
+  function maybeAttachStubVerifierExtension(extension, vaultErgoTreeHex, verifierAstHex) {
+    const pq = getPq();
+    const pinnedHash = extractStubV7PinnedHash(vaultErgoTreeHex);
+    if (!pinnedHash) return 0;
+    if (!verifierAstHex || !/^[0-9a-fA-F]+$/.test(String(verifierAstHex).trim())) {
+      throw new Error(
+        "64 B Stub-Tree spend/refresh requires params.verifierAstHex matching the pinned Blake2b-256 hash inside the stub ErgoTree."
+      );
+    }
+    const astBytes = pq.fromHex(String(verifierAstHex).trim().toLowerCase());
+    const actualHash = pq.toHex(pq.blake2b256(astBytes));
+    if (actualHash !== pinnedHash) {
+      throw new Error(
+        `Stub verifierAstHex hash mismatch: blake2b256(verifierAstHex)=${actualHash} !== stub pinned hash ${pinnedHash}.`
+      );
+    }
+    const encoded = encodeByteArrayConst(astBytes);
+    extension["7"] = pq.toHex(encoded);
+    return encoded.length;
+  }
+
+  // --- Verifiable Zero-Fork NUMS Canary Generator (exact parity with NumsCanaryGenerator.scala) ---
+  const SECP256K1_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+  const SECP256K1_SQRT_EXP = (SECP256K1_P + 1n) >> 2n;
+  const SECP256K1_GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
+
+  function modPowBigInt(base, exp, mod) {
+    let result = 1n;
+    let b = ((base % mod) + mod) % mod;
+    let e = exp;
+    while (e > 0n) {
+      if ((e & 1n) === 1n) result = (result * b) % mod;
+      b = (b * b) % mod;
+      e >>= 1n;
+    }
+    return result;
+  }
+
+  function bytesToBigIntBE(bytes) {
+    let x = 0n;
+    for (let i = 0; i < bytes.length; i++) x = (x << 8n) | BigInt(bytes[i]);
+    return x;
+  }
+
+  function uint32BE(n) {
+    const out = new Uint8Array(4);
+    out[0] = (n >>> 24) & 0xff;
+    out[1] = (n >>> 16) & 0xff;
+    out[2] = (n >>> 8) & 0xff;
+    out[3] = n & 0xff;
+    return out;
+  }
+
+  /**
+   * Deterministically derive a provably unknown-discrete-log secp256k1 NUMS Canary P2PK box:
+   *   x_cand = Blake2b256(ASCII("ERGO_PQ_NUMS_CANARY_V1") || uint32_be(index) || uint32_be(counter))
+   * First counter >= 0 where 0 < x_cand < p and x_cand^3 + 7 is a quadratic residue mod p.
+   */
+  function deriveNumsCanary(index) {
+    const pq = getPq();
+    const idx = parseNonNegInt(index, "index");
+    const tagBytes = pq.utf8("ERGO_PQ_NUMS_CANARY_V1");
+    const idxBytes = uint32BE(idx);
+    for (let ctr = 0; ctr < 100000; ctr++) {
+      const xBytes = pq.blake2b256(concatBytes(tagBytes, idxBytes, uint32BE(ctr)));
+      const x = bytesToBigIntBE(xBytes);
+      if (x > 0n && x < SECP256K1_P && x !== SECP256K1_GX) {
+        const rhs = (modPowBigInt(x, 3n, SECP256K1_P) + 7n) % SECP256K1_P;
+        const y = modPowBigInt(rhs, SECP256K1_SQRT_EXP, SECP256K1_P);
+        if ((y * y) % SECP256K1_P === rhs) {
+          const compressed = concatBytes(new Uint8Array([0x02]), xBytes);
+          const compressedPkHex = pq.toHex(compressed);
+          const ergoTreeHex = "0008cd" + compressedPkHex;
+          return {
+            domainTagAscii: "ERGO_PQ_NUMS_CANARY_V1",
+            index: idx,
+            counter: ctr,
+            xCoordHex: pq.toHex(xBytes),
+            compressedPkHex,
+            ergoTreeHex,
+            mainnetP2pk: encodeP2PKAddress(compressedPkHex, "mainnet"),
+            testnetP2pk: encodeP2PKAddress(compressedPkHex, "testnet")
+          };
+        }
+      }
+    }
+    throw new Error(`Failed to derive NUMS canary for index=${idx} within 100000 attempts.`);
+  }
+
   function patchTemplateErgoTree(templateId, vaultNftHex) {
     const tpl = VAULT_TEMPLATES[templateId];
     if (!tpl) throw new Error("Unknown vault templateId: " + templateId);
     if (tpl.kind === "deposit") {
       throw new Error("Deposit templates pin 3 parameters; use patchDepositBoxTemplate(vaultNftHex, vaultScriptHashHex, expectedRootHex).");
+    }
+    if (tpl.kind === "stub-hash") {
+      return deriveStubVault(templateId, vaultNftHex).stubErgoTreeHex;
     }
     const clean = assertHex32(vaultNftHex, "vaultNftHex");
     return replaceUniqueSentinel(tpl.ergoTreeHex, SENTINEL_NFT_HEX, clean, templateId);
@@ -461,6 +712,7 @@
       "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
       "2": pq.toHex(encodeByteConst(isTerminal ? 1 : 0))
     };
+    maybeAttachStubVerifierExtension(extension, params.vaultErgoTreeHex, params.verifierAstHex);
 
     const nodeOutputs = outputs.map(o => ({
       value: o.value,
@@ -580,6 +832,7 @@
       "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
       "2": pq.toHex(encodeByteConst(0))
     };
+    maybeAttachStubVerifierExtension(vaultExt, params.vaultErgoTreeHex, params.verifierAstHex);
 
     const inputs = [
       {
@@ -615,8 +868,8 @@
   function _assembleRefreshTx(params, bypassGuards) {
     const pq = getPq();
     const kind = params.kind;
-    if (kind !== "hash" && kind !== "hybrid") {
-      throw new Error(`Invalid refresh vault kind: ${kind} (expected "hash" or "hybrid").`);
+    if (kind !== "hash" && kind !== "stub-hash" && kind !== "hybrid") {
+      throw new Error(`Invalid refresh vault kind: ${kind} (expected "hash", "stub-hash", or "hybrid").`);
     }
     const height = parseNonNegInt(params.height, "height");
     const creationHeight = params.creationHeight !== undefined
@@ -699,12 +952,17 @@
       }
     }
 
+    const refreshExt = {};
+    const refreshExtBytes = bypassGuards
+      ? 0
+      : maybeAttachStubVerifierExtension(refreshExt, params.vaultErgoTreeHex, params.verifierAstHex);
+
     const inputs = [
       {
         boxId: params.inputBoxIdHex,
         spendingProof: {
           proofBytes: "",
-          extension: {}
+          extension: refreshExt
         }
       }
     ];
@@ -737,7 +995,7 @@
       mode: "solo-3yr-storage-rent-refresh",
       leafIndexPreserved: leafIndex,
       vaultProofBytes: 0,
-      vaultExtensionBytes: 0,
+      vaultExtensionBytes: refreshExtBytes,
       tx: {
         inputs,
         dataInputs: [],
@@ -864,6 +1122,7 @@
       "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
       "2": pq.toHex(encodeByteConst(isTerminal ? 1 : 0))
     };
+    maybeAttachStubVerifierExtension(extension, params.vaultErgoTreeHex, params.verifierAstHex);
 
     return {
       merkleRootHex: pq.toHex(tree.root),
@@ -940,9 +1199,12 @@
     const tree = pq.buildXmssTree(tier, treeDepth, pq.fromHex(masterSeedHex), pq.fromHex(vaultNftHex), 0);
     const merkleRootHex = pq.toHex(tree.root);
     const nextLeafIndex = parseNonNegInt(payload.nextLeafIndex || 0, "nextLeafIndex");
+    const stubDesc = VAULT_TEMPLATES[templateId] && VAULT_TEMPLATES[templateId].kind === "stub-hash"
+      ? deriveStubVault(templateId, vaultNftHex)
+      : null;
     const vaultErgoTreeHex = payload.vaultErgoTreeHex
       ? String(payload.vaultErgoTreeHex).trim().toLowerCase()
-      : patchTemplateErgoTree(templateId, vaultNftHex);
+      : (stubDesc ? stubDesc.stubErgoTreeHex : patchTemplateErgoTree(templateId, vaultNftHex));
     const vaultErgoTreeHashHex = pq.toHex(pq.blake2b256(pq.fromHex(vaultErgoTreeHex)));
 
     const salt = new Uint8Array(16);
@@ -975,7 +1237,9 @@
       templateId,
       templateVersion: TEMPLATE_VERSION,
       vaultErgoTreeHex,
-      vaultErgoTreeHashHex
+      vaultErgoTreeHashHex,
+      verifierAstHex: payload.verifierAstHex || (stubDesc ? stubDesc.verifierAstHex : undefined),
+      verifierHashHex: stubDesc ? stubDesc.verifierHashHex : undefined
     };
     const aad = pq.utf8(
       `ergo-pq-keystore-v1:${TEMPLATE_VERSION}:${vaultNftHex}:${merkleRootHex}:${tierName}:${treeDepth}:${vaultErgoTreeHashHex}`
@@ -1062,6 +1326,16 @@
         throw new Error("Keystore integrity check failed: vaultErgoTreeHex hash does not match envelope!");
       }
     }
+    const pinnedStubHash = extractStubV7PinnedHash(decoded.vaultErgoTreeHex);
+    if (pinnedStubHash) {
+      if (!decoded.verifierAstHex) {
+        throw new Error("Stub-Tree keystore integrity check failed: missing verifierAstHex!");
+      }
+      const actualAstHash = pq.toHex(pq.blake2b256(pq.fromHex(decoded.verifierAstHex)));
+      if (actualAstHash !== pinnedStubHash) {
+        throw new Error("Stub-Tree keystore integrity check failed: verifierAstHex hash does not match stub ErgoTree!");
+      }
+    }
     return decoded;
   }
 
@@ -1071,11 +1345,18 @@
     DEFAULT_REFRESH_SAFETY_MARGIN,
     CONSENSUS_STORAGE_PERIOD,
     MINER_FEE_ERGO_TREE_HEX,
+    STUB_WRAPPER_V7_HEX,
     SENTINEL_NFT_HEX,
     SENTINEL_HASH_HEX,
     SENTINEL_ROOT_HEX,
     VAULT_TEMPLATES,
     HISTORICAL_TEMPLATES,
+    base58Encode,
+    encodeP2SAddress,
+    encodeP2PKAddress,
+    deriveStubVault,
+    verifyStubDescriptor,
+    deriveNumsCanary,
     patchTemplateErgoTree,
     patchDepositBoxTemplate,
     putULongVlq,

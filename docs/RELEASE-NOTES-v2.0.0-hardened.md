@@ -41,7 +41,13 @@ Verified serialized `ErgoBox` + `ErgoLikeTransaction` bytes directly through off
 - **1-Time Plain WOTS+ HTLC (`depth = 0`, token-free):** `32,194` (`0.402%`, `2,416 B`, `Delta = +0`)
 - **Adversarial Rejections:** 1-bit forgeries (Inline, Stub, HTLC), early solo refresh, and `sigmaProp(true)` stub AST substitution all REJECTED by `statefulValidity`.
 
-### 2.3 Static Bytecode Audit (`ergo-redteam-lab v0.6.0`)
+### 2.3 Live Public Ergo Testnet Proofs (`v2-hardened`, Block `#684,203`)
+All 3 chained `v2-hardened` `L5-256` transactions passed `/transactions/check` on a live public Testnet node (`v6.0.7`, `blockVersion = 4`) and were mined in **Ergo Testnet Block `#684,203`** (`blockId = 824eee47102a...`, Singleton NFT `deec2d76ec70467c57a7c63a8f60c5af35221ea95bbe83f4439f40774c25983d`, `64 B` Stub-Tree `94`-char P2S `C2uzqTNxbU3MAyvKVmABjzREYL7ZBGSPMFfrDrE2CKB8aXiTEyY9SQMqGCBvM2QekUZxBHosMX3KfM7csbDvoMdNHZaqwM`):
+- **`PQ-V2-1` (Mint NFT + Lock `0.20 tERG` in `64 B` Stub-Tree + 2x `473 B` `VaultDepositBox`):** `35abb042eadc52fb2b02c7e2689a40a9ddb8ccc96535478b135865dba9b8b468`
+- **`PQ-V2-2` (`0 B` Schnorr Atomic 2-Deposit Merge `+0.12 tERG` into `64 B` Stub-Tree, leaf `0 -> 1`):** `1b0ec4880ff57102cfcb1945e5872f1752610ce56f71c9cb00f735ad79664bd1`
+- **`PQ-V2-3` (`0 B` Schnorr `L5-256` `1in/3out` `0.10 tERG` Payment from `64 B` Stub-Tree, leaf `1 -> 2`):** `3de356b8f08b137347b278c9eab0cb00b83cf2d43feb976aed4718591947947d`
+
+### 2.4 Static Bytecode Audit (`ergo-redteam-lab v0.6.0`)
 - **`0 ERROR`** across all 7 compiled browser templates (`0 ERROR, 0 WARNING` on `DEPOSIT_BOX_L5` `473 B`; `0 ERROR, 1 WARNING ERGO-AST-004` on the 6 vault templates, with 0-var solo refresh verified at `cost = 227`).
 
 ---

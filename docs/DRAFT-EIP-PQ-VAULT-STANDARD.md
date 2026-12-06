@@ -2,7 +2,7 @@
 
 - **Status:** Draft / Community Discussion
 - **Author:** A. Shannon
-- **Target Protocol:** Ergo Sigma v6 (`ErgoTree` version `3`) — **Zero consensus fork required**
+- **Target Protocol:** Ergo Sigma v6 (`ErgoTree` version `3`) - **Zero consensus fork required**
 - **Reference Implementation:** `https://github.com/a-shannon/ergo-quantum-vault`
 
 ---
@@ -13,7 +13,7 @@ Current Ergo spend authorization (`proveDlog` / Schnorr over `secp256k1`) provid
 
 This draft specifies:
 1. **Standardized, zero-fork hash-only and hybrid vault templates** operable on Ergo Sigma v6 today using native `blake2b256`, `Box.bytesWithoutRef`, typed registers, and singleton NFTs, so wallets, watchtowers, explorers, and bridge operators can recognize and interoperate with them consistently; and
-2. **A three-horizon post-quantum roadmap** situating today's zero-fork vaults alongside proposal-bound **EIP-0045 (native STARK verification)** and a future native L1 PQ signature opcode.
+2. **A four-layer post-quantum roadmap** situating today's zero-fork vaults alongside Layer 1 dormant break-glass, Layer 2 native L1 PQ signature opcodes, and proposal-bound **EIP-0045 (native STARK verification)**.
 
 ---
 
@@ -36,9 +36,9 @@ All conforming implementations MUST use native `blake2b256` with the following e
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `L1-128` | 16 B | 35 (32 + 3) | 16 B | 560 B | 736 B |
 | `L3-192` | 24 B | 51 (48 + 3) | 24 B | 1,224 B | 1,488 B |
-| `L5-256` | 32 B | 67 (64 + 3) | 32 B | 2,144 B | 2,496 B |
+| `L5-256` | 32 B | 67 (64 + 3) | 32 B | 2,144 B | 2,496 B raw (`2,508 B` serialized `ContextExtension`) |
 
-Every spend binds **all** transaction outputs via:
+Branches that authorize the ordered payment outputs use this digest:
 ```ergoscript
 OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b.bytesWithoutRef) })
 ```
@@ -69,28 +69,38 @@ OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b
 ### 3.3 Fixed Threshold DAO & 3-of-5 Bridge Guard Sign Box
 - **Token `0`:** `(guardNftId, 1L)` singleton anchor.
 - **Registers:**
-  - `R4: Coll[Coll[Byte]]` — $n$ guardian XMSS Merkle roots `[root_0 .. root_{n-1}]`,
-  - `R5: Coll[Int]` — $n$ independent monotonic guardian counters `[idx_0 .. idx_{n-1}]`.
+  - `R4: Coll[Coll[Byte]]` - $n$ guardian XMSS Merkle roots `[root_0 .. root_{n-1}]`,
+  - `R5: Coll[Int]` - $n$ independent monotonic guardian counters `[idx_0 .. idx_{n-1}]`.
 - **ContextExtension (`<= 4` vars for $t \le 3$):** `0 .. t-1` hold each participating guardian's packed witness (`R || sig || path`); var `t` holds `Coll(g_0, ..., g_{t-1}, isTerminal)`.
 - **Mandatory invariants:**
   - All $t$ guardian slots MUST be pairwise distinct (`g_i != g_j`) and in `[0, n-1]`.
   - Every participating guardian binds its own `signerSlot = g_i.toByte` into WOTS+ and Merkle tweaks (preventing cross-slot replay).
   - Successor `R5` MUST increment **only** the $t$ participating indices (enforcing `idx + 1 < maxLeaves`) while preserving all $n - t$ non-participating indices verbatim.
 
+### 3.4 Concurrent ERG Receiving (`VaultDepositBox`) for Sequential XMSS Vaults
+Because a sequential XMSS vault (Section 3.1) holds a single singleton NFT (`vaultNftId`) and a single evolving leaf counter (`R4`), concurrent payers or parallel Layer 1 break-glass sweep batches MUST NOT attempt to spend or recreate the same singleton simultaneously.
+- **Audited Deposit Box Pattern (`473 B` compiled ErgoTree in `QuantumVaultContracts.scala`, proven live on Mainnet Block `#1,931,687` with a 2-deposit ERG merge):**
+  - **ERG-only scope:** The audited `VaultDepositBox` template handles **ERG deposits only** and checks only the singleton NFT in `OUTPUTS(0)`; it does **not** enforce delivery of ordinary tokens into the successor vault. Token-bearing Layer 1 sweeps MUST target a token-preserving stateless PQ destination (such as Layer 2's `104 B` output-binding script) unless a separate token-aggregating deposit template is specified and audited.
+  - **Three pinned custody anchors (anti-rent-hijack):** `VaultDepositBox` pins all three of `(vaultNftId, vaultScriptHash, expectedRoot)` so a storage-rent-captured singleton NFT cannot hijack pending deposits into a different script or Merkle root, requires the input vault to be younger than `1,051,200` blocks (`HEIGHT - INPUTS(0).creationInfo._1 < 1,051,200`), and preserves the successor script, NFT, and `R5` root.
+  - **Aggregate ERG merge without double-counting:** The script folds over **all inputs sharing `SELF.propositionBytes`** and enforces that `OUTPUTS(0)` (carrying `(vaultNftId, 1L)`, matching `vaultScriptHash` and `R5 == expectedRoot`) receives at least `INPUTS(0).value + sum(allDepositInputs) - maxMergeFee` (allowing a single `2,000,000` nanoERG deduction across the entire merge transaction, distinct from any first-hop recovery fee paid when creating the deposit box). Multiple ERG deposits merge atomically into the vault in one owner-signed XMSS transition (consuming a single WOTS+ leaf).
+
 ---
 
 ## 4. Off-Chain Wallet & Watchtower Security Requirements
 
 1. **Encrypted Keystore:** Offline XMSS seeds MUST be encrypted at rest (minimum AES-256-GCM + PBKDF2-HMAC-SHA256 with `>= 310,000` iterations, or Argon2id) with public vault metadata bound as GCM AAD.
-2. **Unconfirmed Same-Leaf Reuse Lock:** While consensus prevents reusing any *confirmed* `leafIndex`, off-chain signing software MUST persist `(leafIndex -> outputsDigest)` locally before releasing a signature and MUST refuse to sign a conflicting `outputsDigest` at the same `leafIndex`.
+2. **Unconfirmed Same-Leaf Reuse Lock:** Ordinary vault transitions track leaf use on the current lineage. Before releasing a one-time signature, a production wallet MUST durably reserve the leaf under a single writer, authenticate the signing journal, and refuse to sign on rollback, uncertain freshness, or an unresolved reservation (never signing a conflicting `outputsDigest` at the same `leafIndex`).
 3. **Hybrid Escape Watchtower:** Owners of a **Hybrid Escape Vault** SHOULD run an automated watchtower monitoring `state == 1` transitions against a local allowlist of authorized withdrawal digests, holding a pre-configured escape policy to sweep into a pure **Single-Device Hash Vault** before `HEIGHT >= R8`.
 
 ---
 
-## 5. Three-Horizon Post-Quantum Roadmap for Ergo
+## 5. Four-Layer Post-Quantum Roadmap Alignment (RFC `#5447`)
 
-| Horizon | Mechanism | Fork Required? | Measured / Expected Profile | Role |
-| --- | --- | --- | --- | --- |
-| **Horizon 1 (Today)** | **10 Zero-Fork Sigma v6 Architectures** (Personal Custody, DAOs & Bridges, Payments & Swaps + pure-JS browser Tx SDK) | **None** (runs on Sigma v6 today) | 1.05%–2.15% (single/swap/multi-device/inheritance), 2.29%–4.19% (channel/DAO/bridge) | Immediate cold vaults, inheritance, escape pods, payment channels, DAOs & bridge treasuries |
-| **Horizon 2 (Proposed)** | **EIP-0045 (`VerifyStark`)** (proposal-bound, not active consensus) | Soft fork (when finalized & activated) | Constant-size hash-based STARK proof | **Crypto-agility & PQ signature aggregation** — verify arbitrary PQ schemes or batch dozens of bulky PQ signatures in one proof without recurring hard forks |
-| **Horizon 3 (Long-Term)** | **Native L1 PQ Spend Opcode** (SLH-DSA / ML-DSA / Falcon + hash-committed addresses) | Soft fork | Compact native everyday P2PK replacement + hybrid `secp256k1 && PQ` | Seamless everyday retail wallets once NIST PQ ecosystem & hardware signers mature |
+This Layer 0 vault standard operates today without a fork and anchors the broader four-layer migration architecture documented in ErgoForum RFC `#5447` and companion drafts:
+
+| Layer | Mechanism | Fork Required? | Companion Draft / Role |
+| --- | --- | --- | --- |
+| **Layer 0 (Today)** | **Zero-Fork Sigma v6 Vaults + `64 B` Stub-Tree + `VaultDepositBox`** (proven live on Mainnet `#1,931,687` with `0 B` Schnorr) | **None** (runs on Sigma v6 today) | This draft + `DRAFT-EIP-RULE-B-KEY-DERIVATION.md` - immediate cold vaults, DAOs, bridge guards, and concurrent deposit receiving |
+| **Layer 1 (Break-Glass)** | **Dormant Ratchet-Armed Break-Glass** (Public AVL+ Registry + Sigma-Leaf PQ Shadowing, Lane 2 commit-reveal, optional Lane 3 seed ZKP, Lane 4 drip cap) | Peacetime soft fork, armed via latched asymmetric ratchet (`>= 513/1,024` legacy-compatible ballot, ~1.5-3 days; hard 90%/32-epoch disarm) | `DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md` - emergency defense for legacy exposed `secp256k1` keys (P2PK, miner rewards, multisigs, timelocks) |
+| **Layer 2 (Native PQ)** | **Native Stateless PQ Verification Opcode (`ErgoTree v4`, `0xBA`)** (`SLH-DSA-SHA2-128s`, optional companion `SHRINCS`) | Soft fork (`ErgoTree v4`) | `DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md` - stateless everyday custody replacing stateful WOTS+/XMSS leaf management |
+| **Layer 3 (Privacy & Aggregation)** | **Proposal-Bound Native STARK Verification (`EIP-0045`, `0xB9`)** | Soft fork (when finalized & activated) | Post-quantum privacy and signature aggregation once a **PQ-safe, hash-only, witness-hiding** profile is specified and audited (`EIP-0045`'s initial classical profile does NOT establish PQ recovery soundness) |

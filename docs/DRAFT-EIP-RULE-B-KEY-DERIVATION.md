@@ -33,7 +33,7 @@ root.chain  = I_root[32..63]   (32 bytes)
 Notice that this is bit-for-bit identical to SLIP-0010 ed25519 master key generation with custom domain key `"ergo-pq/v1"` instead of `"ed25519 seed"`.
 
 ### 2.2 Hardened Child Derivation (SLIP-0010 ed25519 Rule)
-Every level is strictly hardened (`i >= 0`, serialized as big-endian `uint32` `0x80000000 | i`):
+Every level is strictly hardened (require `0 <= i < 2^31` before setting the hardened bit, serialized as big-endian `uint32` `0x80000000 | i`):
 
 ```text
 CKD_hard(parent, i):
@@ -59,16 +59,16 @@ pq / 429' / account' / scheme' / use' / index'
 The 32-byte leaf output `leaf(account, scheme, use, index)` is `node.key` at path `429'/account'/scheme'/use'/index'`.
 
 ### 2.4 Length Expansion (`expand`)
-When a scheme needs `L > 32` bytes of deterministic seed material (for example, 48 bytes for FIPS 205 `SLH-DSA-SHA2-128s`: `SK.seed || SK.prf || PK.seed`):
+When a scheme needs `1 <= lengthBytes <= 64` bytes of deterministic seed material (for example, 48 bytes for FIPS 205 `SLH-DSA-SHA2-128s`: `SK.seed || SK.prf || PK.seed`), v1 uses a single domain-labeled HMAC-SHA512 call matching `RuleBKeyDerivation.scala` and the pinned `#5385` vectors:
 
 ```text
 expand(leaf32, labelAscii, lengthBytes):
-  blocks = ceil(lengthBytes / 64)
-  out    = ""
-  for ctr in 0 .. blocks - 1:
-    out += HMAC-SHA512(key = leaf32, msg = ASCII(labelAscii) || 0x00 || uint32_be(ctr))
+  require(1 <= lengthBytes <= 64)
+  out = HMAC-SHA512(key = leaf32, msg = ASCII(labelAscii))
   return out[0 .. lengthBytes - 1]
 ```
+
+Any future scheme requiring `lengthBytes > 64` MUST define a separately versioned expansion label and KDF specification so v1 outputs remain immutable.
 
 ---
 
@@ -124,7 +124,7 @@ Wallets supporting Rule B vaults SHOULD export and import the following non-secr
   "index": 0,
   "stateful": true,
   "vaultNftId": "<64-hex-or-null>",
-  "expectedMerkleRootHex": "<64-hex>",
+  "expectedMerkleRootHex": "<32-48-or-64-hex-matching-tier-n>",
   "expectedErgoTreeHashHex": "<64-hex-blake2b256-of-resting-ergoTree>",
   "isStubWrapped": true,
   "verifierVarId": 7,
@@ -135,8 +135,8 @@ Wallets supporting Rule B vaults SHOULD export and import the following non-secr
 ```
 
 ### Mandatory Verification Rules on Import & Funding
-1. **Before funding a stub-wrapped address:** The wallet MUST hash `verifierAstBytesHex` with `Blake2b256`, verify equality with `verifierAstHashHex`, reconstruct the `64 B` stub ErgoTree, verify `blake2b256(stubErgoTree) == expectedErgoTreeHashHex`, and require durable backup confirmation before displaying the receive address.
-2. **STOP-on-Rollback Rule for Sequential Stateful Schemes:** Sequential vaults verify the exact on-chain counter (`R4` for Single-Device, `R6` for Hybrid). A wallet MUST persist a durable local `highWaterLeafIndex` (next safe unused leaf) BEFORE releasing any one-time signature. If on-chain `counter < highWaterLeafIndex` (due to a chain reorg, stale node view, or a storage-rent-recreated singleton) or if an unresolved pending signature exists for `counter`, the wallet MUST **STOP and refuse to sign**. Never sign with `max(local, on-chain)` and never sign a second transaction under an already-signed one-time leaf.
+1. **Before funding a stub-wrapped address:** The wallet MUST bind descriptor import to independently expected vault and scheme parameters (tier width `n` = 16/24/32 bytes for `L1-128`/`L3-192`/`L5-256`, `schemeId`, `vaultNftId`, and `expectedMerkleRootHex`), MUST independently derive or authenticate the expected hash of the fully parameterized verifier or final stub for the intended vault and network and reject any mismatch, hash `verifierAstBytesHex` with `Blake2b256`, verify equality with `verifierAstHashHex`, reconstruct the `64 B` stub ErgoTree, verify `blake2b256(stubErgoTree) == expectedErgoTreeHashHex`, and require durable backup confirmation before displaying the receive address.
+2. **STOP-on-Rollback & Authenticated Journal Rule for Sequential Stateful Schemes:** Sequential vaults verify the exact on-chain counter (`R4` for Single-Device, `R6` for Hybrid). Because a restored backup descriptor plus the current on-chain counter CANNOT detect an unconfirmed signature previously released off-chain from a stale state, a production wallet MUST durably reserve the leaf and persist an **authenticated signing journal** under a single writer BEFORE releasing any one-time signature (never treating a missing journal as empty and never separating signature release from durable persistence). If on-chain `counter < highWaterLeafIndex` (due to a chain reorg, stale node view, or storage-rent-recreated singleton), if recovery cannot establish journal freshness, or if an unresolved pending signature exists for `counter`, the wallet MUST **fail closed and refuse to sign**. Never sign with `max(local, on-chain)` and never sign a second transaction under an already-signed one-time leaf.
 
 ---
 
@@ -145,3 +145,4 @@ Wallets supporting Rule B vaults SHOULD export and import the following non-secr
 1. **Depth-3 `xpub` Isolation (`#5385` Post #3):** Ledger exports depth-3 `m/44'/429'/account'` to host wallets (Nautilus, Satergo, SAFEW). Because Rule B forks directly from `S` via `HMAC-SHA512("ergo-pq/v1", S)`, compromising a depth-3 `secp256k1` `xpub` (even with Shor's algorithm) reveals zero bits of any Rule B key.
 2. **Coupling Under Emergency Break-Glass:** Because `S` roots BOTH EIP-3 `secp256k1` keys and Rule B PQ keys, **no emergency legacy-P2PK recovery protocol may ever reveal `S` in plaintext on chain**. Any seed-based break-glass proof rooted at `S` must be strictly zero-knowledge (while a ZK-free commit-reveal fallback must reveal only the hardened coin-level node `m/44'/429'`, which cannot be inverted back to `S`).
 3. **Ledger `os_seed.h` Verification Boundary:** `ledger-secure-sdk` (`include/os_seed.h`) exposes `os_derive_bip32_with_seed_key` / `os_derive_bip32_with_seed_no_throw` accepting `HDW_ED25519_SLIP10` (`1`) with a custom seed key (`"ergo-pq/v1"`). An on-device smoke test on physical Ledger hardware remains required to confirm Bolos app-manifest path-whitelisting policy for `429'` under custom seed keys.
+4. **Source Mnemonic Entropy Boundary:** Rule B inherits the entropy of its underlying BIP39 mnemonic. A uniformly generated 12-word mnemonic without an additional secret passphrase has 128 bits of input entropy (idealized single-target Grover search complexity on the order of `2^64` candidate evaluations; PBKDF2 and the 64-byte seed do not manufacture entropy, and an exposed legacy address already acts as a target oracle). For high-value migrations seeking to escape a weak or potentially exposed mnemonic, users SHOULD generate a fresh, independent 24-word (256-bit) seed rather than deriving the new PQ custody solely from the legacy mnemonic.

@@ -34,9 +34,11 @@ All conforming implementations MUST use native `blake2b256` with the following e
 
 | Tier ID | Width $n$ | Chains ($L_1 + L_2$) | Per-Spend Randomizer $R$ | Raw Signature | Packed Witness (`R \|\| sig \|\| path`) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `L1-128` | 16 B | 35 (32 + 3) | 16 B | 560 B | 736 B |
+| `L1-128` (benchmark only) | 16 B | 35 (32 + 3) | 16 B | 560 B | 736 B |
 | `L3-192` | 24 B | 51 (48 + 3) | 24 B | 1,224 B | 1,488 B |
-| `L5-256` | 32 B | 67 (64 + 3) | 32 B | 2,144 B | 2,496 B raw (`2,508 B` serialized `ContextExtension`) |
+| `L5-256` (default) | 32 B | 67 (64 + 3) | 32 B | 2,144 B | 2,496 B raw (`2,508 B` serialized `ContextExtension`) |
+
+- **Cryptographic Scope & Interoperability Note:** `L5-256` (`n = 32`, targeting `2^256` classical / `2^128` single-target Grover preimage work) is the recommended custody default; `L1-128` (`~2^64` single-target Grover) is retained strictly for cost-curve benchmarking. The reference `WotsPlus.scala` construction is a bespoke, unaudited tweakable Blake2b-256 WOTS+ scheme (without bitmasks or a published formal security reduction). Exact message-digest, `seedPrefix`, `chainStep`, `compressLeafPk`, and `merkleParentHash` equations are pinned in `DESIGN.md` and `WotsPlus.scala` and MUST match byte-for-byte for cross-wallet interoperability.
 
 Branches that authorize the ordered payment outputs use this digest:
 ```ergoscript
@@ -50,39 +52,46 @@ OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) => blake2b256(acc ++ b
 ### 3.1 Single-Device Hash Vault (Sequential Stateful WOTS+ / XMSS)
 - **Token `0`:** `(vaultNftId, 1L)` singleton anchor.
 - **Registers:** `R4: Int = leafIndex` (`0 .. maxLeaves - 1`), `R5: Coll[Byte] = merkleRoot` ($n$ bytes).
-- **ContextExtension (`<= 3` vars):** `0 -> R || sigFlat`, `1 -> pathFlat`, `2 -> isTerminal (0 | 1)`.
+- **ContextExtension:** Inline WOTS+ spends use slots `0 -> R || sigFlat` (`Coll[Byte]`), `1 -> pathFlat` (`Coll[Byte]`), and `2 -> isTerminal` (`0 | 1`, `Byte`). Stub-wrapped spends additionally supply the standalone verifier AST bytes in the pinned stub slot (default `var 7`).
 - **Mandatory safety invariants:**
   - Partial spend (`isTerminal == 0`) MUST enforce `leafIndex + 1 < maxLeaves`, `OUTPUTS(0).R4 == leafIndex + 1`, exact `propositionBytes`, `vaultNftId`, and `merkleRoot`.
-  - Storage-rent refresh MUST enforce exact clone of script/tokens/registers AND `OUTPUTS(0).creationInfo._1 >= HEIGHT - 5`.
+  - **Permissionless storage-rent refresh (`isSoloRentRefresh`):** MUST require the vault as the sole input (`INPUTS.size == 1`, blocking any-height top-up races and cross-contract co-spends), `OUTPUTS.size <= 2` with optional `OUTPUTS(1)` restricted strictly to `ErgoTreePredef.feeProposition(720)`, input age `>= storageRentRefreshAge` (default `788,400` blocks), exact preservation of `propositionBytes`, `tokens`, `R4`, and `R5`, successor creation height `>= HEIGHT - 5`, successor value in `[max(2,000,000, SELF.value - 2,000,000), SELF.value]`, and `succ.bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1`.
 
 ### 3.2 Hybrid Escape Vault (Timelocked `proveDlog` + Instant PQ Veto)
 - **Token `0`:** `(vaultNftId, 1L)` singleton anchor.
 - **Registers:**
-  - `R4: GroupElement = hotOwnerPk` (MUST NOT equal point-at-infinity `groupGenerator.exp(0)`),
+  - `R4: GroupElement = hotOwnerPk` (MUST NOT equal point-at-infinity `groupGenerator.exp(0.toBigInt)`),
   - `R5: Int = state` (`0` = Resting, `1` = TimelockedWithdrawal),
   - `R6: Int = leafIndex`,
   - `R7: Coll[Byte] = pqMerkleRoot`,
-  - `R8: Int = unlockHeight` (`>= HEIGHT + timelockDelay` on Arm),
-  - `R9: Coll[Byte] = pendingOutputsDigest` (32 bytes on Arm).
-- **Lazy cost rule:** `verifyWots` MUST be gated behind `if (getVar[Coll[Byte]](0).isDefined && ...)` so normal `proveDlog` transitions incur zero WOTS+ JIT cost.
+  - `R8: Int = unlockHeight` (`HEIGHT + timelockDelay <= R8 <= HEIGHT + timelockDelay + 5` on Arm; `0` when Resting),
+  - `R9: Coll[Byte] = pendingOutputsDigest` (32 bytes on Arm; empty `Coll[Byte]` when Resting).
+- **ContextExtension:** Empty on `proveDlog` Arm, `proveDlog` Execute, and permissionless solo refresh; PQ Veto uses `0 -> R || sigFlat` (`Coll[Byte]`), `1 -> pathFlat` (`Coll[Byte]`), `2 -> isTerminal` (`0 | 1`, `Byte`) (plus stub verifier AST slot when stub-wrapped).
+- **Mandatory transitions & lazy cost rule:**
+  - `Arm` (`state 0 -> 1`, `proveDlog(hotOwnerPk)`): preserves `propositionBytes`, `tokens`, `value >= SELF.value`, `R4`, `R6`, and `R7`, with `R8` within `[HEIGHT + timelockDelay, HEIGHT + timelockDelay + 5]` and `R9.size == 32`.
+  - `Execute` (`state 1 -> 0` or terminal, `HEIGHT >= R8`, `proveDlog(hotOwnerPk)`): enforces `outputsDigest == R9` and, when continuing with `vaultNftId`, resets `R5 = 0`, `R8 = 0`, `R9 = empty` while preserving `R4`, `R6`, and `R7`.
+  - `PQ Veto` (`0 B` Schnorr WOTS+): binds `outputsDigest`, increments `R6 == leafIndex + 1` (with `leafIndex + 1 < maxLeaves`), enforces non-infinity `R4`, and resets `R5 = 0`, `R8 = 0`, `R9 = empty` on non-terminal continuation.
+  - Permissionless storage-rent refresh MUST enforce `state == 0` (Resting only), preserving `R4`, `R6`, `R7` with `R5 = 0`, `R8 = 0`, `R9 = empty`, plus the full `INPUTS.size == 1` / `>= storageRentRefreshAge` / canonical fee / value / `+1 B` invariants of Section 3.1.
+  - `verifyWots` MUST be gated behind `if (getVar[Coll[Byte]](0).isDefined && ...)` so normal `proveDlog` transitions incur zero WOTS+ JIT cost.
 
 ### 3.3 Fixed Threshold DAO & 3-of-5 Bridge Guard Sign Box
 - **Token `0`:** `(guardNftId, 1L)` singleton anchor.
 - **Registers:**
   - `R4: Coll[Coll[Byte]]` - $n$ guardian XMSS Merkle roots `[root_0 .. root_{n-1}]`,
   - `R5: Coll[Int]` - $n$ independent monotonic guardian counters `[idx_0 .. idx_{n-1}]`.
-- **ContextExtension (`<= 4` vars for $t \le 3$):** `0 .. t-1` hold each participating guardian's packed witness (`R || sig || path`); var `t` holds `Coll(g_0, ..., g_{t-1}, isTerminal)`.
+- **ContextExtension (`<= 4` vars for $t \le 3$):** `0 .. t-1` hold each participating guardian's packed `Coll[Byte]` witness (`R || sig || path`); `var t` holds `Coll[Byte](g_0, ..., g_{t-1}, isTerminal)`.
 - **Mandatory invariants:**
   - All $t$ guardian slots MUST be pairwise distinct (`g_i != g_j`) and in `[0, n-1]`.
   - Every participating guardian binds its own `signerSlot = g_i.toByte` into WOTS+ and Merkle tweaks (preventing cross-slot replay).
-  - Successor `R5` MUST increment **only** the $t$ participating indices (enforcing `idx + 1 < maxLeaves`) while preserving all $n - t$ non-participating indices verbatim.
+  - On a non-terminal spend (`isTerminal == 0`), preserve guardian roots `R4` verbatim and increment **only** the $t$ participating counters in `R5` (enforcing `idx + 1 < maxLeaves`) while preserving all $n - t$ non-participating counters verbatim. Terminal signatures (`isTerminal == 1`) still bind the ordered `outputsDigest`.
+  - **Permissionless storage-rent refresh (`INPUTS.size == 1` mandatory):** MUST enforce the full solo refresh invariants of Section 3.1 (`INPUTS.size == 1`, `OUTPUTS.size <= 2`, canonical `ErgoTreePredef.feeProposition(720)`, age `>= storageRentRefreshAge`, exact preservation of `propositionBytes`, `tokens`, `R4`, `R5`, value bounds, and `+1 B` size cap). `INPUTS.size == 1` is critical for Bridge Guard Sign Boxes so a permissionless year-3 refresh can never co-spend and drain an `NftGatedTreasuryLock` box without guardian signatures.
 
 ### 3.4 Concurrent ERG Receiving (`VaultDepositBox`) for Sequential XMSS Vaults
 Because a sequential XMSS vault (Section 3.1) holds a single singleton NFT (`vaultNftId`) and a single evolving leaf counter (`R4`), concurrent payers or parallel Layer 1 break-glass sweep batches MUST NOT attempt to spend or recreate the same singleton simultaneously.
 - **Audited Deposit Box Pattern (`473 B` compiled ErgoTree in `QuantumVaultContracts.scala`, proven live on Mainnet Block `#1,931,687` with a 2-deposit ERG merge):**
   - **ERG-only scope:** The audited `VaultDepositBox` template handles **ERG deposits only** and checks only the singleton NFT in `OUTPUTS(0)`; it does **not** enforce delivery of ordinary tokens into the successor vault. Token-bearing Layer 1 sweeps MUST target a token-preserving stateless PQ destination (such as Layer 2's `104 B` output-binding script) unless a separate token-aggregating deposit template is specified and audited.
   - **Three pinned custody anchors (anti-rent-hijack):** `VaultDepositBox` pins all three of `(vaultNftId, vaultScriptHash, expectedRoot)` so a storage-rent-captured singleton NFT cannot hijack pending deposits into a different script or Merkle root, requires the input vault to be younger than `1,051,200` blocks (`HEIGHT - INPUTS(0).creationInfo._1 < 1,051,200`), and preserves the successor script, NFT, and `R5` root.
-  - **Aggregate ERG merge without double-counting:** The script folds over **all inputs sharing `SELF.propositionBytes`** and enforces that `OUTPUTS(0)` (carrying `(vaultNftId, 1L)`, matching `vaultScriptHash` and `R5 == expectedRoot`) receives at least `INPUTS(0).value + sum(allDepositInputs) - maxMergeFee` (allowing a single `2,000,000` nanoERG deduction across the entire merge transaction, distinct from any first-hop recovery fee paid when creating the deposit box). Multiple ERG deposits merge atomically into the vault in one owner-signed XMSS transition (consuming a single WOTS+ leaf).
+  - **Aggregate merge-only ERG accounting without double-counting:** The script restricts `OUTPUTS.size <= 2` (optional `OUTPUTS(1)` canonical `ErgoTreePredef.feeProposition(720)` only; pure merge-only, no third-party payment output), folds over **all inputs sharing `SELF.propositionBytes`**, and enforces that `OUTPUTS(0)` (carrying `(vaultNftId, 1L)`, matching `vaultScriptHash` and `R5 == expectedRoot`) receives at least `INPUTS(0).value + sum(allDepositInputs) - maxMergeFee` (allowing a single `2,000,000` nanoERG deduction across the entire merge transaction, distinct from any first-hop recovery fee paid when creating the deposit box). Multiple ERG deposits merge atomically into the vault in one owner-signed XMSS transition (consuming a single WOTS+ leaf). Wallets MUST reserve a penultimate leaf (e.g., `maxLeaves - 2`) for final deposit consolidation before spending the last leaf (`maxLeaves - 1`) in a terminal vault migration, because terminal spends cannot recreate the singleton to accept pending deposits.
 
 ---
 
@@ -101,6 +110,6 @@ This Layer 0 vault standard operates today without a fork and anchors the broade
 | Layer | Mechanism | Fork Required? | Companion Draft / Role |
 | --- | --- | --- | --- |
 | **Layer 0 (Today)** | **Zero-Fork Sigma v6 Vaults + `64 B` Stub-Tree + `VaultDepositBox`** (proven live on Mainnet `#1,931,687` with `0 B` Schnorr) | **None** (runs on Sigma v6 today) | This draft + `DRAFT-EIP-RULE-B-KEY-DERIVATION.md` - immediate cold vaults, DAOs, bridge guards, and concurrent deposit receiving |
-| **Layer 1 (Break-Glass)** | **Dormant Ratchet-Armed Break-Glass** (Public AVL+ Registry + Sigma-Leaf PQ Shadowing, Lane 2 commit-reveal, optional Lane 3 seed ZKP, Lane 4 drip cap) | Peacetime soft fork, armed via latched asymmetric ratchet (`>= 513/1,024` legacy-compatible ballot, ~1.5-3 days; hard 90%/32-epoch disarm) | `DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md` - emergency defense for legacy exposed `secp256k1` keys (P2PK, miner rewards, multisigs, timelocks) |
+| **Layer 1 (Break-Glass)** | **Dormant Ratchet-Armed Break-Glass** (Protocol-native AVL+ Registry + Sigma-Leaf PQ Shadowing, Lane 2 commit-reveal, optional Lane 3 seed ZKP, Lane 4 drip cap) | Peacetime soft fork, armed via latched asymmetric ratchet (`>= 513/1,024` legacy-compatible signal + settlement buffer; disarm rule pending consensus freeze) | `DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md` - emergency defense for legacy exposed `secp256k1` keys (P2PK, miner rewards, multisigs, timelocks) |
 | **Layer 2 (Native PQ)** | **Native Stateless PQ Verification Opcode (`ErgoTree v4`, `0xBA`)** (`SLH-DSA-SHA2-128s`, optional companion `SHRINCS`) | Soft fork (`ErgoTree v4`) | `DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md` - stateless everyday custody replacing stateful WOTS+/XMSS leaf management |
 | **Layer 3 (Privacy & Aggregation)** | **Proposal-Bound Native STARK Verification (`EIP-0045`, `0xB9`)** | Soft fork (when finalized & activated) | Post-quantum privacy and signature aggregation once a **PQ-safe, hash-only, witness-hiding** profile is specified and audited (`EIP-0045`'s initial classical profile does NOT establish PQ recovery soundness) |

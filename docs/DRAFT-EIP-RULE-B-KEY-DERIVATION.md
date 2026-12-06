@@ -110,7 +110,7 @@ Mnemonic: `"abandon abandon abandon abandon abandon abandon abandon abandon aban
 
 Seed-only recovery does not cover two operational facts:
 1. Stateful vaults whose Merkle root binds `vaultNftId` cannot be discovered on chain from `S` alone without knowing `vaultNftId`.
-2. Zero-fork `64 B` stub-tree vaults (`executeFromVar[SigmaProp](7)`) do not publish the `1,214 B` verifier AST on chain prior to first spend; losing those bytes freezes the box permanently.
+2. Zero-fork `64 B` stub-tree vaults (`executeFromVar[SigmaProp](7)`) do not publish the standalone verifier AST on chain prior to first spend (`1,214 B` for the depth-10 `L5-256` fixture; `1,206-1,214 B` across depths 4-10); losing those bytes freezes the box permanently.
 
 Wallets supporting Rule B vaults SHOULD export and import the following non-secret JSON descriptor (safe to store alongside watch-only backups, optionally authenticated by an HMAC or keystore AAD):
 
@@ -120,6 +120,12 @@ Wallets supporting Rule B vaults SHOULD export and import the following non-secr
   "ruleVersion": "ergo-pq/v1",
   "network": "mainnet",
   "schemeId": 100,
+  "schemeParams": {
+    "vaultType": "single-device-hash",
+    "tier": "L5-256",
+    "treeDepth": 10,
+    "contractParams": { "storageRentRefreshAge": 788400 }
+  },
   "account": 0,
   "index": 0,
   "stateful": true,
@@ -135,14 +141,15 @@ Wallets supporting Rule B vaults SHOULD export and import the following non-secr
 ```
 
 ### Mandatory Verification Rules on Import & Funding
-1. **Before funding a stub-wrapped address:** The wallet MUST bind descriptor import to independently expected vault and scheme parameters (tier width `n` = 16/24/32 bytes for `L1-128`/`L3-192`/`L5-256`, `schemeId`, `vaultNftId`, and `expectedMerkleRootHex`), MUST independently derive or authenticate the expected hash of the fully parameterized verifier or final stub for the intended vault and network and reject any mismatch, hash `verifierAstBytesHex` with `Blake2b256`, verify equality with `verifierAstHashHex`, reconstruct the `64 B` stub ErgoTree, verify `blake2b256(stubErgoTree) == expectedErgoTreeHashHex`, and require durable backup confirmation before displaying the receive address.
+1. **Before funding an inline or stub-wrapped vault:** The wallet MUST bind descriptor import to independently expected vault and scheme parameters (`schemeId`, tier width `n` = 16/24/32 bytes for `L1-128`/`L3-192`/`L5-256`, `vaultNftId`, `expectedMerkleRootHex`, and `"schemeParams"` whenever using an experimental `schemeId` `100..255` that does not freeze `vaultType`, `tier`, `treeDepth`, and contract constants; standardized `schemeId`s freeze these parameters and may omit `"schemeParams"`). The wallet MUST independently derive or authenticate the expected hash of the fully parameterized verifier or final stub for the intended vault and network and reject any mismatch. For stub-wrapped vaults, hash `verifierAstBytesHex` with `Blake2b256`, verify equality with `verifierAstHashHex`, reconstruct the `64 B` stub ErgoTree, and verify `blake2b256(stubErgoTree) == expectedErgoTreeHashHex`. Before authorizing creation of an inline or stub vault, the wallet MUST also verify the actual funding output's script, singleton token ID and amount (`1L`), and every custody register against the independently expected template and descriptor (a new Single-Device Hash Vault requires `R4 = 0` and `R5 = expectedMerkleRootHex`), and require durable backup confirmation before displaying the receive address.
 2. **STOP-on-Rollback & Authenticated Journal Rule for Sequential Stateful Schemes:** Sequential vaults verify the exact on-chain counter (`R4` for Single-Device, `R6` for Hybrid). Because a restored backup descriptor plus the current on-chain counter CANNOT detect an unconfirmed signature previously released off-chain from a stale state, a production wallet MUST durably reserve the leaf and persist an **authenticated signing journal** under a single writer BEFORE releasing any one-time signature (never treating a missing journal as empty and never separating signature release from durable persistence). If on-chain `counter < highWaterLeafIndex` (due to a chain reorg, stale node view, or storage-rent-recreated singleton), if recovery cannot establish journal freshness, or if an unresolved pending signature exists for `counter`, the wallet MUST **fail closed and refuse to sign**. Never sign with `max(local, on-chain)` and never sign a second transaction under an already-signed one-time leaf.
 
 ---
 
 ## 6. Security Considerations & Hardware Wallet Boundary
 
-1. **Depth-3 `xpub` Isolation (`#5385` Post #3):** Ledger exports depth-3 `m/44'/429'/account'` to host wallets (Nautilus, Satergo, SAFEW). Because Rule B forks directly from `S` via `HMAC-SHA512("ergo-pq/v1", S)`, compromising a depth-3 `secp256k1` `xpub` (even with Shor's algorithm) reveals zero bits of any Rule B key.
+1. **Depth-3 `xpub` Isolation (`#5385` Post #3):** Ledger exports depth-3 `m/44'/429'/account'` to host wallets (Nautilus, Satergo, SAFEW). Because Rule B forks directly from `S` via `HMAC-SHA512("ergo-pq/v1", S)`, compromising a depth-3 `secp256k1` `xpub` (even with Shor's algorithm) provides no direct derivation path to Rule B keys (though an exposed `xpub` still acts as a dictionary-testing oracle against low-entropy mnemonics).
 2. **Coupling Under Emergency Break-Glass:** Because `S` roots BOTH EIP-3 `secp256k1` keys and Rule B PQ keys, **no emergency legacy-P2PK recovery protocol may ever reveal `S` in plaintext on chain**. Any seed-based break-glass proof rooted at `S` must be strictly zero-knowledge (while a ZK-free commit-reveal fallback must reveal only the hardened coin-level node `m/44'/429'`, which cannot be inverted back to `S`).
-3. **Ledger `os_seed.h` Verification Boundary:** `ledger-secure-sdk` (`include/os_seed.h`) exposes `os_derive_bip32_with_seed_key` / `os_derive_bip32_with_seed_no_throw` accepting `HDW_ED25519_SLIP10` (`1`) with a custom seed key (`"ergo-pq/v1"`). An on-device smoke test on physical Ledger hardware remains required to confirm Bolos app-manifest path-whitelisting policy for `429'` under custom seed keys.
+3. **Ledger `os_seed.h` Verification Boundary:** `ledger-secure-sdk` (`include/os_seed.h`) declares `os_perso_derive_node_with_seed_key` / `os_derive_bip32_with_seed_no_throw` accepting `HDW_ED25519_SLIP10` (`1`) with a custom seed key (`"ergo-pq/v1"`). An on-device smoke test on physical Ledger hardware remains required to confirm Bolos app-manifest path-whitelisting policy for `429'` under custom seed keys.
 4. **Source Mnemonic Entropy Boundary:** Rule B inherits the entropy of its underlying BIP39 mnemonic. A uniformly generated 12-word mnemonic without an additional secret passphrase has 128 bits of input entropy (idealized single-target Grover search complexity on the order of `2^64` candidate evaluations; PBKDF2 and the 64-byte seed do not manufacture entropy, and an exposed legacy address already acts as a target oracle). For high-value migrations seeking to escape a weak or potentially exposed mnemonic, users SHOULD generate a fresh, independent 24-word (256-bit) seed rather than deriving the new PQ custody solely from the legacy mnemonic.
+5. **Cross-Network One-Time Key Reuse Hazard (Testnet vs Mainnet):** Rule B's derivation path `pq/429'/account'/scheme'/use'/index'` is network-agnostic, and `"network"` in `ergo-pq-descriptor/v1` is metadata only, not a derivation input. While `vaultNftId`-bound vaults (such as provisional Scheme `100`) domain-separate by on-chain NFT ID, deterministic stateful/one-time schemes without per-network or NFT binding (such as Schemes `1` and `3`) derive identical WOTS+ keys on Testnet and Mainnet. Signing once on Testnet with a Mainnet mnemonic exposes that one-time WOTS+ key and enables instant classical forgery if reused on Mainnet. Users and wallets **MUST NOT** reuse a Mainnet mnemonic on Testnet for any stateful/one-time Rule B scheme, and future standardized stateful `schemeId`s SHOULD bind either an on-chain singleton NFT ID or `networkPrefix` into key and tweak generation.

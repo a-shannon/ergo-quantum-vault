@@ -12,7 +12,7 @@
 Zero-fork Sigma v6 hash vaults (Layer 0, proven live on Ergo Mainnet Block `#1,931,687` at `64 B` Stub-Tree / `36,795-41,727` node cost) give Ergo users immediate post-quantum custody today, but carry three structural ceilings inherent to emulating hash-based signatures inside ErgoScript loops:
 
 1. **Stateful Leaf Management:** WOTS+ / XMSS requires durable local leaf-index reservation (`R4` / `AvlTree` nullifiers) and careful backup discipline; accidental pre-confirmation double-signing compromises a one-time leaf.
-2. **Script Cost & Off-Chain AST Overhead:** Inline `L5-256` XMSS takes `1,464 B` on chain (`1.97125 ERG` 4-year rent exposure); the `64 B` `executeFromVar[SigmaProp](7)` stub cuts resting rent by `-88.78%` (`0.22125 ERG`), but requires every owner and watchtower to back up and hash-verify the `1,206-1,214 B` standalone verifier AST off chain.
+2. **Script Cost & Off-Chain AST Overhead:** Inline `L5-256` XMSS takes a `1,464 B` ErgoTree (`1,577 B` full resting box, `1.97125 ERG` 4-year rent exposure); the `64 B` `executeFromVar[SigmaProp](7)` stub shrinks the full resting box to `177 B` (`-88.78%` rent, `0.22125 ERG`), but requires every owner and watchtower to back up and hash-verify the `1,206-1,214 B` standalone verifier AST off chain.
 3. **Standardization & Hardware Signer Ergonomics:** NIST FIPS 205 (`SLH-DSA`, standardized stateless SPHINCS+) is implemented across mainstream cryptographic libraries and hardware security modules, enabling **100% stateless** post-quantum signatures with zero leaf-state synchronization.
 
 Adding a single native ErgoTree `v4` boolean verification opcode `verifySlhDsaSha2_128s(pk, msg, sig)` yields a **`104 B`** production output-binding custody script (no off-chain AST backup required; bare `SELF.id` micro-benchmark is `47 B` and unsafe for custody), cuts projected `1in/2out` Mainnet node cost from `34,207-36,795` to **`15,536` (`0.194%` of an 8M block)**, and eliminates stateful leaf-reuse failure modes entirely.
@@ -25,12 +25,15 @@ Adding a single native ErgoTree `v4` boolean verification opcode `verifySlhDsaSh
 
 - **OpCode:** `0xBA` (`LastConstantCode + 74` = `0x70 + 74` = `186`).
   - Explicitly non-overlapping with EIP-0045 (`0xB9` = `LastConstantCode + 73`).
-- **AST Node:** `VerifySlhDsaSha2_128s(pk: Value[SByteArray.type], msg: Value[SByteArray.type], sig: Value[SByteArray.type]) extends NotReadyValueBoolean`
-- **Serialization (`VerifySlhDsaSha2_128sSerializer`):**
+- **AST Node:** `VerifySlhDsaSha2_128s(pk: Value[SByteArray], msg: Value[SByteArray], sig: Value[SByteArray]) extends NotReadyValueBoolean`
+- **Serialization (`VerifySlhDsaSha2_128sSerializer`) & Soft-Fork Boundary:**
   - Wire format: `0xBA || ValueSerializer(pk) || ValueSerializer(msg) || ValueSerializer(sig)`.
-  - Deserialization gate: `ValueSerializer.getSerializer` MUST admit `0xBA` **only** when `VersionContext.current.isV4OrLaterErgoTreeVersion` (`ergoTreeVersion >= 4`). For tree versions `0..3`, expression decoding MUST signal `ValidationException(InvalidOpCode)`. Full-tree decoding (`ErgoTreeSerializer`) follows existing framing and may retain the error in an `UnparsedErgoTree`; before activation, end-to-end rejection MUST be verified under the intended node validation settings.
+  - **Strict operand type check:** `VerifySlhDsaSha2_128sSerializer.parse` MUST validate `pk.tpe == SByteArray && msg.tpe == SByteArray && sig.tpe == SByteArray`, throwing `SerializerException` on mismatch (never relying on an erased unchecked cast).
+  - **Two-sided `CheckValidOpCode` (`#1002`) soft-fork contract:**
+    - *Un-upgraded v6 nodes:* When an un-upgraded v6 node deserializes an `ErgoTree v4` containing `0xBA`, `CheckValidOpCode` (`#1002`) throws `ValidationException(InvalidOpCode)`. `ErgoTreeSerializer.scala:203` catches it (under `sizeBit = 1`) and wraps the bytes in `UnparsedErgoTree` with **`ErgoTree.DefaultHeader` (`version = 0`)**, bypassing `ergoTree.version > MaxSupportedScriptVersion = 3` (`Interpreter.scala:314`) and falling through to `validationSettings.isSoftFork(error)` (`Interpreter.scala:136`). Therefore, the v7 soft fork MUST ship an `ErgoValidationSettingsUpdate` updating rule `#1002` (`ChangedRule` admitting `0xBA`), or un-upgraded v6 nodes will hard-fork on the first `0xBA` spend.
+    - *Upgraded v7+ nodes (`v0..v3` hard rejection):* Precisely because rule `#1002` carries `ChangedRule(0xBA)` after activation, `ValueSerializer.getSerializer(0xBA)` on upgraded v7+ nodes MUST throw a **non-soft-forkable `SerializerException`** whenever `!VersionContext.current.isV4OrLaterErgoTreeVersion` (`ergoTreeVersion <= 3`), rather than `ValidationException(InvalidOpCode)`. Throwing `ValidationException(#1002)` on `v1..v3` would let `ErgoTreeSerializer` wrap a malicious `v1..v3` box in `UnparsedErgoTree` and match `isSoftFork` -> `TrueSigmaProp` (anyone-can-spend)!
 - **Runtime Evaluation Gate:**
-  - `VerifySlhDsaSha2_128s.eval` MUST verify both `VersionContext.current.isV4OrLaterErgoTreeVersion` and `VersionContext.current.isV7PqActivated` (`activatedVersion >= 4`), failing closed otherwise.
+  - `VerifySlhDsaSha2_128s.eval` MUST verify both `VersionContext.current.isV4OrLaterErgoTreeVersion` and `VersionContext.current.isV7PqActivated` (`activatedVersion >= 4`), throwing `InterpreterException` otherwise. Inside `addSeqCost`, `eval` MUST verify `pk.length == 32 && sig.length == 7856` **before** copying `Coll[Byte]` inputs into arrays, returning `false` on mismatch without uncosted large allocations.
 - **ErgoScript Predef Signature:**
   ```scala
   verifySlhDsaSha2_128s(pk: Coll[Byte], msg: Coll[Byte], sig: Coll[Byte]): Boolean
@@ -74,7 +77,7 @@ Adding a single native ErgoTree `v4` boolean verification opcode `verifySlhDsaSh
 
 ### 4.1 Cost Formula & Anti-DoS Symmetry
 
-Provisional cost constant for the local prototype (`10 JIT units = 1 block cost unit`), set in the same order of magnitude as Schnorr's `3,400` JIT check (roughly `8x` below linear `CalcSha256` per-invocation parity for the measured `~2,175` SHA-256 calls in `SLH-DSA-SHA2-128s`, pending low-power ARM64 calibration):
+Provisional cost constant for the local prototype (`10 JIT units = 1 block cost unit`), set in the same order of magnitude as Schnorr's `3,400` JIT check (roughly `8x` below linear `CalcSha256` per-invocation parity for typical `~2,175-2,190` SHA-256 calls in `SLH-DSA-SHA2-128s`, and roughly `14x` below parity for adversarially ground worst-case WOTS+ chains of up to `~3,600-3,825` calls, pending low-power ARM64 calibration):
 
 ```scala
 PerItemCost(
@@ -84,12 +87,12 @@ PerItemCost(
 )
 ```
 
-- **Why symmetric costing is mandatory:** Charging `PerItemCost` via `addSeqCost` **before** checking `pk.length == 32 && sig.length == 7856` guarantees that malformed witnesses and 1-bit forgeries consume the exact same cost budget as valid signatures. Attackers cannot flood nodes with cheap-to-craft invalid witnesses.
+- **Symmetric per-evaluation costing:** For a fixed message length, the native opcode charges the same JIT cost via `addSeqCost` **before** checking `pk.length == 32 && sig.length == 7856` (returning `false` prior to `.toArray` copies on mismatch). This bounds charged evaluations within a valid block and avoids uncosted large-array allocations on oversized witnesses.
 - **Lazy branch quarantine:** Because `VerifySlhDsaSha2_128s` is a normal `ErgoTree` expression node, placing it inside an untaken `if (cond) ... else ...` branch executes neither verification nor the `2,500` block cost charge (measured `lazyCost = 2`).
 
 ### 4.2 Measured Prototype Results & Projections
 
-Measured on a local `sigma-state 6.0.7`-based `v4` prototype (`VerifySlhDsaSha2_128sSpecification`, `3/3` passing at commit `f845fa8c`) and `NativePqAndCanarySpec` (`NativePqBenchmarks.scala`, `ShrincsSha256Model`). All Mainnet `1in/2out` totals and block capacities below are **projections**, not live Mainnet measurements:
+Measured on a local `sigma-state 6.0.7`-based `v4` prototype (`VerifySlhDsaSha2_128sSpecification`, `4/4` passing at local commit `15f483c3`) and `NativePqAndCanarySpec` (`NativePqBenchmarks.scala`, `ShrincsSha256Model`). All Mainnet `1in/2out` totals and block capacities below are **projections**, not live Mainnet measurements:
 
 | Metric | Layer 0 Inline `L5-256` (Zero-Fork) | Layer 0 `64 B` Stub-Tree (Zero-Fork, Mainnet `#1,931,687`) | Layer 2 Native `0xBA` Custody (`SLH-DSA-SHA2-128s`, `ErgoTree v4`) | Optional Companion `SHRINCS` (`ShrincsSha256Model`) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -99,14 +102,16 @@ Measured on a local `sigma-state 6.0.7`-based `v4` prototype (`VerifySlhDsaSha2_
 | **Signature / Witness Size** | `2,496 B` raw (`2,508 B` ext, `depth = 10`) | `2,496 B` raw (`2,508 B` ext) + `1,214 B` AST | **`7,856 B`** (stateless) | **`548 B`** (`q=0` min) / `4,619 B` (deep) / **`5,777 B`** (fallback) |
 | **Stateful Leaf Management** | Required (`R4` / AVL) | Required (`R4` / AVL) | **None (100% stateless)** | Stateful happy path + stateless fallback |
 | **Script Block Cost (Valid)** | `20,804` | `23,392` | **`2,533`** (`104 B` custody fixture; `2,505` on `87 B` fixed-msg fixture) | `~380` (est. `q=0`) / `~2,533` (fallback) |
-| **Script Cost (Tamper / Forgery / Malformed)** | `20,804` (symmetric) | `23,392` (symmetric) | **`2,533`** (1-nanoERG & `R4` tamper on `104 B`); **`2,505`** (forged/malformed on `87 B`) | Symmetric per mode |
+| **Script Cost (Tamper / Forgery / Malformed)** | `20,804` (measured on retained same-length forgery fixture; other rejection paths vary) | `23,392` (measured on retained same-length forgery fixture; other rejection paths vary) | **`2,533`** (1-nanoERG & `R4` tamper on `104 B`); **`2,505`** (forged / short / `65 KB` malformed on `87 B`) | Unmeasured (hash-workload model only) |
 | **Untaken Lazy `if` Branch Cost** | N/A | N/A | **`2`** | `~2` |
 | **Projected Mainnet `1in/2out` Node Cost** | `34,207` (`0.428%`) | `36,795` (`0.460%`) | **`15,536` (`0.194%`)** (projection) | `~13,383` (`0.167%`, est.) |
 | **Observed JVM Verify Latency** | N/A | N/A | **`262-365 us`** warmed (`1,646 us` in one retained run; `~2,175` SHA-256 calls, not raw blocks; ARM64 unmeasured) | Selected warmed runs: **`45-53 us`** (`261` calls) / **`297-338 us`** (`2,150` calls); retained run: **`195 us`** / **`1,567 us`** |
 | **Projected `1-sig/tx` Block (`1.27 MB`)** | `~233` tx/blk (cost-bound) | `~217` tx/blk (cost-bound) | **`~156` tx/blk** (size-bound, projection) | **`~597` tx/blk** at `13,383` cost/tx (or **`~500`** at the benchmark's `16,000` assumption) / `~210` (fallback) |
 | **Adversarial Cost-Only Eval Ceiling (`8M` block)** | Cost-bound (`8M` budget) | Cost-bound (`8M` budget) | **`~3,200` calls/blk** at `25k` JIT (**`~1,600`** at `50k` JIT; ARM64 CPU ceiling unmeasured) | Needs matching cost calibration |
 
-> **Worst-Case Block CPU Calibration Note:** Because `verifySlhDsaSha2_128s` is a general boolean opcode, a hostile script can reuse a single `7,856 B` witness across repeated calls inside one transaction rather than paying `7,856 B` wire size per call. At `baseCost = 25,000` JIT (`2,500` block cost units), an `8,000,000` cost-only ceiling admits up to `~3,200` evaluations per block (falling to `~1,600` at `50,000` JIT, before other transaction charges). Observed single-threaded x86 JVM runs span `262-365 us` warmed up to `1,646 us` in a retained run, and low-power ARM64 boards without SHA extensions remain unmeasured. Final `baseCost` calibration MUST benchmark this repeated-evaluation attack on target low-power reference node hardware before any consensus freeze.
+> **Worst-Case Block CPU & Adversarial WOTS+ Chain Calibration Note:** Two multiplicative factors govern worst-case block CPU for `verifySlhDsaSha2_128s`:
+> 1. *Repeated-evaluation witness reuse:* Because it is a general boolean opcode, a hostile script can reuse one `7,856 B` witness across repeated calls inside a single transaction rather than paying `7,856 B` wire size per call. At `baseCost = 25,000` JIT (`2,500` block cost units), an `8,000,000` cost-only ceiling admits up to `~3,200` evaluations per block (`~1,600` at `50,000` JIT, before other transaction charges).
+> 2. *Adversarial WOTS+ chain grinding (`~1.65x-1.76x` CPU amplification) & allocation discipline:* Typical `SLH-DSA-SHA2-128s` verification runs `~2,175-2,190` SHA-256 calls (`~262.5` average WOTS+ steps per hypertree layer). However, an attacker crafting a forged or self-signed witness can grind `R` and the 7 XMSS auth nodes offline to push WOTS+ message nibbles toward `0` (up to `510` steps per layer -> `~3,600-3,825` SHA-256 calls, `1.65x-1.76x` above average). Observed single-threaded x86 JVM runs span `262-365 us` warmed up to `1,646 us` in a retained run on typical inputs, and low-power ARM64 boards without SHA extensions remain unmeasured. Production implementations MUST reuse scratch buffers and `MessageDigest` state (zero per-hash heap allocations), and final `baseCost` calibration MUST benchmark repeated adversarially ground worst-case WOTS+ inputs on target low-power reference hardware before any consensus freeze.
 
 ---
 
@@ -126,8 +131,9 @@ Because `0xBA` (`SLH-DSA-SHA2-128s`) is already NIST-finalized (FIPS 205) wherea
 
 Before proposing any upstream `sigmastate-interpreter` or `ergo` PR, core maintainers and reviewers should settle:
 
-1. **Hash Function Choice (`SHA-256` vs `Blake2b-256`):** FIPS 205 specifies `SLH-DSA-SHA2-128s` (hardware/library ecosystem compatibility, `#5385` Rule B Scheme 2) and `SLH-DSA-SHAKE-128s`, not Blake2b. Staying on standard `SLH-DSA-SHA2-128s` ensures immediate compatibility with Ledger/HSM/audit test vectors (NIST ACVP) at zero extra protocol complexity.
-2. **Exact Cost Constant Calibration Across Reference Hardware:** Re-benchmark `VerifySlhDsaSha2_128s` on low-power ARM/x86 reference node hardware (JVM + `sigma-rust`) alongside `CalcSha256` and `Autolykos` `powHit` to lock the final `baseCost` (currently prototyped at `25,000` JIT = `2,500` block units).
-3. **Differential `sigma-rust` + JVM + Scala.js Conformance:** Require 100% byte-for-byte parity across NIST FIPS 205 ACVP test vectors, malformed-length fuzzing, `v0..v3` rejection tests, and `v4` serialization round-trips in both `sigmastate-interpreter` (JVM/JS) and `sigma-rust`.
-4. **Rule B Continuity:** Confirm that Scheme `2` (`expand(leaf(0, 2, 0, 0), "slh-dsa-sha2-128s", 48)`) in `DRAFT-EIP-RULE-B-KEY-DERIVATION.md` maps directly to `verifySlhDsaSha2_128s` keys with zero seed migration required for wallets that adopt Rule B early.
-5. **Pre-Audit Disclaimer:** This document and the local `0xBA` prototype are research specifications for community review. They are NOT activated on Ergo Mainnet or Testnet and have NOT undergone an external consensus audit.
+1. **Top-Level OpCode (`0xBA`) vs `SGlobal` Method Call (`MethodCallCode 0xDC`):** Sigma v6 added recent crypto and global functions (`powHit`, `encodeNbits`, `decodeNbits`, `serialize`, `deserializeTo`) as methods on `SGlobal` (`SGlobalMethods`) rather than consuming the remaining single-byte top-level opcode slots. Core reviewers should decide between top-level `0xBA` (gated by `CheckValidOpCode` `#1002` + non-soft-forkable `v0..v3` `SerializerException`) and `Global.verifySlhDsaSha2_128s` (preserving top-level opcode space and using `CheckValidMethodId`).
+2. **Hash Function Choice (`SHA-256` vs `Blake2b-256`):** FIPS 205 specifies `SLH-DSA-SHA2-128s` (hardware/library ecosystem compatibility, `#5385` Rule B Scheme 2) and `SLH-DSA-SHAKE-128s`, not Blake2b. Staying on standard `SLH-DSA-SHA2-128s` ensures immediate compatibility with Ledger/HSM/audit test vectors (NIST ACVP) at zero extra protocol complexity.
+3. **Exact Cost Constant & Zero-Allocation Verifier Calibration Across Reference Hardware:** Eliminate per-hash buffer allocations in `SlhDsaSha2_128sVerifier` and re-benchmark repeated **adversarially ground worst-case WOTS+ chain inputs (`~3,825` SHA-256 calls)** on low-power ARM/x86 reference node hardware (JVM + `sigma-rust`) alongside `CalcSha256` and `Autolykos` `powHit` to lock the final `baseCost` (currently prototyped at `25,000` JIT = `2,500` block units).
+4. **End-to-End Soft-Fork Replay & Differential Conformance:** Prove 100% byte-for-byte parity across NIST FIPS 205 ACVP test vectors, malformed-length and malformed-operand-type fuzzing, post-activation `v0..v3` hard rejection (confirming malicious `v1..v3` trees never become `UnparsedErgoTree` -> `TrueSigmaProp`), `v4` serialization round-trips in both `sigmastate-interpreter` (JVM/JS) and `sigma-rust`, AND end-to-end replay of a `v4` `0xBA` spend on an un-upgraded `ergo-6.0.8.jar` node with the v7 `ErgoValidationSettingsUpdate` (`#1002` / `CheckValidMethodId`) applied.
+5. **Rule B Continuity:** Confirm that Scheme `2` (`expand(leaf(0, 2, 0, 0), "slh-dsa-sha2-128s", 48)`) in `DRAFT-EIP-RULE-B-KEY-DERIVATION.md` maps directly to `verifySlhDsaSha2_128s` keys with zero seed migration required for wallets that adopt Rule B early.
+6. **Pre-Audit Disclaimer:** This document and the local `0xBA` prototype are research specifications for community review. They are NOT activated on Ergo Mainnet or Testnet and have NOT undergone an external consensus audit.

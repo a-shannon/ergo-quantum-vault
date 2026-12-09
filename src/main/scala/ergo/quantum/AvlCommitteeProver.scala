@@ -24,18 +24,20 @@ import scala.util.Try
   *   - Action 2: Revoke Compromised Guardian (`remove` target guardian; `memberCount - 1 >= 2`)
   *   - Action 3: Rotate Guardian Root (`update` target guardian to fresh root + leafIndex 0)
   */
-class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.SecurityTier) {
+class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.SecurityTier, val treeDepth: Int = 16) {
 
   val valueLen: Int = tier.hashLen + 8
 
-  private val prover =
+  require(vaultNftId.length == 32 && treeDepth >= 1 && treeDepth <= 16)
+  private val maxLeaves = 1L << treeDepth
+  private var prover =
     new BatchAVLProver[Digest32, Blake2b256.type](keyLength = 32, valueLengthOpt = Some(valueLen))
 
   private var members = Map.empty[Long, (Array[Byte], Long)]
 
-  def memberCount: Int = members.size
+  def memberCount: Int = synchronized(members.size)
 
-  def memberState(guardianId: Long): Option[(Array[Byte], Long)] = members.get(guardianId)
+  def memberState(guardianId: Long): Option[(Array[Byte], Long)] = synchronized(members.get(guardianId).map { case (root, idx) => (root.clone(), idx) })
 
   def guardianKeyBytes(guardianId: Long): Array[Byte] =
     Blake2b256.hash(vaultNftId ++ WotsPlus.longToBytes(guardianId))
@@ -45,11 +47,11 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
 
   def encodeEntry(merkleRoot: Array[Byte], leafIndex: Long): Array[Byte] = {
     require(merkleRoot.length == tier.hashLen, s"Expected ${tier.hashLen}-byte root, got ${merkleRoot.length}")
-    require(leafIndex >= 0L, s"Negative leafIndex: $leafIndex")
+    require(leafIndex >= 0L && leafIndex <= maxLeaves, s"Leaf index out of range: $leafIndex")
     merkleRoot ++ WotsPlus.longToBytes(leafIndex)
   }
 
-  def currentTreeData: AvlTreeData =
+  def currentTreeData: AvlTreeData = synchronized {
     AvlTreeData(
       digest = prover.digest.toColl,
       treeFlags = AvlTreeFlags.AllOperationsAllowed,
@@ -57,8 +59,25 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
       valueLengthOpt = Some(valueLen)
     )
 
+  }
+
+  private def atomic[A](body: => A): A = synchronized {
+    val original = prover
+    val originalMembers = members
+    prover = AvlNullifierProver.copyProver(original, valueLen)
+    try body
+    catch {
+      case scala.util.control.NonFatal(err) =>
+        prover = original
+        members = originalMembers
+        throw err
+    }
+  }
+
   /** Bootstrap initial committee members before genesis box creation (discards bootstrap proof). */
-  def bootstrapMembers(initial: Seq[(Long, Array[Byte])]): AvlTreeData = {
+  def bootstrapMembers(initial: Seq[(Long, Array[Byte])]): AvlTreeData = atomic {
+    require(members.isEmpty && initial.size >= 2 && initial.map(_._1).distinct.size == initial.size)
+    require(initial.forall { case (id, root) => id >= 0L && root.length == tier.hashLen })
     initial.foreach { case (gId, root) =>
       val k = guardianKey(gId)
       val v = ADValue @@ encodeEntry(root, 0L)
@@ -104,10 +123,12 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
     * Action 0 (Spend / Treasury): prove membership of (gA, gB), and if non-terminal,
     * atomically advance both leaf counters in the AVL+ tree.
     */
-  def proveSpend(gA: Long, gB: Long, isTerminal: Boolean): Try[GovernanceProofBundle] = Try {
+  def proveSpend(gA: Long, gB: Long, isTerminal: Boolean): Try[GovernanceProofBundle] = Try(atomic {
     require(gA != gB, "Signing guardians must be distinct")
     val (rootA, idxA) = members(gA)
     val (rootB, idxB) = members(gB)
+    require(idxA < maxLeaves && idxB < maxLeaves, "Guardian leaf range exhausted")
+    require(isTerminal || (idxA + 1 < maxLeaves && idxB + 1 < maxLeaves), "Final guardian leaf requires closure or rotation")
     val keyA          = guardianKey(gA)
     val keyB          = guardianKey(gB)
 
@@ -139,16 +160,18 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
         metaBytes = packMeta(0.toByte, 0.toByte, gA, gB, 0L, None)
       )
     }
-  }
+  })
 
   /**
     * Action 1 (Add Guardian): (gA, gB) authorize inserting `newGuardianId -> (newRoot, 0)`
     * while advancing both signers' leaf counters.
     */
-  def proveAddGuardian(gA: Long, gB: Long, newGuardianId: Long, newRoot: Array[Byte]): Try[GovernanceProofBundle] = Try {
+  def proveAddGuardian(gA: Long, gB: Long, newGuardianId: Long, newRoot: Array[Byte]): Try[GovernanceProofBundle] = Try(atomic {
+    require(!members.contains(newGuardianId) && newRoot.length == tier.hashLen)
     require(gA != gB && newGuardianId >= 0L, "Invalid guardian ids")
     val (rootA, idxA) = members(gA)
     val (rootB, idxB) = members(gB)
+    require(idxA + 1 < maxLeaves && idxB + 1 < maxLeaves, "Final guardian leaf requires closure or rotation")
     val keyA          = guardianKey(gA)
     val keyB          = guardianKey(gB)
     val targetKey     = guardianKey(newGuardianId)
@@ -175,17 +198,19 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
       avlProofsPacked = packProofs(lookupProof, updateProof, mutProof),
       metaBytes = packMeta(1.toByte, 0.toByte, gA, gB, newGuardianId, Some(newRoot))
     )
-  }
+  })
 
   /**
     * Action 2 (Revoke Compromised Guardian): two distinct active guardians (gA, gB) revoke
     * a third active guardian `targetG` (`memberCount - 1 >= 2`).
     */
-  def proveRevokeGuardian(gA: Long, gB: Long, targetG: Long): Try[GovernanceProofBundle] = Try {
+  def proveRevokeGuardian(gA: Long, gB: Long, targetG: Long): Try[GovernanceProofBundle] = Try(atomic {
     require(gA != gB && targetG != gA && targetG != gB, "Revoked target must differ from signers")
+    require(targetG >= 0L && members.contains(targetG))
     require(members.size > 2, "Cannot revoke below 2-of-N threshold")
     val (rootA, idxA) = members(gA)
     val (rootB, idxB) = members(gB)
+    require(idxA + 1 < maxLeaves && idxB + 1 < maxLeaves, "Final guardian leaf requires closure or rotation")
     val keyA          = guardianKey(gA)
     val keyB          = guardianKey(gB)
     val targetKey     = guardianKey(targetG)
@@ -211,19 +236,23 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
       avlProofsPacked = packProofs(lookupProof, updateProof, mutProof),
       metaBytes = packMeta(2.toByte, 0.toByte, gA, gB, targetG, None)
     )
-  }
+  })
 
   /**
     * Action 3 (Rotate Guardian Root): (gA, gB) replace `targetG`'s XMSS Merkle root with a
     * strictly distinct fresh `newRoot` and reset `targetG`'s leaf counter to `0` (infinite DAO lifetime!).
     */
-  def proveRotateGuardian(gA: Long, gB: Long, targetG: Long, newRoot: Array[Byte]): Try[GovernanceProofBundle] = Try {
+  def proveRotateGuardian(gA: Long, gB: Long, targetG: Long, newRoot: Array[Byte]): Try[GovernanceProofBundle] = Try(atomic {
     require(gA != gB, "Signing guardians must be distinct")
     val (rootA, idxA)       = members(gA)
     val (rootB, idxB)       = members(gB)
+    require(targetG >= 0L && members.contains(targetG) && newRoot.length == tier.hashLen)
     val (oldTargetRoot, _)  = members(targetG)
     require(!java.util.Arrays.equals(oldTargetRoot, newRoot), "Rotated root must differ from previous root")
 
+    require(idxA < maxLeaves && idxB < maxLeaves, "Guardian leaf range exhausted")
+    require((targetG == gA || idxA + 1 < maxLeaves) && (targetG == gB || idxB + 1 < maxLeaves),
+      "A signer using its final leaf must rotate its own root")
     val keyA      = guardianKey(gA)
     val keyB      = guardianKey(gB)
     val targetKey = guardianKey(targetG)
@@ -254,5 +283,5 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
       avlProofsPacked = packProofs(lookupProof, updateProof, mutProof),
       metaBytes = packMeta(3.toByte, 0.toByte, gA, gB, targetG, Some(newRoot))
     )
-  }
+  })
 }

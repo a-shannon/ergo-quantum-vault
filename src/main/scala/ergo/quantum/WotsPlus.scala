@@ -54,6 +54,10 @@ object WotsPlus {
 
   val OutputsInitSeed: Array[Byte]  = Blake2b256.hash("ERGO_PQ_VAULT_OUTS_V2".getBytes("UTF-8"))
   val WotsDomainTag: Array[Byte]    = "ERGO_PQ_WOTS_V2".getBytes("UTF-8")
+  val HeirClaimTag: Array[Byte] = "ERGO_PQ_HEIR_CLAIM_V1".getBytes("UTF-8")
+  def heirClaimDigest(nft: Array[Byte], leaf: Int, payout: Array[Byte]): Array[Byte] =
+    Blake2b256.hash(HeirClaimTag ++ nft ++ longToBytes(leaf.toLong) ++ payout)
+
   val CommitDomainTag: Array[Byte]  = "ERGO_PQ_COMMIT_V2".getBytes("UTF-8")
   val ChannelStateTag: Array[Byte]  = "ERGO_PQ_ELTOO_STATE_V3".getBytes("UTF-8")
   val LeafPrefix: Byte              = 0x00.toByte
@@ -309,7 +313,7 @@ object WotsPlus {
 
     /**
       * Deterministically derive a fresh per-spend randomizer R from (masterSeed, leafIndex, outsDigest)
-      * (hedged deterministic randomness — prevents RNG failure while still randomizing message hashing).
+      * (hedged deterministic randomness - prevents RNG failure while still randomizing message hashing).
       */
     def deriveRandomizer(leafIndex: Int, outsDigest: Array[Byte]): Array[Byte] =
       tier.hashN("ERGO_PQ_RAND_V2".getBytes("UTF-8") ++ masterSeed ++ seedPrefixFor(vaultNftId, signerSlot, leafIndex) ++ outsDigest)
@@ -373,6 +377,8 @@ object WotsPlus {
   ): Boolean = {
     val n = tier.hashLen
     if (
+      depth < 1 || depth > 16 || leafIndex < 0 || leafIndex >= (1 << depth) ||
+      expectedRoot.length != n || outsDigest.length != 32 || vaultNftId.length != 32 ||
       bundle.randomizerR.length != n ||
       bundle.sigFlat.length != tier.sigBytesLen ||
       bundle.authPathFlat.length != depth * n

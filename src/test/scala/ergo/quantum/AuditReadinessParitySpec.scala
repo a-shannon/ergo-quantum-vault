@@ -47,18 +47,21 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     Paths.get("docs", "ergo-pq-tx-sdk.js").toAbsolutePath.toString.replace("\\", "/")
 
   private def runNode(jsBody: String): String = {
-    val tmp = Files.createTempFile("ergo-qv-audit-", ".mjs")
+    val work = Files.createTempDirectory(Paths.get("target"), "audit-js-").toAbsolutePath
+    val tmp = work.resolve("fixture.mjs")
     try {
       Files.writeString(tmp, jsBody, StandardCharsets.UTF_8)
       val out = new StringBuilder
       val err = new StringBuilder
-      val exit = Process(Seq("node", tmp.toAbsolutePath.toString)).!(
+      val exit = Process(Seq("node", tmp.toAbsolutePath.toString), None, "ERGO_XMSS_RESERVATIONS" -> work.toString).!(
         ProcessLogger(l => out.append(l).append('\n'), e => err.append(e).append('\n'))
       )
       assert(exit == 0, s"Node.js exited with $exit:\nSTDOUT:\n$out\nSTDERR:\n$err")
       out.toString.trim
     } finally {
-      Files.deleteIfExists(tmp)
+      val files = Files.list(work)
+      try files.forEach(Files.deleteIfExists) finally files.close()
+      Files.deleteIfExists(work)
     }
   }
 
@@ -773,6 +776,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     val h0       = 1_900_000
     val nftTok: (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
     val stubBox  = new ErgoBox(100L * OneErg, stubTree, Colls.fromItems(nftTok), Map(R4 -> IntConstant(0), R5 -> ByteArrayConstant(xmss.root)), DummyTxId, 0.toShort, h0)
+    val nextStubBox = new ErgoBox(100L * OneErg, stubTree, Colls.fromItems(nftTok), Map(R4 -> IntConstant(1), R5 -> ByteArrayConstant(xmss.root)), DummyTxId, 3.toShort, h0)
     val dep1     = new ErgoBox(4L * OneErg, depTree, Colls.emptyColl, Map.empty, DummyTxId, 1.toShort, h0 + 1)
     val dep2     = new ErgoBox(6L * OneErg, depTree, Colls.emptyColl, Map.empty, DummyTxId, 2.toShort, h0 + 2)
 
@@ -821,8 +825,8 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       const mergeBuilt = sdk.buildDepositMergeTx({
         tierName: "L5-256", treeDepth: 4, masterSeedHex: "$seedHex", vaultNftHex: "$nftHex",
         vaultErgoTreeHex: desc.stubErgoTreeHex, verifierAstHex: desc.verifierAstHex,
-        inputBoxIdHex: "${Base16.encode(stubBox.id)}", inputValue: ${100L * OneErg},
-        inputCreationHeight: $h0, leafIndex: 0,
+        inputBoxIdHex: "${Base16.encode(nextStubBox.id)}", inputValue: ${100L * OneErg},
+        inputCreationHeight: $h0, leafIndex: 1,
         depositInputs: [
           { boxIdHex: "${Base16.encode(dep1.id)}", value: ${4L * OneErg} },
           { boxIdHex: "${Base16.encode(dep2.id)}", value: ${6L * OneErg} }
@@ -864,7 +868,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
 
     val (mExts, mOuts, mProofs) = parseJsTxMulti(lines("MERGE"))
     assert(mProofs.forall(_.isEmpty) && mExts.head.values.contains(7.toByte))
-    val (mOk, mCosts, mPLens) = verifySpendMulti(IndexedSeq(stubBox, dep1, dep2), mExts, mOuts, h0 + 5)
+    val (mOk, mCosts, mPLens) = verifySpendMulti(IndexedSeq(nextStubBox, dep1, dep2), mExts, mOuts, h0 + 5)
     assert(mOk && mPLens.forall(_ == 0), s"Pure-JS Stub64 deposit merge failed: ok=$mOk costs=$mCosts")
 
     val (rExt, rOuts, rProof) = parseJsTx(lines("REFRESH"))

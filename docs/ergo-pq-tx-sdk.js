@@ -10,10 +10,10 @@
  *       * `STUB_HASH_L5_D6` - 64 B Hash-Pinned Stub-Tree L5-256 (64 leaves, 94-char P2S, -88.78% rent, 1,210 B AST)
  *       * `HASH_L5_D4`      - Single-Device Hash Vault L5-256 (16 leaves, 1,456 B, inline default)
  *       * `HASH_L5_D6`      - Single-Device Hash Vault L5-256 (64 leaves, 1,460 B, inline default)
- *       * `HYBRID_L5_D4`    - Hybrid Escape Vault L5-256 (16 leaves, 720-block timelock, 1,931 B)
+ *       * `HYBRID_L5_D4`    - Hybrid Escape Vault L5-256 (16 leaves, 720-block timelock, 1,972 B)
  *       * `HASH_L1_D4`      - Single-Device Hash Vault L1-128 (16 leaves, 1,472 B, 128-bit cost curve)
  *       * `HASH_L1_D6`      - Single-Device Hash Vault L1-128 (64 leaves, 1,476 B, 128-bit cost curve)
- *       * `HYBRID_L1_D4`    - Hybrid Escape Vault L1-128 (16 leaves, 720-block timelock, 1,949 B, 128-bit cost curve)
+ *       * `HYBRID_L1_D4`    - Hybrid Escape Vault L1-128 (16 leaves, 720-block timelock, 1,990 B, 128-bit cost curve)
  *       * `DEPOSIT_BOX_L5`  - Merge-only VaultDepositBox for Single-Device Hash Vault L5-256 (473 B, pins NFT + scriptHash + R5 root + canonical miner fee)
  *   - Transaction builders & verifiers:
  *       * `deriveStubVault` / `verifyStubDescriptor` - 64 B Stub-Tree derivation, 94-char Base58Check P2S, & fail-closed AST hash-pinning
@@ -133,9 +133,9 @@
       treeDepth: 4,
       maxLeaves: 16,
       timelockDelay: 720,
-      bytes: 1931,
+      bytes: 1972,
       storageRentRefreshAge: DEFAULT_STORAGE_RENT_REFRESH_AGE,
-      ergoTreeHex: "1b880f91010e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa04000400040005020601000400040004000400040005020e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d040004020404040204020e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37504e09e60040a058092f401058092f40104020400040004000400040204a00b04a00b040a0440040204000400040004000400010101000201010102000402042004000400040001000480220480020440040004200200044004802204000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04200422042404260428042a042c042e04300432043404360438043a043c043e04000404040204400e0f4552474f5f50515f574f54535f563204000440040004800404200420044004020440041e041e100400020406040004020404048001044004020440048004042004200420042004040201020004400402044004040402010001000100d810d601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d604e4c6a70407d6059fdb6a01dd7305d6069472047205d607e4c6a70504d608b1a5d6099172087306d60a957209b2a5730700a7d60bedededededededededed720993c2720ac2a791b1db6308720a7308938cb2db6308720a730900017202938cb2db6308720a730a0002730be6c6720a0407e6c6720a0504e6c6720a0604e6c6720a070ee6c6720a0804e6c6720a090ed60ce4c6a70604d60de4c6a7070ed60e730cd60fedededededededededededededededededed7203937207730d93b1a4730e907208730fec937208731093cbc2b2a5731100731292a39a8cc7a7017313720b93db6308720a7201928cc7720a0199a3731492c1720a99c1a7731590c1720ac1a792c1720a731690b1c4720a9ab1c4a7731793e4c6720a0407720493e4c6720a0504731893e4c6720a0604720c93e4c6720a070e720d93e4c6720a0804731993b1e4c6720a090e731ad610e3000eeb02ea02d1ecedededededededededededed72037206937207731b720b93db6308720a720192c1720ac1a793e4c6720a0407720493e4c6720a0504731c93e4c6720a0604720c93e4c6720a070e720d92e4c6720a08049aa3731d90e4c6720a08049a9aa3731e731f93b1e4c6720a090e732095ededed72037206937207732192a3e4c6a70804ed93b0a5720ed901113c0e63cbb38c721101c48c721102e4c6a7090e95eded720991b1db6308720a7322938cb2db6308720a732300017202edededededed720b93e4c6720a0407720493e4c6720a0504732493e4c6720a0604720c93e4c6720a070e720d93e4c6720a0804732593b1e4c6720a090e732673277328cd7204d1ec720f95ededef720f7203edede67210e6e3010ee6e30202d801d611e4e3020295959372117329732a95937211732bd801d6129a720c732cededededededed8f7212732d720b94e4c6720a0407720593e4c6720a0504732e93e4c6720a0604721293e4c6720a070e720d93e4c6720a0804732f93b1e4c6720a090e73307331d802d612e47210d613e4e3010e95edededed93b17212733293b17213733393b1720d733492720c73358f720c7336d806d6148301027337d615b3b3720272147a7e720c05d616b4721273387339d617830f04733a733b733c733d733e733f734073417342734373447345734673477348d618b08320047349734a734b734c734d734e734f7350735173527353735473557356735773587359735a735b735c735d735e735f7360736173627363736473657366736773688602b3721472157369d901184c4c0ed809d61a8c721801d61b8c721802d61c9c721b736ad61d9a721c736bd61e9c721d736cd61f7eb2cbb3b3b3736db47212736e736f7215b0a5720ed9011f3c0e63cbb38c721f01c48c721f02721b0004d620958f721f73709a721f7371721fd6219d72207372d6229e722073738602cbb3cbb38c721a01b07217b472169c721c7374721ed901234c0ed802d6258c722302d6268c722301959272257221cbb3b372158302027d721c027d72250272267226b07217b47216721e9c9a721d73757376d901234c0ed802d6258c722302d6268c722301959272257222cbb3b372158302027d721d027d722502722672269a9a8c721a0299737772219973787222d6198c721802938cb073798602b0830304737a737b737c8c721801d9011a4c0ed802d61c8c721a02d61d9a737d721ccbb38c721a01b07217b472169c721d737e9c9a721d737f738001d9011e4c0ed802d6208c721e02d6218c721e0195927220b28303049e9d72197381017382019e9d72197383017384019e7219738501721c00cbb3b372158302027d721d027d72200272217221720cd9011a4c4c0ed807d61c8c721a01d61d8c721c02d61e8c721a02d61f9d721d738601d620b3b3b383010273870172028302027388017d721e027a7e721f05d621b472139c721e7389019c9a721e738a01738b01d6228c721c01860295939e721d738c01738d01cbb3b3722072217222cbb3b3722072227221721f01720d738e01738f01739001"
+      ergoTreeHex: "1bb10f9101040004000e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa040004000400050206010004000400040005020e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d040004020404040204020e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37504e09e60040a058092f401058092f4010402040004000400040a0400040205a00b05a00b050a044004020400040004000400040001000201010102000402042004000400040001000480220480020440040004200200044004802204000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04200422042404260428042a042c042e04300432043404360438043a043c043e04000404040204400e0f4552474f5f50515f574f54535f563204000440040004800404200420044004020440041e041e100400020406040004020404048001044004020440048004042004200420042004040201020004400402044004040402010001000100d810d601b1a5d6029172017300d603957202b2a5730100a7d604db6308a7d6057302d606eded91b172047303938cb27204730400017205938cb27204730500027306d607e4c6a70407d6089fdb6a01dd7307d6099472077208d60ae4c6a70504d60bedededededededededed720293c27203c2a791b1db630872037308938cb2db63087203730900017205938cb2db63087203730a0002730be6c672030407e6c672030504e6c672030604e6c67203070ee6c672030804e6c67203090ed60ce4c6a70604d60de4c6a7070ed60e730cd60fedededededededededededededededededed720693720a730d93b1a4730e907201730fec937201731093cbc2b2a5731100731292a39a8cc7a7017313720b93db630872037204928cc772030199a3731492c1720399c1a7731590c17203c1a792c17203731690b1c472039ab1c4a7731793e4c672030407720793e4c672030504731893e4c672030604720c93e4c67203070e720d93e4c672030804731993b1e4c67203090e731ad610e3000eeb02ea02d1ecededededededededededededed928cc772030199a3731b7206720993720a731c720b93db63087203720492c17203c1a793e4c672030407720793e4c672030504731d93e4c672030604720c93e4c67203070e720d927ee4c672030804059a7ea305731e907ee4c672030804059a9a7ea305731f732093b1e4c67203090e732195ededed7206720993720a732292a3e4c6a70804ed93b0a5720ed901113c0e63cbb38c721101c48c721102e4c6a7090e95eded720291b1db630872037323938cb2db63087203732400017205edededededed720b93e4c672030407720793e4c672030504732593e4c672030604720c93e4c67203070e720d93e4c672030804732693b1e4c67203090e7327afa5d9011163afdb63087211d901134d0e948c72130172057328cd7207d1ec720f95ededef720f7206edede67210e6e3010ee6e30202d801d611e4e3020295959372117329732a95937211732bd801d6129a720c732cededededededed8f7212732d720b94e4c672030407720893e4c672030504732e93e4c672030604721293e4c67203070e720d93e4c672030804732f93b1e4c67203090e73307331d802d612e47210d613e4e3010e95edededed93b17212733293b17213733393b1720d733492720c73358f720c7336d806d6148301027337d615b3b3720572147a7e720c05d616b4721273387339d617830f04733a733b733c733d733e733f734073417342734373447345734673477348d618b08320047349734a734b734c734d734e734f7350735173527353735473557356735773587359735a735b735c735d735e735f7360736173627363736473657366736773688602b3721472157369d901184c4c0ed809d61a8c721801d61b8c721802d61c9c721b736ad61d9a721c736bd61e9c721d736cd61f7eb2cbb3b3b3736db47212736e736f7215b0a5720ed9011f3c0e63cbb38c721f01c48c721f02721b0004d620958f721f73709a721f7371721fd6219d72207372d6229e722073738602cbb3cbb38c721a01b07217b472169c721c7374721ed901234c0ed802d6258c722302d6268c722301959272257221cbb3b372158302027d721c027d72250272267226b07217b47216721e9c9a721d73757376d901234c0ed802d6258c722302d6268c722301959272257222cbb3b372158302027d721d027d722502722672269a9a8c721a0299737772219973787222d6198c721802938cb073798602b0830304737a737b737c8c721801d9011a4c0ed802d61c8c721a02d61d9a737d721ccbb38c721a01b07217b472169c721d737e9c9a721d737f738001d9011e4c0ed802d6208c721e02d6218c721e0195927220b28303049e9d72197381017382019e9d72197383017384019e7219738501721c00cbb3b372158302027d721d027d72200272217221720cd9011a4c4c0ed807d61c8c721a01d61d8c721c02d61e8c721a02d61f9d721d738601d620b3b3b383010273870172058302027388017d721e027a7e721f05d621b472139c721e7389019c9a721e738a01738b01d6228c721c01860295939e721d738c01738d01cbb3b3722072217222cbb3b3722072227221721f01720d738e01738f01739001"
     },
     HASH_L1_D4: {
       id: "HASH_L1_D4",
@@ -170,9 +170,9 @@
       treeDepth: 4,
       maxLeaves: 16,
       timelockDelay: 720,
-      bytes: 1949,
+      bytes: 1990,
       storageRentRefreshAge: DEFAULT_STORAGE_RENT_REFRESH_AGE,
-      ergoTreeHex: "1b9a0f93010e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa04000400040005020601000400040004000400040005020e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d040004020404040204020e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37504e09e60040a058092f401058092f40104020400040004000400040204a00b04a00b040a0440040204000400040004000400010101000201010102000402042004000400040001000480090480010420040004200200042004800904000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04000404040204200e0f4552474f5f50515f574f54535f5632040004200400042004000480040420042004200400042004000420040204200400042004000420041e041e100400020406040004020404044004200402042004800404200420042004200400042004000420040402010200042004020420040404020400042004000420010001000100d810d601db6308a7d6027300d603eded91b172017301938cb27201730200017202938cb27201730300027304d604e4c6a70407d6059fdb6a01dd7305d6069472047205d607e4c6a70504d608b1a5d6099172087306d60a957209b2a5730700a7d60bedededededededededed720993c2720ac2a791b1db6308720a7308938cb2db6308720a730900017202938cb2db6308720a730a0002730be6c6720a0407e6c6720a0504e6c6720a0604e6c6720a070ee6c6720a0804e6c6720a090ed60ce4c6a70604d60de4c6a7070ed60e730cd60fedededededededededededededededededed7203937207730d93b1a4730e907208730fec937208731093cbc2b2a5731100731292a39a8cc7a7017313720b93db6308720a7201928cc7720a0199a3731492c1720a99c1a7731590c1720ac1a792c1720a731690b1c4720a9ab1c4a7731793e4c6720a0407720493e4c6720a0504731893e4c6720a0604720c93e4c6720a070e720d93e4c6720a0804731993b1e4c6720a090e731ad610e3000eeb02ea02d1ecedededededededededededed72037206937207731b720b93db6308720a720192c1720ac1a793e4c6720a0407720493e4c6720a0504731c93e4c6720a0604720c93e4c6720a070e720d92e4c6720a08049aa3731d90e4c6720a08049a9aa3731e731f93b1e4c6720a090e732095ededed72037206937207732192a3e4c6a70804ed93b0a5720ed901113c0e63cbb38c721101c48c721102e4c6a7090e95eded720991b1db6308720a7322938cb2db6308720a732300017202edededededed720b93e4c6720a0407720493e4c6720a0504732493e4c6720a0604720c93e4c6720a070e720d93e4c6720a0804732593b1e4c6720a090e732673277328cd7204d1ec720f95ededef720f7203edede67210e6e3010ee6e30202d801d611e4e3020295959372117329732a95937211732bd801d6129a720c732cededededededed8f7212732d720b94e4c6720a0407720593e4c6720a0504732e93e4c6720a0604721293e4c6720a070e720d93e4c6720a0804732f93b1e4c6720a090e73307331d802d612e47210d613e4e3010e95edededed93b17212733293b17213733393b1720d733492720c73358f720c7336d806d6148301027337d615b3b3720272147a7e720c05d616b4721273387339d617830f04733a733b733c733d733e733f734073417342734373447345734673477348d618b08310047349734a734b734c734d734e734f7350735173527353735473557356735773588602b3721472157359d901184c4c0ed809d61a8c721801d61b8c721802d61c9c721b735ad61d9a721c735bd61e9c721d735cd61f7eb2b4cbb3b3b3735db47212735e735f7215b0a5720ed9011f3c0e63cbb38c721f01c48c721f0273607361721b0004d620958f721f73629a721f7363721fd6219d72207364d6229e722073658602b4cbb3b4cbb38c721a01b07217b472169c721c7366721ed901234c0ed802d6258c722302d6268c722301959272257221b4cbb3b372158302027d721c027d72250272267367736872267369736ab07217b47216721e9c9a721d736b736cd901234c0ed802d6258c722302d6268c722301959272257222b4cbb3b372158302027d721d027d7225027226736d736e7226736f73709a9a8c721a0299737172219973727222d6198c721802938cb073738602b08303047374737573768c721801d9011a4c0ed802d61c8c721a02d61d9a7377721cb4cbb38c721a01b07217b472169c721d73789c9a721d7379737ad9011e4c0ed802d6208c721e02d6218c721e0195927220b28303049e9d7219737b737c9e9d7219737d737e9e7219737f721c00b4cbb3b372158302027d721d027d72200272217380017381017221738201738301720cd9011a4c4c0ed807d61c8c721a01d61d8c721c02d61e8c721a02d61f9d721d738401d620b3b3b383010273850172028302027386017d721e027a7e721f05d621b472139c721e7387019c9a721e738801738901d6228c721c01860295939e721d738a01738b01b4cbb3b3722072217222738c01738d01b4cbb3b3722072227221738e01738f01721f01720d739001739101739201"
+      ergoTreeHex: "1bc30f9301040004000e20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa040004000400050206010004000400040005020e209b5a6bb82b017766bd43c99bc9f543c375f03a53da9a9355a40f42d2ee0db40d040004020404040204020e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37504e09e60040a058092f401058092f4010402040004000400040a0400040205a00b05a00b050a044004020400040004000400040001000201010102000402042004000400040001000480090480010420040004200200042004800904000402040404060408040a040c040e04100412041404160418041a041c04000402040404060408040a040c040e04100412041404160418041a041c041e04000404040204200e0f4552474f5f50515f574f54535f5632040004200400042004000480040420042004200400042004000420040204200400042004000420041e041e100400020406040004020404044004200402042004800404200420042004200400042004000420040402010200042004020420040404020400042004000420010001000100d810d601b1a5d6029172017300d603957202b2a5730100a7d604db6308a7d6057302d606eded91b172047303938cb27204730400017205938cb27204730500027306d607e4c6a70407d6089fdb6a01dd7307d6099472077208d60ae4c6a70504d60bedededededededededed720293c27203c2a791b1db630872037308938cb2db63087203730900017205938cb2db63087203730a0002730be6c672030407e6c672030504e6c672030604e6c67203070ee6c672030804e6c67203090ed60ce4c6a70604d60de4c6a7070ed60e730cd60fedededededededededededededededededed720693720a730d93b1a4730e907201730fec937201731093cbc2b2a5731100731292a39a8cc7a7017313720b93db630872037204928cc772030199a3731492c1720399c1a7731590c17203c1a792c17203731690b1c472039ab1c4a7731793e4c672030407720793e4c672030504731893e4c672030604720c93e4c67203070e720d93e4c672030804731993b1e4c67203090e731ad610e3000eeb02ea02d1ecededededededededededededed928cc772030199a3731b7206720993720a731c720b93db63087203720492c17203c1a793e4c672030407720793e4c672030504731d93e4c672030604720c93e4c67203070e720d927ee4c672030804059a7ea305731e907ee4c672030804059a9a7ea305731f732093b1e4c67203090e732195ededed7206720993720a732292a3e4c6a70804ed93b0a5720ed901113c0e63cbb38c721101c48c721102e4c6a7090e95eded720291b1db630872037323938cb2db63087203732400017205edededededed720b93e4c672030407720793e4c672030504732593e4c672030604720c93e4c67203070e720d93e4c672030804732693b1e4c67203090e7327afa5d9011163afdb63087211d901134d0e948c72130172057328cd7207d1ec720f95ededef720f7206edede67210e6e3010ee6e30202d801d611e4e3020295959372117329732a95937211732bd801d6129a720c732cededededededed8f7212732d720b94e4c672030407720893e4c672030504732e93e4c672030604721293e4c67203070e720d93e4c672030804732f93b1e4c67203090e73307331d802d612e47210d613e4e3010e95edededed93b17212733293b17213733393b1720d733492720c73358f720c7336d806d6148301027337d615b3b3720572147a7e720c05d616b4721273387339d617830f04733a733b733c733d733e733f734073417342734373447345734673477348d618b08310047349734a734b734c734d734e734f7350735173527353735473557356735773588602b3721472157359d901184c4c0ed809d61a8c721801d61b8c721802d61c9c721b735ad61d9a721c735bd61e9c721d735cd61f7eb2b4cbb3b3b3735db47212735e735f7215b0a5720ed9011f3c0e63cbb38c721f01c48c721f0273607361721b0004d620958f721f73629a721f7363721fd6219d72207364d6229e722073658602b4cbb3b4cbb38c721a01b07217b472169c721c7366721ed901234c0ed802d6258c722302d6268c722301959272257221b4cbb3b372158302027d721c027d72250272267367736872267369736ab07217b47216721e9c9a721d736b736cd901234c0ed802d6258c722302d6268c722301959272257222b4cbb3b372158302027d721d027d7225027226736d736e7226736f73709a9a8c721a0299737172219973727222d6198c721802938cb073738602b08303047374737573768c721801d9011a4c0ed802d61c8c721a02d61d9a7377721cb4cbb38c721a01b07217b472169c721d73789c9a721d7379737ad9011e4c0ed802d6208c721e02d6218c721e0195927220b28303049e9d7219737b737c9e9d7219737d737e9e7219737f721c00b4cbb3b372158302027d721d027d72200272217380017381017221738201738301720cd9011a4c4c0ed807d61c8c721a01d61d8c721c02d61e8c721a02d61f9d721d738401d620b3b3b383010273850172058302027386017d721e027a7e721f05d621b472139c721e7387019c9a721e738801738901d6228c721c01860295939e721d738a01738b01b4cbb3b3722072217222738c01738d01b4cbb3b3722072227221738e01738f01721f01720d739001739101739201"
     },
     DEPOSIT_BOX_L5: {
       id: "DEPOSIT_BOX_L5",
@@ -299,6 +299,14 @@
     const pq = getPq();
     if (!desc || desc.format !== "ergo-pq-stub-descriptor-v1") {
       throw new Error("Invalid descriptor format (expected ergo-pq-stub-descriptor-v1).");
+    }
+    const trusted = deriveStubVault(desc.templateId, desc.vaultNftHex);
+    if (trusted.verifierAstHex !== String(desc.verifierAstHex).toLowerCase() ||
+        trusted.stubErgoTreeHex !== String(desc.stubErgoTreeHex).toLowerCase())
+      throw new Error("Stub verifier AST or tree hash mismatch with compiled template");
+    for (const field of ["templateVersion", "tierName", "treeDepth", "maxLeaves", "verifierVarId",
+                         "verifierAstByteLength", "stubErgoTreeByteLength", "stubErgoTreeHashHex"]) {
+      if (desc[field] !== trusted[field]) throw new Error("Stub descriptor mismatch: " + field);
     }
     const astBytes = pq.fromHex(desc.verifierAstHex);
     const actualHash = pq.toHex(pq.blake2b256(astBytes));
@@ -531,8 +539,8 @@
   }
 
   function zigzag32(n) {
-    const x = BigInt(n | 0);
-    return ((x << 1n) ^ (x >> 31n)) & 0xffffffffn;
+    if (!Number.isInteger(n) || n < -2147483648 || n > 2147483647) throw new RangeError("Expected Int32");
+    return BigInt.asUintN(64, BigInt((n << 1) ^ (n >> 31)));
   }
 
   function zigzag64(n) {
@@ -573,6 +581,10 @@
     if (bytes.length !== 33 || (bytes[0] !== 0x02 && bytes[0] !== 0x03)) {
       throw new Error("GroupElement must be a 33-byte compressed secp256k1 point (0x02/0x03 prefix).");
     }
+    const x = bytesToBigIntBE(bytes.subarray(1));
+    const p = SECP256K1_P;
+    const c = (x*x*x + 7n) % p;
+    if (x >= p || modPowBigInt(c, (p-1n)/2n, p) !== 1n) throw new Error("Invalid secp256k1 point");
     return concatBytes(new Uint8Array([0x07]), bytes);
   }
 
@@ -598,22 +610,27 @@
   function serializeBoxCandidateBytesWithoutRef(box) {
     const pq = getPq();
     const parts = [];
+    if (BigInt(box.value) < 1000000n) throw new RangeError("Output below minimum box value");
     parts.push(putULongVlq(box.value));
     parts.push(pq.fromHex(box.ergoTreeHex));
     parts.push(putULongVlq(box.creationHeight));
 
     const assets = box.assets || [];
-    parts.push(new Uint8Array([assets.length & 0xff]));
+    if (!Array.isArray(assets) || assets.length > 255) throw new RangeError("Too many assets");
+    parts.push(new Uint8Array([assets.length]));
     for (const a of assets) {
       const tid = pq.fromHex(a.tokenId);
       if (tid.length !== 32) throw new Error("TokenId must be 32 bytes");
+      if (BigInt(a.amount) <= 0n || BigInt(a.amount) > 0x7fffffffffffffffn) throw new RangeError("Invalid asset amount");
       parts.push(tid);
       parts.push(putULongVlq(a.amount));
     }
 
     const regs = box.additionalRegisters || {};
     const regKeys = Object.keys(regs).sort(); // R4, R5, R6, R7, R8, R9
-    parts.push(new Uint8Array([regKeys.length & 0xff]));
+    if (regKeys.length > 6 || regKeys.some((key, i) => key !== "R" + (4 + i)))
+      throw new Error("Additional registers must be dense from R4");
+    parts.push(new Uint8Array([regKeys.length]));
     for (const k of regKeys) {
       parts.push(pq.fromHex(regs[k]));
     }
@@ -638,11 +655,73 @@
    * Build and sign a complete Single-Device Hash Vault (Stateful WOTS+ / XMSS) Ergo Node v6 `/transactions` JSON
    * completely in pure JavaScript (zero Scala / zero WASM / zero external dependencies).
    */
+  function preserveExtraTokens(output, vaultNftHex, extra = []) {
+    if (!Array.isArray(extra)) throw new Error("Expected extraTokens array");
+    const seen = new Set([vaultNftHex]);
+    for (const token of extra) {
+      const id = assertHex32(token.tokenId, "extra token ID");
+      if (seen.has(id)) throw new Error("Duplicate input asset");
+      seen.add(id);
+      output.assets.push({ tokenId: id, amount: toSafeNanoNumber(token.amount, "extra token amount") });
+    }
+  }
+
+  function withReservedLeaf(tree, index, digest, sign) {
+    const pq = getPq();
+    const key = "xmss-" + pq.toHex(tree.layers[0][index]);
+    const intent = pq.toHex(digest);
+    if (typeof module !== "undefined" && module.exports) {
+      const fs = require("node:fs");
+      const path = require("node:path");
+      const dir = process.env.ERGO_XMSS_RESERVATIONS || path.join(require("node:os").homedir(), ".ergo-quantum-vault", "reservations");
+      if (!path.isAbsolute(dir)) throw new Error("Reservation directory must be absolute");
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const file = path.join(dir, key);
+      let fd;
+      try {
+        try {
+          fd = fs.openSync(file, "wx", 0o600);
+          fs.writeFileSync(fd, intent);
+        } catch (e) {
+          if (e.code !== "EEXIST") throw e;
+          fd = fs.openSync(file, "r+");
+          if (fs.readFileSync(fd, "utf8") !== intent) throw new Error("Leaf reserved for another digest");
+        }
+        fs.fsyncSync(fd);
+      } finally { if (fd !== undefined) fs.closeSync(fd); }
+      if (process.platform !== "win32") {
+        const parent = fs.openSync(dir, "r");
+        try { fs.fsyncSync(parent); } finally { fs.closeSync(parent); }
+      }
+      return sign();
+    }
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("ergo-xmss-reservations", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("leaves");
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        let tx;
+        try { tx = db.transaction("leaves", "readwrite", { durability: "strict" }); }
+        catch (error) { db.close(); reject(error); return; }
+        const leaves = tx.objectStore("leaves");
+        const get = leaves.get(key);
+        get.onsuccess = () => {
+          if (get.result === undefined) leaves.add(intent, key);
+          else if (get.result !== intent) tx.abort();
+        };
+        tx.onabort = () => { db.close(); reject(tx.error || new Error("Leaf reserved for another digest")); };
+        tx.oncomplete = () => { db.close(); resolve(); };
+      };
+    }).then(sign);
+  }
+
   function buildAndSignHashVaultTx(params) {
     const pq = getPq();
     const tier = pq.TIERS[params.tierName];
     if (!tier) throw new Error("Unknown tier: " + params.tierName);
 
+    const inputBoxId = assertHex32(params.inputBoxIdHex, "inputBoxIdHex");
     const height = parseNonNegInt(params.height, "height");
     assertMatureBoxGuard(height, params.inputCreationHeight, params);
 
@@ -703,42 +782,47 @@
 
     assertExactErgConservation(inputVal, outputs);
 
+    preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
+    const verifierExtension = {};
+    maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
     const outsDigest = computeOutputsDigest(outputs);
-    const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
-    const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
+    return withReservedLeaf(tree, leafIndex, outsDigest, () => {
+      const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
+      const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
 
-    const extension = {
-      "0": pq.toHex(encodeByteArrayConst(rAndSig)),
-      "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
-      "2": pq.toHex(encodeByteConst(isTerminal ? 1 : 0))
-    };
-    maybeAttachStubVerifierExtension(extension, params.vaultErgoTreeHex, params.verifierAstHex);
+      const extension = {
+        "0": pq.toHex(encodeByteArrayConst(rAndSig)),
+        "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
+        "2": pq.toHex(encodeByteConst(isTerminal ? 1 : 0))
+      };
+      Object.assign(extension, verifierExtension);
 
-    const nodeOutputs = outputs.map(o => ({
-      value: o.value,
-      ergoTree: o.ergoTreeHex,
-      creationHeight: o.creationHeight,
-      assets: o.assets,
-      additionalRegisters: o.additionalRegisters
-    }));
+      const nodeOutputs = outputs.map(o => ({
+        value: o.value,
+        ergoTree: o.ergoTreeHex,
+        creationHeight: o.creationHeight,
+        assets: o.assets,
+        additionalRegisters: o.additionalRegisters
+      }));
 
-    return {
-      merkleRootHex: pq.toHex(tree.root),
-      outsDigestHex: pq.toHex(outsDigest),
-      tx: {
-        inputs: [
-          {
-            boxId: params.inputBoxIdHex,
-            spendingProof: {
-              proofBytes: "",
-              extension
+      return {
+        merkleRootHex: pq.toHex(tree.root),
+        outsDigestHex: pq.toHex(outsDigest),
+        tx: {
+          inputs: [
+            {
+              boxId: inputBoxId,
+              spendingProof: {
+                proofBytes: "",
+                extension
+              }
             }
-          }
-        ],
-        dataInputs: [],
-        outputs: nodeOutputs
-      }
-    };
+          ],
+          dataInputs: [],
+          outputs: nodeOutputs
+        }
+      };
+    });
   }
 
   /**
@@ -753,6 +837,7 @@
     const tier = pq.TIERS[params.tierName || "L5-256"];
     if (!tier) throw new Error("Unknown tier: " + params.tierName);
 
+    const inputBoxId = assertHex32(params.inputBoxIdHex, "inputBoxIdHex");
     const height = parseNonNegInt(params.height, "height");
     assertMatureBoxGuard(height, params.inputCreationHeight, params);
 
@@ -823,50 +908,56 @@
 
     assertExactErgConservation(vaultInputVal + totalDepErg, outputs);
 
+    preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
+    const verifierExtension = {};
+    maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
     const outsDigest = computeOutputsDigest(outputs);
-    const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
-    const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
+    return withReservedLeaf(tree, leafIndex, outsDigest, () => {
+      const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
+      const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
 
-    const vaultExt = {
-      "0": pq.toHex(encodeByteArrayConst(rAndSig)),
-      "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
-      "2": pq.toHex(encodeByteConst(0))
-    };
-    maybeAttachStubVerifierExtension(vaultExt, params.vaultErgoTreeHex, params.verifierAstHex);
+      const vaultExt = {
+        "0": pq.toHex(encodeByteArrayConst(rAndSig)),
+        "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
+        "2": pq.toHex(encodeByteConst(0))
+      };
+      Object.assign(vaultExt, verifierExtension);
 
-    const inputs = [
-      {
-        boxId: assertHex32(params.inputBoxIdHex, "inputBoxIdHex"),
-        spendingProof: { proofBytes: "", extension: vaultExt }
-      },
-      ...depositInputs.map(d => ({
-        boxId: assertHex32(d.boxIdHex, "depositInputs[].boxIdHex"),
-        spendingProof: { proofBytes: "", extension: {} }
-      }))
-    ];
-
-    return {
-      mode: "merge-only-deposit-sweep",
-      merkleRootHex: pq.toHex(tree.root),
-      outsDigestHex: pq.toHex(outsDigest),
-      mergedDepositsCount: depositInputs.length,
-      totalDepositedNano: totalDepErg.toString(),
-      tx: {
-        inputs,
-        dataInputs: [],
-        outputs: outputs.map(o => ({
-          value: o.value,
-          ergoTree: o.ergoTreeHex,
-          creationHeight: o.creationHeight,
-          assets: o.assets,
-          additionalRegisters: o.additionalRegisters
+      const inputs = [
+        {
+          boxId: inputBoxId,
+          spendingProof: { proofBytes: "", extension: vaultExt }
+        },
+        ...depositInputs.map(d => ({
+          boxId: assertHex32(d.boxIdHex, "depositInputs[].boxIdHex"),
+          spendingProof: { proofBytes: "", extension: {} }
         }))
-      }
-    };
+      ];
+
+      return {
+        mode: "merge-only-deposit-sweep",
+        merkleRootHex: pq.toHex(tree.root),
+        outsDigestHex: pq.toHex(outsDigest),
+        mergedDepositsCount: depositInputs.length,
+        totalDepositedNano: totalDepErg.toString(),
+        tx: {
+          inputs,
+          dataInputs: [],
+          outputs: outputs.map(o => ({
+            value: o.value,
+            ergoTree: o.ergoTreeHex,
+            creationHeight: o.creationHeight,
+            assets: o.assets,
+            additionalRegisters: o.additionalRegisters
+          }))
+        }
+      };
+    });
   }
 
   function _assembleRefreshTx(params, bypassGuards) {
     const pq = getPq();
+    const inputBoxId = assertHex32(params.inputBoxIdHex, "inputBoxIdHex");
     const kind = params.kind;
     if (kind !== "hash" && kind !== "stub-hash" && kind !== "hybrid") {
       throw new Error(`Invalid refresh vault kind: ${kind} (expected "hash", "stub-hash", or "hybrid").`);
@@ -945,13 +1036,6 @@
       };
     }
 
-    const assets = [{ tokenId: vaultNftHex, amount: 1 }];
-    if (Array.isArray(params.extraTokens)) {
-      for (const t of params.extraTokens) {
-        assets.push({ tokenId: assertHex32(t.tokenId, "extraTokens[].tokenId"), amount: toSafeNanoNumber(t.amount, "extraToken.amount") });
-      }
-    }
-
     const refreshExt = {};
     const refreshExtBytes = bypassGuards
       ? 0
@@ -959,7 +1043,7 @@
 
     const inputs = [
       {
-        boxId: params.inputBoxIdHex,
+        boxId: inputBoxId,
         spendingProof: {
           proofBytes: "",
           extension: refreshExt
@@ -972,10 +1056,11 @@
         value: toSafeNanoNumber(newVaultVal, "newVaultVal"),
         ergoTree: params.vaultErgoTreeHex,
         creationHeight,
-        assets,
+        assets: [{ tokenId: vaultNftHex, amount: 1 }],
         additionalRegisters: regs
       }
     ];
+    preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
 
     if (feeNano > 0n) {
       outputs.push({
@@ -988,6 +1073,7 @@
     }
 
     if (!bypassGuards) {
+      for (const output of outputs) serializeBoxCandidateBytesWithoutRef({ ...output, ergoTreeHex: output.ergoTree });
       assertExactErgConservation(inputVal, outputs);
     }
 
@@ -1035,6 +1121,7 @@
     const tier = pq.TIERS[params.tierName || "L5-256"];
     if (!tier) throw new Error("Unknown tier: " + params.tierName);
 
+    const inputBoxId = assertHex32(params.inputBoxIdHex, "inputBoxIdHex");
     const height = parseNonNegInt(params.height, "height");
     assertMatureBoxGuard(height, params.inputCreationHeight, params);
 
@@ -1113,40 +1200,45 @@
 
     assertExactErgConservation(inputVal, outputs);
 
+    preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
+    const verifierExtension = {};
+    maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
     const outsDigest = computeOutputsDigest(outputs);
-    const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
-    const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
+    return withReservedLeaf(tree, leafIndex, outsDigest, () => {
+      const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
+      const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
 
-    const extension = {
-      "0": pq.toHex(encodeByteArrayConst(rAndSig)),
-      "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
-      "2": pq.toHex(encodeByteConst(isTerminal ? 1 : 0))
-    };
-    maybeAttachStubVerifierExtension(extension, params.vaultErgoTreeHex, params.verifierAstHex);
+      const extension = {
+        "0": pq.toHex(encodeByteArrayConst(rAndSig)),
+        "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
+        "2": pq.toHex(encodeByteConst(isTerminal ? 1 : 0))
+      };
+      Object.assign(extension, verifierExtension);
 
-    return {
-      merkleRootHex: pq.toHex(tree.root),
-      outsDigestHex: pq.toHex(outsDigest),
-      tx: {
-        inputs: [
-          {
-            boxId: params.inputBoxIdHex,
-            spendingProof: {
-              proofBytes: "",
-              extension
+      return {
+        merkleRootHex: pq.toHex(tree.root),
+        outsDigestHex: pq.toHex(outsDigest),
+        tx: {
+          inputs: [
+            {
+              boxId: inputBoxId,
+              spendingProof: {
+                proofBytes: "",
+                extension
+              }
             }
-          }
-        ],
-        dataInputs: [],
-        outputs: outputs.map(o => ({
-          value: o.value,
-          ergoTree: o.ergoTreeHex,
-          creationHeight: o.creationHeight,
-          assets: o.assets,
-          additionalRegisters: o.additionalRegisters
-        }))
-      }
-    };
+          ],
+          dataInputs: [],
+          outputs: outputs.map(o => ({
+            value: o.value,
+            ergoTree: o.ergoTreeHex,
+            creationHeight: o.creationHeight,
+            assets: o.assets,
+            additionalRegisters: o.additionalRegisters
+          }))
+        }
+      };
+    });
   }
 
   function resolveKeystoreTemplateId(payload, tierName, treeDepth) {
@@ -1183,8 +1275,8 @@
     const cryptoApi = getCrypto();
     const options = opts || {};
     const iterations = parseNonNegInt(options.iterations !== undefined ? options.iterations : 200_000, "iterations");
-    if (iterations < 100_000) {
-      throw new Error(`PBKDF2 iterations must be >= 100,000, got: ${iterations}`);
+    if (iterations < 100_000 || iterations > 2_000_000) {
+      throw new Error(`PBKDF2 iterations must be >= 100,000 and <= 2,000,000, got: ${iterations}`);
     }
     if (!passphrase || String(passphrase).length < 8) {
       throw new Error("Passphrase must be at least 8 characters long.");
@@ -1276,10 +1368,12 @@
     }
     const salt = pq.fromHex(envelope.kdf.saltHex);
     const iv = pq.fromHex(envelope.cipher.ivHex);
+    if (salt.length !== 16 || iv.length !== 12 || envelope.kdf.name !== "PBKDF2" ||
+        envelope.kdf.hash !== "SHA-256" || envelope.cipher.name !== "AES-GCM") throw new Error("Invalid keystore parameters");
     const ct = pq.fromHex(envelope.cipher.ciphertextHex);
     const iterations = parseNonNegInt(envelope.kdf.iterations, "kdf.iterations");
-    if (iterations < 100_000) {
-      throw new Error(`Unsupported keystore KDF iterations (${iterations} < 100,000).`);
+    if (iterations < 100_000 || iterations > 2_000_000) {
+      throw new Error(`Unsupported keystore KDF iterations (${iterations} outside 100,000 to 2,000,000).`);
     }
 
     const keyMat = await cryptoApi.subtle.importKey(

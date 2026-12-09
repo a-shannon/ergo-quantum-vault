@@ -76,7 +76,7 @@ class FrostBridgeCompanionSpec extends AnyFlatSpec with Matchers {
       // 2) Prove THREE different 3-of-5 quorums produce valid 64-byte BIP-340 Taproot signatures!
       val quorums = Seq(Seq(1, 2, 3), Seq(1, 3, 5), Seq(2, 4, 5))
       quorums.zipWithIndex.foreach { case (qIds, qIdx) =>
-        val nonces = qIds.map(id => id -> FactoringFreeFrost.generateNonce(id, WotsPlus.randomBytes(32, 6100L + qIdx * 10 + id))).toMap
+        val nonces = qIds.map(id => id -> FactoringFreeFrost.deterministicNonceForTest(id, WotsPlus.randomBytes(32, 6100L + qIdx * 10 + id))).toMap
         val comms  = qIds.map(id => FactoringFreeFrost.SigningCommitment(id, nonces(id).bigD, nonces(id).bigE))
         val partials = qIds.map { id =>
           FactoringFreeFrost.signPartial(packages(id - 1), nonces(id), btcSighash, comms)
@@ -89,7 +89,7 @@ class FrostBridgeCompanionSpec extends AnyFlatSpec with Matchers {
 
       // 3) Adversarial Test: Corrupt Guard #3's partial signature -> coordinator identifies Guard #3!
       val activeIds = Seq(1, 3, 5)
-      val nonces    = activeIds.map(id => id -> FactoringFreeFrost.generateNonce(id, WotsPlus.randomBytes(32, 6900L + id))).toMap
+      val nonces    = activeIds.map(id => id -> FactoringFreeFrost.deterministicNonceForTest(id, WotsPlus.randomBytes(32, 6900L + id))).toMap
       val comms     = activeIds.map(id => FactoringFreeFrost.SigningCommitment(id, nonces(id).bigD, nonces(id).bigE))
       val goodParts = activeIds.map(id => FactoringFreeFrost.signPartial(packages(id - 1), nonces(id), btcSighash, comms))
       val tamperedParts = goodParts.map { p =>

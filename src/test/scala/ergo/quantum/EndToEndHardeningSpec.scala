@@ -35,7 +35,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
   private val TreeDepth: Int        = 10
   private val OneErg: Long          = 1_000_000_000L
   private val DummyTxId: ModifierId = bytesToId(WotsPlus.randomBytes(32, 4242L))
-  private val FastTestKdfIters: Int = 10_000 // keeps unit tests snappy while exercising full PBKDF2-SHA256 + AES-256-GCM
+  private val FastTestKdfIters: Int = 100_000 // keeps unit tests snappy while exercising full PBKDF2-SHA256 + AES-256-GCM
 
   private def tok(nft: Array[Byte]): (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
 
@@ -141,7 +141,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       // Next fresh leaf 1 succeeds normally
       val signLeaf1 = EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, leafIndex = 1, outsDigest = digestB)
       signLeaf1.isSuccess shouldBe true
-      signLeaf1.get._2.signedLeaves.keySet shouldBe Set(0, 1)
+      EncryptedXmssKeystore.signedLeaves(signLeaf1.get._2, pass).keySet shouldBe Set(0, 1)
     } finally {
       Files.walk(tmpDir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.deleteIfExists)
     }
@@ -170,6 +170,11 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       QuantumVaultContracts.wotsEnv(nft, TreeDepth)
     )
 
+    val path = Files.createTempFile("watchtower-fixture-", ".json")
+    EncryptedXmssKeystore.saveEnvelope(path, ksC)
+    val config = EscapeWatchtower.TrustedVault(Base16.encode(scorex.crypto.hash.Blake2b256.hash(vaultCTree.bytes)),
+      Base16.encode(nft), Base16.encode(treeC.root), EncryptedXmssKeystore.hashVaultDescriptor(tier, TreeDepth, nft, treeB.root))
+    try {
     val h0 = 1_200_000
     val restingC = new ErgoBox(
       500L * OneErg,
@@ -182,12 +187,12 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
     )
 
     // Case 1: Young resting box -> SafeResting
-    val v1 = EscapeWatchtower.evaluateAndProtect(restingC, h0 + 100, Set.empty, ksC, pass, vaultBTree, treeB.root).get
+    val v1 = EscapeWatchtower.evaluateAndProtect(restingC, h0 + 100, Set.empty, path, pass, config).get
     v1 shouldBe a[EscapeWatchtower.SafeResting]
 
     // Case 2: 3-year-old resting box -> StorageRentRefreshNeeded (zero-key refresh tx verified on Sigma v6!)
     val hOld = h0 + QuantumVaultContracts.DefaultStorageRentAge
-    val v2   = EscapeWatchtower.evaluateAndProtect(restingC, hOld, Set.empty, ksC, pass, vaultBTree, treeB.root).get
+    val v2   = EscapeWatchtower.evaluateAndProtect(restingC, hOld, Set.empty, path, pass, config).get
     v2 shouldBe a[EscapeWatchtower.StorageRentRefreshNeeded]
     val refresh = v2.asInstanceOf[EscapeWatchtower.StorageRentRefreshNeeded]
     refresh.verifyBlockCost should be < 750L
@@ -204,7 +209,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       0.toShort,
       h0
     )
-    val v3 = EscapeWatchtower.evaluateAndProtect(armedAuth, h0 + 10, Set(Base16.encode(authDigest)), ksC, pass, vaultBTree, treeB.root).get
+    val v3 = EscapeWatchtower.evaluateAndProtect(armedAuth, h0 + 10, Set(Base16.encode(authDigest)), path, pass, config).get
     v3 shouldBe EscapeWatchtower.AuthorizedPendingWithdrawal(Base16.encode(authDigest), h0 + 720, 710)
 
     // Case 4: LIVE UNAUTHORIZED SECP256K1 DRAIN -> Watchtower rescues 100% into pure Vault B!
@@ -218,13 +223,19 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       0.toShort,
       h0
     )
-    val v4 = EscapeWatchtower.evaluateAndProtect(armedRogue, h0 + 4, Set(Base16.encode(authDigest)), ksC, pass, vaultBTree, treeB.root).get
+    val v4 = EscapeWatchtower.evaluateAndProtect(armedRogue, h0 + 4, Set(Base16.encode(authDigest)), path, pass, config).get
     v4 shouldBe a[EscapeWatchtower.UnauthorizedDrainRescued]
     val rescued = v4.asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
     rescued.blocksRemainingBeforeTheft shouldBe 716
     rescued.signedEscapeTx.inputs.head.spendingProof.proof.length shouldBe 0 // ZERO Schnorr proof!
-    rescued.updatedKeystore.signedLeaves.contains(0) shouldBe true
+    EncryptedXmssKeystore.signedLeaves(rescued.updatedKeystore, pass).contains(0) shouldBe true
     rescued.nodeTxJson should include(Base16.encode(vaultBTree.bytes))
+    rescued.signedEscapeTx.outputCandidates.map(_.value).sum shouldBe armedRogue.value
+    rescued.signedEscapeTx.outputCandidates.last.ergoTree shouldBe QuantumVaultContracts.CanonicalMinerFeeErgoTree
+    } finally {
+      Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
+      Files.deleteIfExists(path)
+    }
   }
 
   // =================================================================================================
@@ -327,7 +338,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       secrets = Seq.empty // ZERO secp256k1 keys anywhere!
     )
     relOk shouldBe true
-    relCosts(1) shouldBe 26L // Untouched Lock Box costs just 26 units!
+    relCosts(1) shouldBe 37L
     relCosts.sum should be < 45_000L
 
     // Step 3: Verify NodeRestSerializer produces valid round-trippable Sigma v6 hex for registers & extensions!

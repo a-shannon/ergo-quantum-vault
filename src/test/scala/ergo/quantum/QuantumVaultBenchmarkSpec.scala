@@ -319,8 +319,15 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     assertRejected(proveAndVerify(armedBadBox, reusedOuts, hReveal, revealExt), "Vault A secret reuse")
 
     // Defense: Timeout slash captures griefer's 10 ERG bond
-    val hSlash      = h0 + CommitMinDelay + CommitRevealWindow
+    val hSlash      = h0 + CommitMinDelay + CommitRevealWindow + 10
     val slashedCand = makeCandA(VaultInitialErg + AntiGriefBond, secretHash0, 0, Array.emptyByteArray, 0, 1, 0L, hSlash)
+    val end = hSlash - 10
+    proveAndVerify(armedBox, revealOuts, end - 1, revealExt).get._1 shouldBe true
+    assertRejected(proveAndVerify(armedBox, revealOuts, end, revealExt), "Reveal window closed")
+    for (h <- Seq(end, hSlash - 1)) {
+      val idle = makeCandA(VaultInitialErg + AntiGriefBond, secretHash0, 0, Array.emptyByteArray, 0, 1, 0L, h)
+      assertRejected(proveAndVerify(armedBox, IndexedSeq(idle), h), "Reorganization buffer")
+    }
     val slashRes    = proveAndVerify(armedBox, IndexedSeq(slashedCand), hSlash)
     slashRes.isSuccess shouldBe true
     slashRes.get._1 shouldBe true

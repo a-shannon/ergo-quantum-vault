@@ -1,5 +1,5 @@
 /**
- * Ergo Testnet & Nautilus EIP-12 Browser Kit (`ergo-testnet-kit.js`) v1.2.0 — Zero Dependencies.
+ * Ergo Testnet & Nautilus EIP-12 Browser Kit (`ergo-testnet-kit.js`) v1.2.0 - Zero Dependencies.
  *
  * A drop-in, MIT-licensed Pure-JS library for connecting any static web app / GitHub Page
  * directly to the live Ergo Testnet (via public Explorer API or a local/custom Ergo Node with
@@ -8,7 +8,7 @@
  *   1. Exact RFC 7693 Blake2b-256 (matching Ergo Sigma `blake2b256` bit-for-bit)
  *   2. Exact Ergo Base58Check Address Encoder / Decoder (P2PK & P2S, Testnet/Mainnet guard)
  *   3. Exact Sigma `ValueSerializer` Constant Encoders AND Decoders (`SByte`, `SInt`, `SLong`,
- *      `SGroupElement`, `Coll[Byte]`, `Coll[Long]`, `Coll[GroupElement]`, `Coll[Coll[Byte]]`) —
+ *      `SGroupElement`, `Coll[Byte]`, `Coll[Long]`, `Coll[GroupElement]`, `Coll[Coll[Byte]]`) -
  *      proven 100% byte-for-byte against Ergo's official Scala `sigma-state 6.0.3` in CI!
  *   4. Multi-endpoint Live Ergo Testnet REST client (`fetchBestNetworkState`, stale-indexer lag
  *      detection, automatic Explorer <-> Ergo Node fallback, `fetchUnspentBoxes`, `submitSignedTx`)
@@ -19,7 +19,7 @@
  * Usage in any browser page:
  *   <script src="https://a-shannon.github.io/lib/ergo-testnet-kit.js"></script>
  *
- * MIT License — Copyright (c) 2026 A. Shannon
+ * MIT License - Copyright (c) 2026 A. Shannon
  */
 (function (root) {
   "use strict";
@@ -126,7 +126,9 @@
   }
 
   function fromHex(hex) {
-    const clean = String(hex).trim().replace(/^0x/i, "");
+    if (typeof hex !== "string") throw new Error("Expected hex string");
+    const clean = hex.replace(/^0x/i, "");
+    if (/[^0-9a-f]/i.test(clean)) throw new Error("Invalid hex");
     if (clean.length % 2 !== 0) throw new Error("Odd hex length: " + clean.length);
     const out = new Uint8Array(clean.length / 2);
     for (let i = 0; i < out.length; i++) {
@@ -202,6 +204,7 @@
     const netByte = head & 0xf0;
     const typeByte = head & 0x0f;
     const network = netByte === 0x00 ? "mainnet" : (netByte === 0x10 ? "testnet" : "unknown");
+    if (network === "unknown") throw new Error("Unsupported address network");
     const content = body.subarray(1);
 
     if (typeByte === 0x01) {
@@ -216,7 +219,7 @@
       const payHashHex = toHex(blake2b256(content));
       return { address, network, type: "P2S", prefixByte: head, pubKeyHex: null, ergoTreeHex, payHashHex };
     }
-    return { address, network, type: "OTHER_" + typeByte, prefixByte: head, pubKeyHex: null, ergoTreeHex: toHex(content), payHashHex: toHex(blake2b256(content)) };
+    throw new Error("Unsupported address type " + typeByte);
   }
 
   // =========================================================================
@@ -240,20 +243,23 @@
     let off = startOffset;
     while (off < bytes.length) {
       const b = BigInt(bytes[off++]);
+      if (shift === 63n && b > 1n || shift > 0n && b === 0n) throw new Error("Invalid VLQ");
       res |= (b & 0x7fn) << shift;
       if ((b & 0x80n) === 0n) return { value: res, offset: off };
       shift += 7n;
-      if (shift > 70n) throw new Error("VLQ overflow");
+      if (shift > 63n) throw new Error("VLQ overflow");
     }
     throw new Error("Truncated VLQ");
   }
 
   function zigzag32(n) {
-    const x = BigInt(n | 0);
-    return ((x << 1n) ^ (x >> 31n)) & 0xffffffffn;
+    if (!Number.isInteger(n) || n < -2147483648 || n > 2147483647) throw new RangeError("Expected Int32");
+    return BigInt.asUintN(64, BigInt((n << 1) ^ (n >> 31)));
   }
 
   function unzigzag32(u) {
+    if (BigInt.asUintN(64, BigInt.asIntN(32, u)) !== u) throw new Error("Invalid SInt encoding");
+    u = BigInt.asUintN(32, u);
     const x = (u >> 1n) ^ -(u & 1n);
     return Number(BigInt.asIntN(32, x));
   }
@@ -277,7 +283,9 @@
     decodeInt(hex) {
       const bs = fromHex(hex);
       if (bs[0] !== 0x04) throw new Error("Expected SInt (0x04), got 0x" + bs[0].toString(16));
-      return unzigzag32(getULongVlq(bs, 1).value);
+      const { value, offset } = getULongVlq(bs, 1);
+      if (offset !== bs.length) throw new Error("Trailing register bytes");
+      return unzigzag32(value);
     },
     encodeLong(v) {
       return toHex(concatBytes(new Uint8Array([0x05]), putULongVlq(zigzag64(v))));
@@ -285,7 +293,9 @@
     decodeLong(hex) {
       const bs = fromHex(hex);
       if (bs[0] !== 0x05) throw new Error("Expected SLong (0x05), got 0x" + bs[0].toString(16));
-      return unzigzag64(getULongVlq(bs, 1).value);
+      const { value, offset } = getULongVlq(bs, 1);
+      if (offset !== bs.length) throw new Error("Trailing register bytes");
+      return unzigzag64(value);
     },
     encodeGroupElement(pointHex33) {
       const pts = fromHex(pointHex33);
@@ -305,7 +315,8 @@
       const bs = fromHex(hex);
       if (bs[0] !== 0x0e) throw new Error("Expected Coll[Byte] (0x0e)");
       const { value: len, offset } = getULongVlq(bs, 1);
-      return toHex(bs.subarray(offset, offset + Number(len)));
+      if (len !== BigInt(bs.length - offset) || len > 65535n) throw new Error("Invalid byte collection length");
+      return toHex(bs.subarray(offset));
     },
     encodeLongArray(arr) {
       const parts = [new Uint8Array([0x11]), putULongVlq(arr.length)];
@@ -316,12 +327,14 @@
       const bs = fromHex(hex);
       if (bs[0] !== 0x11) throw new Error("Expected Coll[Long] (0x11)");
       let { value: len, offset } = getULongVlq(bs, 1);
+      if (len > 65535n || len > BigInt(bs.length - offset)) throw new Error("Invalid collection length");
       const out = [];
       for (let i = 0; i < Number(len); i++) {
         const next = getULongVlq(bs, offset);
         out.push(unzigzag64(next.value));
         offset = next.offset;
       }
+      if (offset !== bs.length) throw new Error("Trailing collection bytes");
       return out;
     },
     encodeGroupElementArray(pointHexArray) {
@@ -337,11 +350,14 @@
       const bs = fromHex(hex);
       if (bs[0] !== 0x13) throw new Error("Expected Coll[GroupElement] (0x13)");
       let { value: len, offset } = getULongVlq(bs, 1);
+      if (len > 65535n || len > BigInt(bs.length - offset)) throw new Error("Invalid collection length");
+      if (len * 33n !== BigInt(bs.length - offset)) throw new Error("Invalid point collection length");
       const out = [];
       for (let i = 0; i < Number(len); i++) {
         out.push(toHex(bs.subarray(offset, offset + 33)));
         offset += 33;
       }
+      if (offset !== bs.length) throw new Error("Trailing collection bytes");
       return out;
     },
     encodeByteArrayColl(hexArray) {
@@ -401,6 +417,8 @@
     const base = apiBase.replace(/\/+$/, "");
     try {
       const data = await fetchJson(`${base}/api/v1/networkState`);
+      if (data.network !== "testnet" && (data.network !== undefined || base !== DEFAULT_TESTNET_API))
+        throw new Error("Unverified testnet explorer");
       let lastBlockTs = null;
       try {
         const blks = await fetchJson(`${base}/api/v1/blocks?limit=1`);
@@ -420,6 +438,7 @@
       };
     } catch (_) {
       const info = await fetchJson(`${base}/info`);
+      if (String(info.network || "").toLowerCase() !== "testnet") throw new Error("Expected a testnet node");
       const lastBlockTs = Number(info.lastMemPoolUpdateTime || 0) || null;
       return {
         source: "node",
@@ -494,25 +513,22 @@
     }
   }
 
+  function assertTxId(id) {
+    if (typeof id !== "string" || id.length !== 64 || /[^0-9a-f]/i.test(id)) throw new Error("Invalid transaction ID");
+  }
+
   async function submitSignedTx(signedTx, apiBase = DEFAULT_TESTNET_API) {
-    const base = apiBase.replace(/\/+$/, "");
-    try {
-      const res = await fetchJson(`${base}/api/v1/mempool/transactions/submit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(signedTx)
-      });
-      const txId = typeof res === "string" ? res : (res.id || res.txId || JSON.stringify(res));
-      return { txId, explorerUrl: `${TESTNET_EXPLORER_WEB}/transactions/${txId}` };
-    } catch (_) {
-      const res = await fetchJson(`${base}/transactions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(signedTx)
-      });
-      const txId = typeof res === "string" ? res : (res.id || res.txId || JSON.stringify(res));
-      return { txId, explorerUrl: `${TESTNET_EXPLORER_WEB}/transactions/${txId}` };
-    }
+    const network = await fetchNetworkState(apiBase);
+    const path = network.source === "explorer" ? "/api/v1/mempool/transactions/submit" : "/transactions";
+    const res = await fetchJson(network.apiBase + path, {
+      method: "POST",
+      redirect: "error",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(signedTx)
+    });
+    const txId = typeof res === "string" ? res : res && (res.id || res.txId);
+    assertTxId(txId);
+    return { txId, explorerUrl: TESTNET_EXPLORER_WEB + "/transactions/" + txId };
   }
 
   // =========================================================================
@@ -530,7 +546,7 @@
     const decoded = decodeAddress(changeAddress);
     if (requireTestnet && decoded.network !== "testnet") {
       throw new Error(
-        `Safety block: Nautilus is currently connected to ERGO ${decoded.network.toUpperCase()} (${changeAddress.slice(0, 10)}…). ` +
+        `Safety block: Nautilus is currently connected to ERGO ${decoded.network.toUpperCase()} (${changeAddress.slice(0, 10)}...). ` +
         `Switch Nautilus to Testnet before transacting in this Testnet lab!`
       );
     }
@@ -552,11 +568,22 @@
     };
   }
 
+  function feeAmount(params) {
+    const fee = BigInt(params.feeNanoErg == null ? DEFAULT_FEE : params.feeNanoErg);
+    if (fee !== 0n && fee < MIN_BOX_VALUE) throw new Error("Fee output below minimum box value");
+    return fee;
+  }
+
+  function feeOutputs(value, creationHeight) {
+    return value === 0n ? [] : [{ value: value.toString(), ergoTree: MINER_FEE_ERGO_TREE,
+      assets: [], additionalRegisters: {}, creationHeight }];
+  }
+
   function buildEip12LockTx(params) {
     const utxos = params.utxos || [];
     const changeDec = decodeAddress(params.changeAddress);
     const lockNano = BigInt(params.lockNanoErg);
-    const feeNano = BigInt(params.feeNanoErg != null ? params.feeNanoErg : DEFAULT_FEE);
+    const feeNano = feeAmount(params);
     const lockAssets = params.lockAssets || [];
     const creationHeight = Number(params.creationHeight);
     const registers = params.registers || {};
@@ -613,13 +640,7 @@
         additionalRegisters: registers,
         creationHeight
       },
-      {
-        value: feeNano.toString(),
-        ergoTree: MINER_FEE_ERGO_TREE,
-        assets: [],
-        additionalRegisters: {},
-        creationHeight
-      }
+      ...feeOutputs(feeNano, creationHeight)
     ];
 
     if (changeErg >= MIN_BOX_VALUE) {
@@ -656,14 +677,14 @@
     const [limitErg, winBlks, winStart, spentWin, minCarr] = cfg;
 
     const spendNano = BigInt(params.spendNanoErg);
-    const feeNano = BigInt(params.feeNanoErg != null ? params.feeNanoErg : DEFAULT_FEE);
+    const feeNano = feeAmount(params);
     const height = BigInt(params.creationHeight);
     const selfVal = BigInt(box.value);
     const spentNow = spendNano + feeNano;
     const succVal = selfVal - spentNow;
 
     if (spendNano < MIN_BOX_VALUE) throw new Error("spendNanoErg must be >= 0.001 ERG");
-    if (succVal < minCarr) throw new Error(`Remaining vault value (${Number(succVal)/1e9} ERG) would fall below minCarrier (${Number(minCarr)/1e9} ERG). Use Cold Master Sweep instead!`);
+    if (succVal < MIN_BOX_VALUE || succVal < minCarr) throw new Error(`Remaining vault value (${Number(succVal)/1e9} ERG) would fall below minCarrier (${Number(minCarr)/1e9} ERG). Use Cold Master Sweep instead!`);
 
     const newWindow = height >= winStart + winBlks;
     const effStart = newWindow ? height : winStart;
@@ -698,13 +719,7 @@
           additionalRegisters: {},
           creationHeight: Number(height)
         },
-        {
-          value: feeNano.toString(),
-          ergoTree: MINER_FEE_ERGO_TREE,
-          assets: [],
-          additionalRegisters: {},
-          creationHeight: Number(height)
-        }
+        ...feeOutputs(feeNano, Number(height))
       ]
     };
   }
@@ -714,7 +729,7 @@
    */
   function buildEip12DailyColdSweepTx(params) {
     const box = normalizeBoxForEip12(params.vaultBox, { "0": Sigma.encodeLong(1n) });
-    const feeNano = BigInt(params.feeNanoErg != null ? params.feeNanoErg : DEFAULT_FEE);
+    const feeNano = feeAmount(params);
     const outVal = BigInt(box.value) - feeNano;
     if (outVal < MIN_BOX_VALUE) throw new Error("Box value too small to cover miner fee.");
     const recipDec = decodeAddress(params.recipientAddress);
@@ -730,13 +745,7 @@
           additionalRegisters: {},
           creationHeight: height
         },
-        {
-          value: feeNano.toString(),
-          ergoTree: MINER_FEE_ERGO_TREE,
-          assets: [],
-          additionalRegisters: {},
-          creationHeight: height
-        }
+        ...feeOutputs(feeNano, height)
       ]
     };
   }
@@ -747,7 +756,7 @@
   function buildEip12SocialOwnerTx(params) {
     const vetoMode = Boolean(params.vetoMode);
     const box = normalizeBoxForEip12(params.walletBox, { "0": Sigma.encodeLong(vetoMode ? 2n : 0n) });
-    const feeNano = BigInt(params.feeNanoErg != null ? params.feeNanoErg : DEFAULT_FEE);
+    const feeNano = feeAmount(params);
     const outVal = BigInt(box.value) - feeNano;
     if (outVal < MIN_BOX_VALUE) throw new Error("Wallet box value too small to cover miner fee.");
     const height = Number(params.creationHeight);
@@ -773,13 +782,7 @@
             },
             creationHeight: height
           },
-          {
-            value: feeNano.toString(),
-            ergoTree: MINER_FEE_ERGO_TREE,
-            assets: [],
-            additionalRegisters: {},
-            creationHeight: height
-          }
+          ...feeOutputs(feeNano, height)
         ]
       };
     }
@@ -796,13 +799,7 @@
           additionalRegisters: {},
           creationHeight: height
         },
-        {
-          value: feeNano.toString(),
-          ergoTree: MINER_FEE_ERGO_TREE,
-          assets: [],
-          additionalRegisters: {},
-          creationHeight: height
-        }
+        ...feeOutputs(feeNano, height)
       ]
     };
   }
@@ -822,9 +819,10 @@
     const height = BigInt(params.creationHeight);
     if (phase !== 1n) throw new Error("Wallet is not in RECOVERY_PENDING state (phase must be 1).");
     if (height < unlockH) throw new Error(`Timelock not elapsed yet: height #${height} < unlockHeight #${unlockH} (${unlockH - height} blocks remaining).`);
-    const feeNano = BigInt(params.feeNanoErg != null ? params.feeNanoErg : DEFAULT_FEE);
+    const feeNano = feeAmount(params);
     if (feeNano > 2000000n) throw new Error("Finalize fee cap in SocialRecoveryWallet is 0.002 ERG (2,000,000 nanoERG).");
     const outVal = BigInt(box.value) - feeNano;
+    if (outVal < MIN_BOX_VALUE) throw new Error("Wallet successor below minimum box value");
     return {
       inputs: [box],
       dataInputs: [],
@@ -841,13 +839,7 @@
           },
           creationHeight: Number(height)
         },
-        {
-          value: feeNano.toString(),
-          ergoTree: MINER_FEE_ERGO_TREE,
-          assets: [],
-          additionalRegisters: {},
-          creationHeight: Number(height)
-        }
+        ...feeOutputs(feeNano, Number(height))
       ]
     };
   }
@@ -862,7 +854,7 @@
     if (height < refundH) {
       throw new Error(`PTLC timeout not reached yet: current height #${height} < refundHeight #${refundH} (${refundH - height} blocks remaining).`);
     }
-    const feeNano = BigInt(params.feeNanoErg != null ? params.feeNanoErg : DEFAULT_FEE);
+    const feeNano = feeAmount(params);
     const outVal = BigInt(box.value) - feeNano;
     if (outVal < MIN_BOX_VALUE) throw new Error("Swap box value too small to cover miner fee.");
     const recipDec = decodeAddress(params.recipientAddress);
@@ -877,13 +869,7 @@
           additionalRegisters: {},
           creationHeight: Number(height)
         },
-        {
-          value: feeNano.toString(),
-          ergoTree: MINER_FEE_ERGO_TREE,
-          assets: [],
-          additionalRegisters: {},
-          creationHeight: Number(height)
-        }
+        ...feeOutputs(feeNano, Number(height))
       ]
     };
   }
@@ -897,7 +883,7 @@
     const cfg = Sigma.decodeLongArray(regHex(rawBox, "R7"));
     const refundH = cfg[0];
     const height = BigInt(params.creationHeight);
-    const feeNano = BigInt(params.feeNanoErg != null ? params.feeNanoErg : DEFAULT_FEE);
+    const feeNano = feeAmount(params);
     const outVal = BigInt(rawBox.value) - feeNano;
     if (outVal < MIN_BOX_VALUE) throw new Error("HTLC box value too small to cover miner fee.");
     const recipDec = decodeAddress(params.recipientAddress);
@@ -931,13 +917,7 @@
           additionalRegisters: {},
           creationHeight: Number(height)
         },
-        {
-          value: feeNano.toString(),
-          ergoTree: MINER_FEE_ERGO_TREE,
-          assets: [],
-          additionalRegisters: {},
-          creationHeight: Number(height)
-        }
+        ...feeOutputs(feeNano, Number(height))
       ]
     };
   }
@@ -948,6 +928,7 @@
     }
     const signedTx = await window.ergo.sign_tx(unsignedTx);
     const txId = await window.ergo.submit_tx(signedTx);
+    assertTxId(txId);
     return {
       txId,
       signedTx,

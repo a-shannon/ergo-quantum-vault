@@ -34,7 +34,12 @@ object RuleBKeyDerivation {
   val HardenedBit: Int                    = 0x80000000
   val ProvisionalQuantumVaultScheme: Int  = 100
 
-  case class ExtendedKey(key: Array[Byte], chainCode: Array[Byte]) {
+  final case class ExtendedKey(key: Array[Byte], chainCode: Array[Byte]) {
+    override def equals(other: Any): Boolean = other match {
+      case k: ExtendedKey => key.sameElements(k.key) && chainCode.sameElements(k.chainCode)
+      case _ => false
+    }
+    override def hashCode(): Int = 31 * java.util.Arrays.hashCode(key) + java.util.Arrays.hashCode(chainCode)
     require(key.length == 32 && chainCode.length == 32)
   }
 
@@ -46,6 +51,7 @@ object RuleBKeyDerivation {
 
   /** Standard BIP39 PBKDF2-HMAC-SHA512 (2048 iterations, 64-byte seed, NFKD normalized). */
   def bip39Seed(mnemonic: String, passphrase: String = ""): Array[Byte] = {
+    require(mnemonic.trim.nonEmpty, "Empty mnemonic")
     val normMnemonic = Normalizer.normalize(mnemonic, Normalizer.Form.NFKD)
     val normSalt     = Normalizer.normalize("mnemonic" + passphrase, Normalizer.Form.NFKD)
     val spec         = new PBEKeySpec(normMnemonic.toCharArray, normSalt.getBytes(StandardCharsets.UTF_8), 2048, 512)
@@ -108,8 +114,10 @@ object RuleBKeyDerivation {
       account: Int = 0,
       vaultIndex: Int = 0,
       scheme: Int = ProvisionalQuantumVaultScheme
-  ): Array[Byte] =
+  ): Array[Byte] = {
+    require(scheme < 1 || scheme > 3, "Reserved Rule B scheme")
     deriveLeaf(bip39Seed, account = account, scheme = scheme, use = 0, index = vaultIndex)
+  }
 
   // =================================================================================================
   // Cross-project #5385 reference vector helpers (Slot 1 sign-once WOTS+ vault & Slot 3 key schedule)

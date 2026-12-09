@@ -8,21 +8,24 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const sdk = require("../docs/ergo-pq-tx-sdk.js");
 
 const [fixturePath, outPath] = process.argv.slice(2);
-if (!fixturePath || !outPath) {
-  console.error("Usage: node scripts/verify-js-tx-sdk.mjs <fixture.json> <out-signed-tx.json>");
-  process.exit(1);
-}
-
-const raw = fs.readFileSync(fixturePath, "utf8");
+if (Boolean(fixturePath) !== Boolean(outPath)) throw new Error("Specify both fixture and output, or neither");
+const raw = fixturePath ? fs.readFileSync(fixturePath, "utf8")
+  : execSync('sbt -batch -error "runMain ergo.quantum.VaultDemoApp export-js-tx-fixture L5-256"', { cwd: repoRoot, encoding: "utf8" });
 const fixture = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
 
-const built = sdk.buildAndSignHashVaultTx({
+const params = {
   tierName: fixture.tierName,
   treeDepth: fixture.treeDepth,
   masterSeedHex: fixture.masterSeedHex,
@@ -37,8 +40,172 @@ const built = sdk.buildAndSignHashVaultTx({
   feeAmount: fixture.feeAmount,
   height: fixture.height,
   isTerminal: false
-});
+};
 
-assert.equal(built.merkleRootHex, fixture.merkleRootHex, "JS merkleRoot mismatch with Scala fixture!");
-fs.writeFileSync(outPath, JSON.stringify(built, null, 2), "utf8");
-console.log(`JS_TX_BUILT tier=${fixture.tierName} outsDigest=${built.outsDigestHex.slice(0, 16)}... outputs=${built.tx.outputs.length}`);
+const kit = require("../docs/ergo-testnet-kit.js");
+const pq = require("../docs/ergo-pq-blake2b.js");
+for (const [n, hex] of [[-2147483648,"04ffffffffffffffffff01"],[-1073741824,"04ffffffff07"],[-1073741823,"04fdffffff07"],[1073741823,"04feffffff07"],[1073741824,"0480808080f8ffffffff01"],[2147483647,"04feffffffffffffffff01"]]) {
+  assert.equal(pq.toHex(sdk.encodeIntConst(n)), hex);
+  assert.equal(kit.Sigma.encodeInt(n), hex);
+  assert.equal(kit.Sigma.decodeInt(hex), n);
+}
+for (const n of [2147483648, -2147483649, 0.1]) assert.throws(() => sdk.encodeIntConst(n));
+for (const hex of ["040000", "0480", "04" + "ff".repeat(10)]) assert.throws(() => kit.Sigma.decodeInt(hex));
+for (const hex of ["0e01", "0e0000"]) assert.throws(() => kit.Sigma.decodeByteArray(hex));
+for (const hex of ["110280", "110001"]) assert.throws(() => kit.Sigma.decodeLongArray(hex));
+assert.throws(() => kit.Sigma.decodeGroupElementArray("130100"));
+assert.equal(kit.Sigma.decodeByteArray(kit.Sigma.encodeByteArray("ab")), "ab");
+assert.throws(() => kit.fromHex("0z"));
+const box = { value: 1000000, ergoTreeHex: "00", creationHeight: 1 };
+for (const invalid of [{ value: 999999 }, { additionalRegisters: { R5: "0400" } },
+    { assets: Array(256).fill({}) }, { assets: [{ tokenId: fixture.vaultNftHex, amount: 0 }] }])
+  assert.throws(() => sdk.serializeBoxCandidateBytesWithoutRef({ ...box, ...invalid }));
+const kitBox = { value: "3000000", assets: [], additionalRegisters: {
+  R5: kit.Sigma.encodeGroupElementArray([]), R6: kit.Sigma.encodeByteArray("00"),
+  R7: kit.Sigma.encodeLongArray([1, 2, 10, 4]) } };
+for (const fee of [-1, 1, 2100000]) assert.throws(() => kit.buildEip12SocialFinalizeTx({
+  walletBox: kitBox, feeNanoErg: fee, creationHeight: 5 }));
+assert.throws(() => kit.buildEip12SocialFinalizeTx({
+  walletBox: { ...kitBox, value: "1500000" }, feeNanoErg: 1000000, creationHeight: 5 }));
+assert.equal(kit.buildEip12SocialFinalizeTx({ walletBox: kitBox, feeNanoErg: 0, creationHeight: 5 }).outputs.length, 1);
+const addressBody = Uint8Array.from([0x12, ...new Uint8Array(24)]);
+assert.throws(() => kit.decodeAddress(kit.base58Encode(kit.concatBytes(addressBody, kit.blake2b256(addressBody).slice(0, 4)))));
+const originalFetch = globalThis.fetch;
+let sent = 0;
+const txId = "ab".repeat(32);
+let network = "mainnet";
+let responseId = txId;
+globalThis.fetch = async (url, opts) => {
+  if (url.endsWith("/info")) return { ok: true, json: async () => ({ network, fullHeight: 99 }) };
+  if (opts.method === "POST") { sent++; return { ok: true, json: async () => responseId }; }
+  throw new Error("No explorer route on fixture node");
+};
+try {
+  const endpoint = "https://node.invalid";
+  await assert.rejects(kit.submitSignedTx({}, endpoint), /testnet/);
+  assert.equal(sent, 0);
+  network = "testnet";
+  assert.equal((await kit.submitSignedTx({}, endpoint)).txId, txId);
+  responseId = txId + "?";
+  await assert.rejects(kit.submitSignedTx({}, endpoint), /transaction ID/);
+  assert.equal(sent, 2);
+} finally { globalThis.fetch = originalFetch; }
+
+const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
+const inline = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).join("\n");
+new vm.Script(inline);
+assert.ok(!inline.includes(".innerHTML") && !inline.includes("Math.random"));
+const amount = { value: "9007199.254740993" };
+const helpers = vm.createContext({ document: { getElementById: () => amount } });
+vm.runInContext(inline.slice(inline.indexOf("function nanoErg("), inline.indexOf("function buildPersonalRegisters(")), helpers);
+assert.equal(helpers.nanoErg("amount"), 9007199254740993n);
+amount.value = "0.0000000001";
+assert.throws(() => helpers.nanoErg("amount"));
+const fields = new Map();
+const documentStub = {
+  getElementById(id) {
+    if (!fields.has(id)) fields.set(id, { value: "", style: {} });
+    return fields.get(id);
+  },
+  createElement: () => ({})
+};
+const demoCalls = [];
+const ui = vm.createContext({
+  document: documentStub, performance, PQ: pq, TN_KIT: {}, TX_FIXTURES: { [fixture.tierName]: fixture },
+  window: { crypto: globalThis.crypto, ErgoPqTxSdk: { buildAndSignHashVaultTx(input) {
+    demoCalls.push(input);
+    return { outsDigestHex: "00", tx: {} };
+  } } },
+  updatePersonalSummary() {}, buildBrowserTx() {}, renderLiveInspector() {},
+  getSelectedProfile: () => ({ id: "hash", kind: "hash", tierName: fixture.tierName, treeDepth: fixture.treeDepth }),
+  patchL1ErgoTreeForNft: () => fixture.vaultErgoTreeHex, buildPersonalRegisters: () => ({}),
+  formRevision: 0, lastPersonalSignedTx: {}, importedVaultErgoTreeHex: "tree", importedVerifierAstHex: "ast"
+});
+for (const name of ["explorerLink", "randomHex32", "buildFixtureTx", "invalidatePersonalTx", "connectQvNautilus",
+    "mintPersonalPqVault", "nanoErg", "syncQvTestnet"]) {
+  const source = inline.match(new RegExp("^    (?:async )?function " + name + "\\([^]*?^    }", "m"));
+  assert.ok(source, name);
+  vm.runInContext(source[0], ui);
+}
+for (const [kind, id] of [["transactions", txId], ["addresses", "abc"]]) {
+  assert.ok(ui.explorerLink(kind, id, false, "link").href.endsWith("/" + kind + "/" + id));
+}
+assert.throws(() => ui.explorerLink("blocks", txId, false, "link"), /link kind/);
+documentStub.getElementById("txTier").value = fixture.tierName;
+await ui.buildFixtureTx();
+documentStub.getElementById("txAmountErg").value = "35";
+await ui.buildFixtureTx();
+assert.notEqual(demoCalls[0].masterSeedHex, demoCalls[1].masterSeedHex);
+for (const input of demoCalls) {
+  assert.match(input.masterSeedHex, /^[0-9a-f]{64}$/);
+  for (const key of ["vaultNftHex", "vaultErgoTreeHex", "verifierAstHex"]) assert.equal(input[key], fixture[key]);
+}
+ui.TN_KIT.fetchBestNetworkState = async () => ({ height: 900000 });
+ui.TN_KIT.encodeP2S = () => "abc";
+ui.TX_FIXTURES = { "L1-128": fixture, "L5-256": fixture };
+ui.LIVE_PQ_BLOCK670037 = { nftId: fixture.vaultNftHex };
+ui.TN_KIT.fetchUnspentByTokenId = ui.TN_KIT.fetchUnspentBoxes = async () => ({ items: [], total: 0 });
+ui.renderQvP2S = () => {};
+await ui.syncQvTestnet();
+assert.equal(documentStub.getElementById("txHeight").value, "900000");
+assert.equal(ui.lastPersonalSignedTx, null);
+assert.equal(ui.importedVerifierAstHex, "ast");
+const wallet = { changeAddress: "abc", height: 900001, balanceNano: 0, utxos: [{ boxId: fixture.vaultNftHex }] };
+ui.TN_KIT.connectNautilus = async () => wallet;
+ui.lastPersonalSignedTx = {};
+await ui.connectQvNautilus();
+assert.equal(documentStub.getElementById("qvPersonalNft").value, fixture.vaultNftHex);
+assert.equal(ui.lastPersonalSignedTx, null);
+assert.equal(ui.importedVaultErgoTreeHex, null);
+assert.equal(ui.importedVerifierAstHex, null);
+documentStub.getElementById("qvPersonalSeed").value = fixture.masterSeedHex;
+documentStub.getElementById("qvPersonalLockErg").value = "1";
+const mintId = "cd".repeat(32);
+ui.TN_KIT.buildEip12LockTx = () => ({ inputs: [{ boxId: mintId }], outputs: [{}] });
+ui.lastPersonalSignedTx = {};
+ui.importedVerifierAstHex = "ast";
+const mintRevision = ui.formRevision;
+await ui.mintPersonalPqVault(false);
+assert.equal(documentStub.getElementById("qvPersonalNft").value, mintId);
+assert.equal(ui.formRevision, mintRevision + 2);
+assert.equal(ui.lastPersonalSignedTx, null);
+assert.equal(ui.importedVerifierAstHex, null);
+const template = sdk.deriveStubVault("STUB_HASH_L5_D4", fixture.vaultNftHex);
+assert.equal(sdk.verifyStubDescriptor(template).ok, true);
+assert.throws(() => sdk.verifyStubDescriptor({ ...template, vaultNftHex: "bb".repeat(32) }));
+const ks = await sdk.encryptKeystoreV1({ ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256" }, "fixture-passphrase");
+for (const kdf of [{ ...ks.kdf, iterations: 99999 }, { ...ks.kdf, iterations: 2000001 }, { ...ks.kdf, saltHex: "00" }])
+  await assert.rejects(sdk.decryptKeystoreV1({ ...ks, kdf }, "fixture-passphrase"));
+await assert.rejects(sdk.decryptKeystoreV1({ ...ks, cipher: { ...ks.cipher, ivHex: "00" } }, "fixture-passphrase"));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-reservations-"));
+process.env.ERGO_XMSS_RESERVATIONS = dir;
+try {
+  assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, inputBoxIdHex: "00" }));
+  const built = sdk.buildAndSignHashVaultTx(params);
+  const retry = sdk.buildAndSignHashVaultTx(params);
+  assert.deepEqual(retry.tx, built.tx);
+  assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, height: params.height + 1 }), /reserved/);
+  const extraTokens = [{ tokenId: "ee".repeat(32), amount: 7 }];
+  const preserved = sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 1, extraTokens });
+  assert.deepEqual(preserved.tx.outputs[0].assets.slice(1), extraTokens);
+  const refresh = { ...params, kind: "hash", merkleRootHex: fixture.merkleRootHex,
+    height: params.inputCreationHeight + 800000, storageRentRefreshAge: 800000,
+    topUpAmount: 0, feeAmount: 0, extraTokens };
+  assert.deepEqual(sdk.buildSoloRentRefreshTx(refresh).tx.outputs[0].assets.slice(1), extraTokens);
+  for (const invalid of [{}, [...extraTokens, ...extraTokens], [{ tokenId: params.vaultNftHex, amount: 1 }]]) {
+    assert.throws(() => sdk.buildSoloRentRefreshTx({ ...refresh, extraTokens: invalid }));
+  }
+  const merge = sdk.buildDepositMergeTx({ ...params, leafIndex: 2, extraTokens,
+    depositInputs: [{ value: 1000000, boxIdHex: "bc".repeat(32) }] });
+  assert.deepEqual(merge.tx.outputs[0].assets.slice(1), extraTokens);
+  const hybrid = sdk.buildAndSignHybridEscapeTx({ ...params, leafIndex: 3, isTerminal: true,
+    vaultErgoTreeHex: sdk.patchTemplateErgoTree(params.tierName === "L1-128" ? "HYBRID_L1_D4" : "HYBRID_L5_D4", params.vaultNftHex),
+    sendAmount: BigInt(params.inputValue) - BigInt(params.feeAmount), extraTokens });
+  assert.deepEqual(hybrid.tx.outputs[0].assets, extraTokens);
+  assert.equal(built.merkleRootHex, fixture.merkleRootHex, "JS merkleRoot mismatch with Scala fixture!");
+  if (outPath) fs.writeFileSync(outPath, JSON.stringify(built, null, 2), "utf8");
+  console.log(`JS_TX_BUILT tier=${fixture.tierName} outsDigest=${built.outsDigestHex.slice(0, 16)}... outputs=${built.tx.outputs.length}`);
+} finally {
+  for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
+  fs.rmdirSync(dir);
+}

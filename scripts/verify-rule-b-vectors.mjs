@@ -337,11 +337,7 @@ function readJsonFile(path) {
 }
 
 function main() {
-  const vectorsPath = process.argv[2];
-  if (!vectorsPath) {
-    console.error("Usage: node scripts/verify-rule-b-vectors.mjs <rule-b-test-vectors.json> [scala-export.json]");
-    process.exit(1);
-  }
+  const vectorsPath = process.argv[2] || new URL("../docs/rule-b-test-vectors.json", import.meta.url);
   const v = readJsonFile(vectorsPath);
   assert.equal(v.specVersion, "ergo-pq/v1");
   assert.equal(v.descriptorFormat, "ergo-pq-descriptor/v1");

@@ -388,7 +388,7 @@ class TopUpRaceAndRuleBSpec extends AnyFunSuite {
       new ErgoBoxCandidate(100L * OneErg + 100_000_000L, daoTree, h0 + 1, Colls.fromItems(tok(nft)), daoRegs)
     )
 
-    // 8) EltooChannel + Value-Neutral 3-Year Refresh Verification (Astra §1 High)
+    // 8) EltooChannel + Value-Neutral 3-Year Refresh Verification
     val (chTree, _) = QuantumVaultContracts.compileV6(QuantumVaultContracts.pqEltooChannelScript(tier), QuantumVaultContracts.pqEltooChannelEnv(nft, 4, 144))
     val pHash = Blake2b256.hash(DetRecipTree.bytes)
     val chRegs = Map(R4 -> ByteArrayConstant(xmss.root), R5 -> ByteArrayConstant(xmss.root), R6 -> ByteArrayConstant(pHash), R7 -> ByteArrayConstant(pHash), R8 -> IntArrayConstant(Array(0, -1, 0)), R9 -> LongArrayConstant(Array(0L, 0L)))
@@ -402,7 +402,7 @@ class TopUpRaceAndRuleBSpec extends AnyFunSuite {
     )
     assert(evaluatePerInput(IndexedSeq(chBox), IndexedSeq(ContextExtension.empty), chReducedOuts, hRent) == IndexedSeq(false), "Eltoo MUST reject value-reducing rent refresh")
 
-    // Eltoo value-neutral refresh (succ.value == 100 ERG, external funderBox pays 0.001 ERG canonical fee) PASSES!
+    // The P2PK input pays the canonical fee and receives the remaining change.
     val chNeutralSucc = new ErgoBoxCandidate(100L * OneErg, chTree, hRent, Colls.fromItems(tok(nft)), chRegs)
     val chNeutralOuts = IndexedSeq(
       chNeutralSucc,
@@ -410,7 +410,8 @@ class TopUpRaceAndRuleBSpec extends AnyFunSuite {
       new ErgoBoxCandidate(OneErg - 1_000_000L, DetFunderTree, hRent)
     )
     val chNeutralDec = evaluatePerInput(IndexedSeq(chBox, funderBox), IndexedSeq(ContextExtension.empty, ContextExtension.empty), chNeutralOuts, hRent, Seq(DetFunderSk))
-    assert(chNeutralDec == IndexedSeq(true, true), s"Eltoo value-neutral 3-year rent refresh must pass; got $chNeutralDec")
+    assert(chNeutralDec == IndexedSeq(true, true))
+    assert(evaluatePerInput(IndexedSeq(chBox), IndexedSeq(ContextExtension.empty), IndexedSeq(chNeutralSucc), hRent) == IndexedSeq(true))
 
     // 9) InheritanceVault
     val (inhTree, _) = QuantumVaultContracts.compileV6(QuantumVaultContracts.pqInheritanceVaultScript(tier), QuantumVaultContracts.pqInheritanceEnv(nft, 4))
@@ -516,7 +517,7 @@ class TopUpRaceAndRuleBSpec extends AnyFunSuite {
 
     // 2.6b F1 Regression Probe P2b (CommitReveal TimeoutSlash) -> CommitReveal accepts, VaultDepositBox rejects!
     val crArmedBox = new ErgoBox(102L * OneErg, crTree, Colls.fromItems(tok(nft)), Map(R4 -> ByteArrayConstant(xmss.root), R5 -> IntConstant(1), R6 -> ByteArrayConstant(WotsPlus.randomBytes(32, 77L)), R7 -> IntConstant(h0 + 15), R8 -> IntConstant(0), R9 -> LongConstant(100L * OneErg)), DummyTxId, 0.toShort, h0 + 5)
-    val hSlash = h0 + 15 + 50
+    val hSlash = h0 + 15 + 50 + 10
     val crSlashSucc = new ErgoBoxCandidate(102L * OneErg, crTree, hSlash, Colls.fromItems(tok(nft)), Map(R4 -> ByteArrayConstant(xmss.root), R5 -> IntConstant(0), R6 -> ByteArrayConstant(Array.emptyByteArray), R7 -> IntConstant(0), R8 -> IntConstant(1), R9 -> LongConstant(0L)))
     val crSlashOuts = IndexedSeq(crSlashSucc, new ErgoBoxCandidate(5L * OneErg, DetAttackerTree, hSlash))
     assert(evaluatePerInput(IndexedSeq(crArmedBox, depBox1), IndexedSeq(ContextExtension.empty, ContextExtension.empty), crSlashOuts, hSlash) == IndexedSeq(true, false))
@@ -533,7 +534,8 @@ class TopUpRaceAndRuleBSpec extends AnyFunSuite {
     val (elTree, _) = QuantumVaultContracts.compileV6(QuantumVaultContracts.pqEltooChannelScript(tier), QuantumVaultContracts.pqEltooChannelEnv(nft, 4, 144))
     val pHash = Blake2b256.hash(DetRecipTree.bytes)
     val elBox = new ErgoBox(100L * OneErg, elTree, Colls.fromItems(tok(nft)), Map(R4 -> ByteArrayConstant(xmss.root), R5 -> ByteArrayConstant(xmss.root), R6 -> ByteArrayConstant(pHash), R7 -> ByteArrayConstant(pHash), R8 -> IntArrayConstant(Array(1, 0, h0 + 10)), R9 -> LongArrayConstant(Array(60L * OneErg, 40L * OneErg))), DummyTxId, 0.toShort, h0)
-    val elOuts = IndexedSeq(new ErgoBoxCandidate(60L * OneErg, DetRecipTree, h0 + 10), new ErgoBoxCandidate(40L * OneErg, DetRecipTree, h0 + 10), new ErgoBoxCandidate(5L * OneErg, DetAttackerTree, h0 + 10))
+    val receipt = Map[org.ergoplatform.ErgoBox.NonMandatoryRegisterId, EvaluatedValue[_ <: SType]](R4 -> ByteArrayConstant(elBox.id))
+    val elOuts = IndexedSeq(new ErgoBoxCandidate(60L * OneErg, DetRecipTree, h0 + 10, additionalRegisters = receipt), new ErgoBoxCandidate(40L * OneErg, DetRecipTree, h0 + 10, additionalRegisters = receipt), new ErgoBoxCandidate(5L * OneErg, DetAttackerTree, h0 + 10))
     assert(evaluatePerInput(IndexedSeq(elBox, depBox1), IndexedSeq(ContextExtension.empty, ContextExtension.empty), elOuts, h0 + 10) == IndexedSeq(true, false))
 
     // 2.9 F2 Regression Probe P5 (Plain P2PK NFT holder with REAL DetAttackerSk!) -> P2PK accepts, VaultDepositBox rejects!

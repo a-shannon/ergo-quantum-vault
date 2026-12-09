@@ -28,13 +28,13 @@ Let $H_n(x) = \text{blake2b256}(x)[0 \dots n-1]$.
 
 ### 1.2 Transaction-Wide Output Digest Binding
 
-Every spend binds **all** transaction outputs (values, recipient `propositionBytes`, creation heights, tokens, and registers `R4..R9`) via canonical iterative hashing of `Box.bytesWithoutRef`:
+For transitions that sign or commit to the output set, the digest covers each output's value, proposition, creation height, tokens and registers using `bytesWithoutRef`.
 
 $$\text{outsDigest} = \text{fold}_{b \in \text{OUTPUTS}}\Big(\text{seed}_0,\; (\text{acc}, b) \mapsto \text{blake2b256}(\text{acc} \parallel b.\text{bytesWithoutRef})\Big)$$
 
 where $\text{seed}_0 = \text{blake2b256}(\text{"ERGO\_PQ\_VAULT\_OUTS\_V2"})$.
 
-Changing even 1 nanoERG, 1 token unit, 1 register byte, or 1 recipient byte anywhere in `OUTPUTS` alters `outsDigest` and invalidates the signature or commitment.
+Changing an output changes this digest. Eltoo unilateral close and supersede sign a channel state. An inheritance claim signs the intended payout digest stored in the pending successor. Sections 2.9 and 2.10 define those messages.
 
 ### 1.3 Randomized Message Hashing & Tweakable Domain Separation
 
@@ -65,7 +65,7 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
   - `R7: Int` - `revealAfterHeight` (`0` in Idle, `>= HEIGHT + minDelay` enforced by consensus in Tx 1)
   - `R8: Int` - `spendNonce` (strictly increments on reveal and timeout slash)
   - `R9: Long` - `preBondValue` (records pre-bond ERG balance when Armed)
-- **Why not `dataInput.creationInfo._1`?** On Ergo, a box's `creationHeight` (`creationInfo._1`) is self-declared by the creator and constrained only by `<= blockHeight`, so a standalone commit box could be backdated to the past in the same block as a reveal. The Commit-Reveal Vault eliminates this trap by anchoring maturity directly to consensus `HEIGHT` in the `Idle -> Armed` transition.
+- **Arm, reveal and slash.** Arm records `SELF.value` in successor `R9`, adds at least `antiGriefBond` and sets `R7` in `[HEIGHT + minDelay, HEIGHT + minDelay + 5]`. Both reveal and slash require a defined, nonnegative `SELF.R9` and `SELF.value - SELF.R9 >= antiGriefBond`. Reveal is valid from `revealAfterHeight` inclusive to `revealAfterHeight.toLong + revealWindow` exclusive. Slash starts at `revealAfterHeight.toLong + revealWindow + 10L`, leaving ten intervening heights. The comparisons widen to `Long`. Arm and slash require `succ.creationInfo._1 >= HEIGHT - 5`.
 
 ### 2.2 Single-Device Hash Vault (Consensus-Enforced Stateful WOTS+ / XMSS)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
@@ -83,7 +83,8 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
   - `R7: Coll[Byte]` - `pqMerkleRoot` ($n$ bytes)
   - `R8: Int` - `unlockHeight` (`>= HEIGHT + timelockDelay` on Arm)
   - `R9: Coll[Byte]` - `pendingOutputsDigest` (`32 B` locked withdrawal digest)
-- **Lazy cost isolation:** `isPqVeto` is guarded by `if (!isSoloRentRefresh && hasSelfNft && hasPqVars)` so normal everyday `proveDlog` transitions incur **zero** WOTS+ reduction cost (`875` / `925` script-cost units in `QuantumVaultBenchmarkSpec`).
+- **Hot transitions.** Arm requires `succ.creationInfo._1 >= HEIGHT - 5` and sets `unlockHeight` within five blocks of `HEIGHT + timelockDelay`. At or after unlock, execute must match the committed outputs. A continuing singleton stays at `OUTPUTS(0).tokens(0)` under the same script. It preserves `R4` (hot key), `R6` (leaf) and `R7` (root), resets `R5` and `R8` to zero, and clears `R9`. Otherwise every output must omit `vaultNftId`, burning the singleton.
+- The hot paths skip WOTS+ evaluation. The depth-10 L5 benchmark measured 890 script units for arm and 937 for execute.
 
 ### 2.4 Fixed 2-of-3 DAO Vault (Post-Quantum Threshold Treasury)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
@@ -96,8 +97,8 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
 ### 2.5 3-of-5 Bridge Guard + NFT-Gated Treasury Lock Box
 - **Cooperating 2-input composition:**
   - `INPUTS(0)` = `BridgeGuardQuorum3of5Script` carrying `guardNftId`, `R4 = [root_0..root_4]`, `R5 = [idx_0..idx_4]`, `ContextExtension` vars `0..2` (3 guardian witnesses) + var `3` (`Coll(gA, gB, gC, isTerminal)`).
-  - `INPUTS(1)` = `NftGatedTreasuryLockScript` verifying `INPUTS.exists(b => b.tokens.size > 0 && b.tokens(0)._1 == guardNftId && b.tokens(0)._2 == 1L)`.
-- **Security property:** All 3 distinct guardians sign `outsDigest` covering **every output** of the 2-input transaction (Guard successor + Treasury Lock Box change + recipient payout). The Lock Box never hardcodes a single key and requires zero redeployment when migrating from `secp256k1` multisig to a pure hash-only post-quantum guard quorum.
+  - `INPUTS(1)` is the treasury lock. `NftGatedTreasuryLockScript` requires an input `b` with `(guardNftId, 1L)` in its first token slot and `HEIGHT - b.creationInfo._1 < 1051200`. An input eligible for four-year storage rent cannot authorize the treasury. The pinned variant also requires `blake2b256(b.propositionBytes) == guardScriptHash`.
+- All three guardians sign the digest of the guard successor, treasury change and recipient payout. The NFT-only lock can follow a rotated guard that retains the NFT. A script-pinned lock also requires the configured guard proposition.
 
 ### 2.6 Multi-Device Hash Vault (AVL+ Out-of-Order XMSS)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
@@ -131,10 +132,10 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
   - `Action 0` (Treasury Spend): `getMany(keyA, keyB)` + `update` incrementing both counters (or terminal sweep when `isTerminal == 1`).
   - `Action 1` (Add Guardian): `insert(targetKey -> newRoot || 0)` (rejects duplicate IDs), preserves treasury value & tokens, increments `R5 = memberCount + 1`.
   - `Action 2` (Revoke Compromised Guardian): requires `memberCount > 2 && targetG != gA && targetG != gB`, executes `remove(targetKey)`, preserves value & tokens, decrements `R5 = memberCount - 1`.
-  - `Action 3` (Rotate Guardian Root): looks up `(keyA, keyB, targetKey)`, enforces `newRoot != oldTargetRoot` (preventing leaf-reset replay!), executes `update(targetKey -> newRoot || 0)` - giving the DAO infinite post-quantum lifetime!
+  - `Action 3` (Rotate Guardian Root): looks up `(keyA, keyB, targetKey)`, enforces `newRoot != oldTargetRoot` (a fresh root is required), executes `update(targetKey -> newRoot || 0)`. A signer using its final leaf must either close or rotate its own root.
 
 ### 2.9 Eltoo Payment Channel (Post-Quantum Bidirectional L2)
-- **Singleton anchor:** `tokens(0) == (channelNftId, 1L)`
+- **Channel input.** `SELF.tokens.size == 1` and `SELF.tokens(0) == (channelNftId, 1L)`. The channel holds ERG and its singleton.
 - **Registers:**
   - `R4: Coll[Byte]` - `aliceRoot` ($n$ bytes, `signerSlot = 0`)
   - `R5: Coll[Byte]` - `bobRoot` ($n$ bytes, `signerSlot = 1`)
@@ -143,8 +144,8 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
   - `R8: Coll[Int]` - `Coll(status, claimedSeq, disputeDeadline)` (`status = 0` Open, `1` Contested)
   - `R9: Coll[Long]` - `Coll(claimedAliceBal, claimedBobBal)`
 - **Off-chain state commitment:** `blake2b256("ERGO_PQ_ELTOO_STATE_V3" ++ channelNftId ++ be64(seq) ++ be64(aliceBal) ++ be64(bobBal))` signed by BOTH Alice & Bob at WOTS+ leaf `seq` (`0 <= seq < maxLeaves - 1`). Leaf `maxLeaves - 1` (`1023`) is reserved exclusively for 1-block Instant Cooperative Close signing `outsDigest`.
-- **Anti-griefing deadline pin:** Both Unilateral Close (`mode = 1`) and Eltoo Supersede (`mode = 2`) enforce `HEIGHT + contestPeriod <= nextDeadline <= HEIGHT + contestPeriod + 5`, preventing deadline-extension DoS while allowing 5-block mempool tolerance.
-- **Zero-signature Timeout Finalize:** Once `status == 1 && HEIGHT >= disputeDeadline`, anyone can finalize with `ContextExtension.empty` (`251` script-cost units) to pinned output positions (`OUTPUTS(0)` -> Alice, `OUTPUTS(1)` -> Bob), eliminating double-satisfaction.
+- **Unilateral close and supersede.** Both require `0 <= aliceBal <= SELF.value`, `bobBal == SELF.value - aliceBal` and `succ.value == SELF.value`. The successor must satisfy `succ.creationInfo._1 >= HEIGHT - 5` and `HEIGHT + contestPeriod <= nextDeadline <= HEIGHT + contestPeriod + 5`. Supersede requires a higher sequence before the current deadline.
+- **Timeout finalize.** At or after the contested deadline, `INPUTS(0).id == SELF.id`. Each nonzero balance requires a payout to the corresponding proposition hash for at least that balance, with `R4[Coll[Byte]] == SELF.id`. Alice receives `OUTPUTS(0)` when owed funds, and Bob receives `OUTPUTS(1)` when both are owed funds. A Bob-only payout occupies `OUTPUTS(0)`. Every output must omit the channel NFT. The fixture used an empty extension and cost 330 script units.
 
 ### 2.10 Inheritance Vault (Post-Quantum Sovereign Dead-Man's Switch)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
@@ -156,8 +157,8 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
 - **ContextExtension (3 vars on signed paths; 0 vars on Rent Refresh & Heir Finalize):** `0 -> R || sigFlat`, `1 -> pathFlat`, `2 -> Coll(roleMode, isTerminal)`.
 - **Critical liveness invariants:**
   1. **Non-resetting storage-rent refresh:** Branch 0 enforces `succ.R6 == SELF.R6`, so a permissionless 3-year rent refresher can NEVER bump `lastCheckInHeight` or block legitimate heirs.
-  2. **Owner instant veto & heartbeat:** `roleMode == 0` works from BOTH `status == 0` and `status == 1`, resetting `status = 0`, bumping `lastCheckInHeight` into `[HEIGHT - 5, HEIGHT]`, and cancelling any premature heir claim in 1 block.
-  3. **Tightly bounded grace window:** `roleMode == 1` requires `HEIGHT >= lastCheckInHeight + inactivityTimeout` and pins `claimUnlockHeight` to `[HEIGHT + gracePeriod, HEIGHT + gracePeriod + 5]`. After `HEIGHT >= claimUnlockHeight`, anyone finalizes matching `pendingHeirOutputsDigest` with **0 signatures (`205` script-cost units)**.
+  2. **Owner heartbeat or veto.** An owner continuation from either state returns to Active, clears the pending payout and satisfies `lastCheckInHeight <= nextSt(3) <= HEIGHT`. The signed heartbeat remains usable if inclusion takes more than five blocks. Rotating the heir root resets the heir counter. Keeping the same root preserves its counter.
+  3. **Heir claim and finalize.** An active vault permits a claim when `HEIGHT.toLong >= lastCheckInHeight.toLong + inactivityTimeout` and `0 <= heirLeafIdx < maxLeaves`, including the final heir leaf. The heir signs `blake2b256(heirClaimTag || vaultNftId || be64(heirLeafIdx) || succ.R7)`, where `succ.R7` commits to the payout outputs. The same witness can refresh the claim transaction's timing for that payout. The successor preserves tokens, both roots and the last check-in, increments the heir counter, satisfies `succ.creationInfo._1 >= HEIGHT - 5` and sets unlock in `[HEIGHT + gracePeriod, HEIGHT + gracePeriod + 5]`. At or after unlock anyone can finalize the committed payout with zero signatures (205 script units).
 
 ---
 
@@ -171,7 +172,7 @@ Any-height permissionless singleton top-ups are intentionally disallowed across 
 3. `OUTPUTS(0).value >= SELF.value - 2000000L && OUTPUTS(0).value <= SELF.value && OUTPUTS(0).value >= 2000000L` - allows at most `0.002 ERG` canonical miner fee while keeping the refreshed singleton above the dust floor (`4,096 B * 360 = 1,474,560`).
 4. `OUTPUTS(0).bytesWithoutRef.size <= SELF.bytesWithoutRef.size + 1` - bounds net serialized box growth to at most `+1 B` per cycle (covering mainnet's `2,097,152` creationHeight VLQ step while blocking multi-byte register-padding rent bloat).
 
-**Eltoo Channel Exception (Value-Neutral Refresh):** `pqEltooChannelScript` enforces strict value equality (`OUTPUTS(0).value == SELF.value`, `INPUTS.size <= 2`, `OUTPUTS.size <= 3`, Open `status == 0` only) so a 3-year refresh paid by an external fee input never reduces channel capacity below previously co-signed off-chain balance commitments.
+**Eltoo value-neutral refresh.** An open, mature channel must be input zero (`INPUTS(0).id == SELF.id`). The permitted input sets satisfy `INPUTS.size == 1 || (INPUTS.size == 2 && isBareP2PK(INPUTS(1).propositionBytes))`. Output zero preserves the channel state, singleton and exact value. An optional output one must use the canonical miner fee script. A third output is allowed only with a sponsor and must return change to that sponsor's proposition. The five-block successor freshness and one-byte growth limits also apply.
 
 **Mature-Box Wallet Rule:** Once a box reaches age `788,400`, a permissionless refresh can race an owner spend. Wallets and SDK builders must refuse to sign WOTS+ spends once `HEIGHT - inputCreationHeight >= 787,400` (default 1,000-block safety margin), refresh first, wait for confirmation, and sign against the refreshed box.
 

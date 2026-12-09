@@ -9,18 +9,17 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { execSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const pq = require("../docs/ergo-pq-blake2b.js");
 
 const vectorsPath = process.argv[2];
-if (!vectorsPath) {
-  console.error("Usage: node scripts/verify-browser-blake2b.mjs <vectors.json>");
-  process.exit(1);
-}
-
-const raw = fs.readFileSync(vectorsPath, "utf8");
+const raw = vectorsPath ? fs.readFileSync(vectorsPath, "utf8")
+  : execSync('sbt -batch -error "runMain ergo.quantum.VaultDemoApp export-vectors"', { cwd: repoRoot, encoding: "utf8" });
 const start = raw.indexOf("{");
 const end = raw.lastIndexOf("}");
 if (start < 0 || end < 0) throw new Error("No JSON object found in " + vectorsPath);
@@ -57,4 +56,13 @@ const evilOuts = new Uint8Array(outsDigest);
 evilOuts[0] ^= 0x01;
 assert.equal(pq.verifyOffchain(pq.TIERS["L5-256"], vaultNft, 0, 7, treeL5.root, v.depth, evilOuts, sigL5), false, "Tampered digest must fail!");
 
+for (const hex of ["f", "0g", "xx"]) assert.throws(() => pq.fromHex(hex));
+for (const depth of [0, 17]) assert.throws(() => pq.buildXmssTree(treeL5.tier, depth, masterSeed, vaultNft));
+for (const field of ["randomizerR", "sigFlat", "authPathFlat"]) {
+  const bundle = { ...sigL5, [field]: Uint8Array.from([...sigL5[field], 0]) };
+  assert.equal(pq.verifyOffchain(treeL5.tier, vaultNft, 0, 7, treeL5.root, v.depth, outsDigest, bundle), false);
+}
+for (const [depth, leaf] of [[0, 0], [17, 0], [v.depth, -1], [v.depth, 1 << v.depth]]) {
+  assert.equal(pq.verifyOffchain(treeL5.tier, vaultNft, 0, leaf, treeL5.root, depth, outsDigest, sigL5), false);
+}
 console.log("JS_SCALA_BLAKE2B_WOTS_PARITY=100% BIT-EXACT (RFC7693 Blake2b-256 + L1-128 + L5-256 XMSS/WOTS+ VERIFIED!)");

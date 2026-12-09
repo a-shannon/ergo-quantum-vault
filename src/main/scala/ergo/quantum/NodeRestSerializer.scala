@@ -34,11 +34,19 @@ object NodeRestSerializer {
 
   def serializeContextExtensionMap(ext: ContextExtension): Map[String, String] =
     ext.values.iterator.map { case (varId, value) =>
-      varId.toInt.toString -> serializeConstantHex(value)
+      (varId & 0xff).toString -> serializeConstantHex(value)
     }.toMap
 
-  private def jsonString(s: String): String =
-    "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "") + "\""
+  private[quantum] def jsonString(s: String): String =
+    "\"" + s.flatMap {
+      case '\\' => "\\\\"
+      case '"'  => "\\\""
+      case '\t' => "\\t"
+      case '\r' => "\\r"
+      case '\n' => "\\n"
+      case c if c < ' ' => f"\\u${c.toInt}%04x"
+      case c => c.toString
+    } + "\""
 
   private def jsonStringMap(m: Map[String, String], indent: String): String = {
     if (m.isEmpty) "{}"

@@ -1,11 +1,11 @@
 /**
- * Ergo Zero-Fork Quantum Vaults — Pure Zero-Dependency RFC 7693 Blake2b-256 + WOTS+ / XMSS Engine.
+ * Ergo Zero-Fork Quantum Vaults - Pure Zero-Dependency RFC 7693 Blake2b-256 + WOTS+ / XMSS Engine.
  *
  * Designed to match `ergo.quantum.WotsPlus` (Scala / Sigma v6 `blake2b256`) BIT-FOR-BIT across
  * all three security tiers (L1-128, L3-192, L5-256), usable directly in browsers (GitHub Pages /
  * web wallets) and Node.js with ZERO external dependencies or build steps.
  *
- * MIT License — Copyright (c) 2026 A. Shannon
+ * MIT License - Copyright (c) 2026 A. Shannon
  */
 (function (root) {
   "use strict";
@@ -132,7 +132,8 @@
   }
 
   function fromHex(hex) {
-    const clean = hex.trim().toLowerCase();
+    if (typeof hex !== "string" || /[^0-9a-f]/i.test(hex)) throw new Error("Invalid hex string");
+    const clean = hex;
     if (clean.length % 2 !== 0) throw new Error("Odd hex length");
     const out = new Uint8Array(clean.length / 2);
     for (let i = 0; i < out.length; i++) {
@@ -244,6 +245,8 @@
   }
 
   function buildXmssTree(tier, depth, masterSeed, vaultNftId, signerSlot = 0) {
+    if (!Number.isInteger(depth) || depth < 1 || depth > 16) throw new RangeError("Invalid tree depth");
+    if (masterSeed.length !== 32 || vaultNftId.length !== 32) throw new Error("Expected 32-byte seed and NFT ID");
     const numLeaves = 1 << depth;
     const leafLayer = new Array(numLeaves);
     for (let idx = 0; idx < numLeaves; idx++) {
@@ -275,6 +278,8 @@
   }
 
   function signOutputs(tree, leafIndex, outsDigest) {
+    if (!Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= tree.numLeaves || outsDigest.length !== 32)
+      throw new RangeError("Invalid signing leaf or digest");
     const tier = tree.tier;
     const prefix = seedPrefixFor(tree.vaultNftId, tree.signerSlot, leafIndex);
     const r = hashN(tier, concatBytes(WOTS_RAND_TAG, tree.masterSeed, prefix, outsDigest));
@@ -292,6 +297,10 @@
 
   function verifyOffchain(tier, vaultNftId, signerSlot, leafIndex, expectedRoot, depth, outsDigest, bundle) {
     const n = tier.hashLen;
+    if (!Number.isInteger(depth) || depth < 1 || depth > 16 || !Number.isInteger(leafIndex) ||
+        leafIndex < 0 || leafIndex >= (1 << depth) || vaultNftId.length !== 32 || outsDigest.length !== 32 ||
+        expectedRoot.length !== n || bundle.randomizerR.length !== n || bundle.sigFlat.length !== tier.totalChains * n ||
+        bundle.authPathFlat.length !== depth * n) return false;
     const msgDig = wotsMessageDigest(tier, bundle.randomizerR, vaultNftId, signerSlot, leafIndex, outsDigest);
     const digits = digestToDigits(tier, msgDig);
     const prefix = seedPrefixFor(vaultNftId, signerSlot, leafIndex);

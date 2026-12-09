@@ -21,7 +21,7 @@ import java.nio.file.Paths
   * Multi-command Ergo Zero-Fork Quantum Vault CLI (`sbt run` / `sbt "run <cmd> ..."`):
   *   - `demo` (default): compiles core PQ architectures (mainnet P2S), simulates 'The Day secp256k1 Broke' with
   *     EscapeWatchtower (Hybrid Escape Vault -> Single-Device Hash Vault), runs Fixed 2-of-3 DAO spend, and more!
-  *   - `keygen <outDir> <L1-128|L3-192|L5-256> <passphrase> [vaultNftHex]`:
+  *   - `keygen <outDir> <L1-128|L3-192|L5-256> <passphrase> <vaultNftHex>`:
   *     generates an AES-256-GCM encrypted XMSS keystore + public watch-only Vault Descriptor JSON.
   *   - `verify-backup <dir> <passphrase>`:
   *     decrypts keystore and verifies its derived XMSS Merkle root matches the public descriptor.
@@ -56,38 +56,24 @@ object VaultDemoApp {
   }
 
   private def runKeygen(args: Array[String]): Unit = {
-    if (args.length < 3) {
-      System.err.println("Usage: keygen <outDir> <L1-128|L3-192|L5-256> <passphrase> [vaultNftHex]")
+    if (args.length != 4) {
+      System.err.println("Usage: keygen <outDir> <L1-128|L3-192|L5-256> <passphrase> <vaultNftHex>")
       sys.exit(1)
     }
     val outDir     = Paths.get(args(0))
     val tier       = EncryptedXmssKeystore.parseTier(args(1))
     val passphrase = args(2).toCharArray
-    val vaultNft   = if (args.length >= 4) Base16.decode(args(3)).get else WotsPlus.secureRandomBytes(32)
-    val seed       = WotsPlus.secureRandomBytes(32)
-
-    val (env, tree) = EncryptedXmssKeystore.encryptSeed(seed, tier, TreeDepth, vaultNft, 0.toByte, passphrase)
-    val (treeB, rawBytes) = QuantumVaultContracts.compileV6(
-      QuantumVaultContracts.statefulWotsVaultScript(tier),
-      QuantumVaultContracts.wotsEnv(vaultNft, TreeDepth)
-    )
-    val desc = EncryptedXmssKeystore.WatchOnlyDescriptor(
-      vaultType = "SingleDeviceHashVault",
-      tierName = tier.name,
-      treeDepth = TreeDepth,
-      maxLeaves = 1 << TreeDepth,
-      vaultNftIdHex = Base16.encode(vaultNft),
-      signerSlot = 0,
-      merkleRootHex = Base16.encode(tree.root),
-      ergoTreeHex = Base16.encode(rawBytes),
-      mainnetP2s = QuantumVaultContracts.p2sAddress(treeB, mainnet = true),
-      testnetP2s = QuantumVaultContracts.p2sAddress(treeB, mainnet = false)
-    )
-
-    val ksPath   = outDir.resolve("xmss-keystore.enc.json")
+    require(args(3).matches("[a-fA-F0-9]{64}"), "Expected 32-byte vault NFT ID")
+    val vaultNft = Base16.decode(args(3)).get
+    val ksPath = outDir.resolve("xmss-keystore.enc.json")
     val descPath = outDir.resolve("vault-descriptor.public.json")
-    EncryptedXmssKeystore.saveEnvelope(ksPath, env)
-    EncryptedXmssKeystore.writeAtomic(descPath, desc.toJson)
+    require(!java.nio.file.Files.exists(ksPath) && !java.nio.file.Files.exists(descPath), "Backup already exists")
+    val seed = WotsPlus.secureRandomBytes(32)
+    val (env, tree) = try EncryptedXmssKeystore.encryptSeed(seed, tier, TreeDepth, vaultNft, 0.toByte, passphrase)
+      finally { java.util.Arrays.fill(seed, 0.toByte); java.util.Arrays.fill(passphrase, 0.toChar) }
+    val desc = EncryptedXmssKeystore.hashVaultDescriptor(tier, TreeDepth, vaultNft, tree.root)
+    EncryptedXmssKeystore.writeAtomic(ksPath, env.toJson, createOnly = true)
+    EncryptedXmssKeystore.writeAtomic(descPath, desc.toJson, createOnly = true)
 
     println(s"Generated AES-256-GCM encrypted XMSS keystore (${tier.name}, ${1 << TreeDepth} keys):")
     println(s"  Keystore   : $ksPath")
@@ -104,16 +90,16 @@ object VaultDemoApp {
     }
     val dir  = Paths.get(args(0))
     val ks   = EncryptedXmssKeystore.loadEnvelope(dir.resolve("xmss-keystore.enc.json"))
-    val res  = EncryptedXmssKeystore.decryptAndVerify(ks, args(1).toCharArray)
-    res.fold(
-      err => {
-        System.err.println(s"BACKUP VERIFICATION FAILED: ${err.getMessage}")
-        sys.exit(2)
-      },
-      { case (_, tree) =>
-        println(s"BACKUP VERIFIED OK! Tier=${ks.tierName}, Depth=${ks.treeDepth} (${tree.numLeaves} keys), MerkleRoot=${Base16.encode(tree.root)}, SignedLeaves=${ks.signedLeaves.size}")
-      }
-    )
+    val passphrase = args(1).toCharArray
+    val (seed, tree) = try EncryptedXmssKeystore.decryptAndVerify(ks, passphrase).get
+      finally java.util.Arrays.fill(passphrase, 0.toChar)
+    try {
+      val expected = EncryptedXmssKeystore.hashVaultDescriptor(tree.tier, tree.depth, tree.vaultNftId, tree.root)
+      val actual = java.nio.file.Files.readString(dir.resolve("vault-descriptor.public.json"))
+      require(ks.signerSlot == 0 && EncryptedXmssKeystore.strictJson(actual) == EncryptedXmssKeystore.strictJson(expected.toJson),
+        "Backup descriptor mismatch")
+      println(s"BACKUP VERIFIED OK! Tier=${ks.tierName}, Depth=${ks.treeDepth} (${tree.numLeaves} keys), MerkleRoot=${Base16.encode(tree.root)}")
+    } finally java.util.Arrays.fill(seed, 0.toByte)
   }
 
   private def runNodeParity(args: Array[String]): Unit = {
@@ -187,8 +173,8 @@ object VaultDemoApp {
       "Dynamic Unlimited DAO L5" -> (inlinePreambleWots() + QuantumVaultContracts.dynamicAvlDaoVaultScript(WotsPlus.L5_256).stripPrefix("{")),
       "Eltoo Payment Channel L1" -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L1_128).stripPrefix("{")),
       "Eltoo Payment Channel L5" -> (inlinePreambleWots(s"""  val contestPeriod = 144\n  val channelStateTag = fromBase16("$chStateTagHex")\n""") + QuantumVaultContracts.pqEltooChannelScript(WotsPlus.L5_256).stripPrefix("{")),
-      "Inheritance Vault (L1)"   -> (inlinePreambleWots("  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L1_128).stripPrefix("{")),
-      "Inheritance Vault (L5)"   -> (inlinePreambleWots("  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L5_256).stripPrefix("{"))
+      "Inheritance Vault (L1)"   -> (inlinePreambleWots(s"""  val heirClaimTag = fromBase16("${Base16.encode(WotsPlus.HeirClaimTag)}")""" + "\n  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L1_128).stripPrefix("{")),
+      "Inheritance Vault (L5)"   -> (inlinePreambleWots(s"""  val heirClaimTag = fromBase16("${Base16.encode(WotsPlus.HeirClaimTag)}")""" + "\n  val inactivityTimeout = 262800\n  val gracePeriod = 21600\n") + QuantumVaultContracts.pqInheritanceVaultScript(WotsPlus.L5_256).stripPrefix("{"))
     )
 
     contracts.foreach { case (label, src) =>
@@ -947,7 +933,7 @@ object VaultDemoApp {
 
   private def runDemo(): Unit = {
     println("=============================================================================================")
-    println("  ERGO ZERO-FORK QUANTUM VAULTS — REAL SIGMA v6 (sigma-state 6.0.3, treeVersion=3) DEMO CLI")
+    println("  ERGO ZERO-FORK QUANTUM VAULTS - REAL SIGMA v6 (sigma-state 6.0.3, treeVersion=3) DEMO CLI")
     println("=============================================================================================")
     println()
 
@@ -995,7 +981,7 @@ object VaultDemoApp {
     val hotSecret = DLogProverInput.random()
     val hotPkGE   = CGroupElement(hotSecret.publicImage.value)
     val pass      = "demo-offline-passphrase".toCharArray
-    val (ksC, xmssC) = EncryptedXmssKeystore.encryptSeed(WotsPlus.randomBytes(32, 11L), WotsPlus.L5_256, TreeDepth, sampleNft, 0.toByte, pass, iterations = 10_000)
+    val (ksC, xmssC) = EncryptedXmssKeystore.encryptSeed(WotsPlus.randomBytes(32, 11L), WotsPlus.L5_256, TreeDepth, sampleNft, 0.toByte, pass, iterations = 100_000)
     val xmssB        = WotsPlus.buildXmssTree(WotsPlus.L5_256, TreeDepth, WotsPlus.randomBytes(32, 22L), sampleNft, 0.toByte)
     val (treeBL5, _) = QuantumVaultContracts.compileV6(
       QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L5_256),
@@ -1024,10 +1010,19 @@ object VaultDemoApp {
     println(s"  1) Thief steals secp256k1 key & arms drain: ok=$thiefArmOk, cost=$thiefArmCost -> 1,000 ERG TRAPPED for 720 blocks (~24h)!")
 
     val trappedBox = armedByThief.toBox(DummyTxId, 0.toShort)
-    val rescued = EscapeWatchtower
-      .evaluateAndProtect(trappedBox, h0 + 3, Set.empty, ksC, pass, treeBL5, xmssB.root)
+    val path = java.nio.file.Files.createTempFile("watchtower-demo-", ".json")
+    val config = EscapeWatchtower.TrustedVault(Base16.encode(scorex.crypto.hash.Blake2b256.hash(treeC.bytes)),
+      Base16.encode(sampleNft), Base16.encode(xmssC.root), EncryptedXmssKeystore.hashVaultDescriptor(WotsPlus.L5_256, TreeDepth, sampleNft, xmssB.root))
+    val rescued = try {
+      EncryptedXmssKeystore.saveEnvelope(path, ksC)
+      EscapeWatchtower
+      .evaluateAndProtect(trappedBox, h0 + 3, Set.empty, path, pass, config)
       .get
       .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
+    } finally {
+      java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
+      java.nio.file.Files.deleteIfExists(path)
+    }
     println(s"  2) Watchtower fires hash-only PQ Panic Button 3 blocks later: cost=${rescued.verifyBlockCost}, schnorrProof=0B -> 1,000 ERG RESCUED into Single-Device Hash Vault!")
 
     println()
@@ -1072,6 +1067,6 @@ object VaultDemoApp {
     )
     val (daoOk, daoCost, daoProofLen) = verifySpend(daoBox, daoOuts, h0, daoExt)
     println(s"  Guardians #0 and #2 disburse 500 ERG DAO grant (Guardian #1 offline): ok=$daoOk, cost=$daoCost (${f"${daoCost / 10000.0}%.2f"}% of 1M block), schnorrProof=${daoProofLen}B, totalExt=${extBytes(daoExt)}B!")
-    println("  Resulting consensus leaf counters: [1, 0, 1] — Guardian #1's unused key #0 stays intact!")
+    println("  Resulting consensus leaf counters: [1, 0, 1] - Guardian #1's unused key #0 stays intact!")
   }
 }

@@ -431,8 +431,8 @@ class DynamicDaoAndChannelSpec extends AnyFlatSpec with Matchers {
 
         // Permissionless Timeout Finalize (ZERO WOTS+ signatures! 0-byte context extension!)
         val finalOuts = IndexedSeq(
-          new ErgoBoxCandidate(latestA, alicePayoutTree, deadline2),
-          new ErgoBoxCandidate(latestB, bobPayoutTree, deadline2)
+          new ErgoBoxCandidate(latestA, alicePayoutTree, deadline2, additionalRegisters = Map(R4 -> ByteArrayConstant(contestedLatestBox.id))),
+          new ErgoBoxCandidate(latestB, bobPayoutTree, deadline2, additionalRegisters = Map(R4 -> ByteArrayConstant(contestedLatestBox.id)))
         )
         val (finOk, finCost, finPf) = verifySpend(contestedLatestBox, finalOuts, deadline2, ContextExtension.empty).get
         finOk shouldBe true

@@ -30,6 +30,9 @@ import scala.util.Try
   */
 object EscapeWatchtower {
 
+  final case class TrustedVault(scriptHashHex: String, nftHex: String, rootHex: String,
+      shelter: EncryptedXmssKeystore.WatchOnlyDescriptor, feeNanoErg: Long = 1000000L, minBoxValue: Long = 1000000L)
+
   sealed trait WatchtowerVerdict
   case class SafeResting(currentHeight: Int, blocksUntilRentRefresh: Int) extends WatchtowerVerdict
   case class StorageRentRefreshNeeded(
@@ -105,12 +108,19 @@ object EscapeWatchtower {
       vaultBox: ErgoBox,
       currentHeight: Int,
       authorizedPendingDigestsHex: Set[String],
-      pqKeystore: EncryptedXmssKeystore.KeystoreEnvelope,
+      keystorePath: java.nio.file.Path,
       passphrase: Array[Char],
-      shelterVaultTree: ErgoTree,
-      shelterVaultRoot: Array[Byte],
+      config: TrustedVault,
       storageRentRefreshAge: Int = QuantumVaultContracts.DefaultStorageRentAge
   ): Try[WatchtowerVerdict] = Try {
+    require(config.minBoxValue >= 1000000L && config.feeNanoErg > 0)
+    val scriptHash = scorex.crypto.hash.Blake2b256.hash(vaultBox.ergoTree.bytes)
+    require(Base16.encode(scriptHash).equalsIgnoreCase(config.scriptHashHex), "Unexpected watched script")
+    require(vaultBox.additionalTokens.nonEmpty)
+    val (nft, amount) = vaultBox.additionalTokens(0)
+    require(amount == 1 && Base16.encode(nft.toArray).equalsIgnoreCase(config.nftHex), "Unexpected vault NFT")
+    val root = vaultBox.additionalRegisters(R7).asInstanceOf[Constant[SCollection[SByte.type]]].value.toArray
+    require(Base16.encode(root).equalsIgnoreCase(config.rootHex), "Unexpected vault root")
     val state = vaultBox.additionalRegisters(R5).asInstanceOf[Constant[SInt.type]].value
 
     if (state == 0) {
@@ -162,12 +172,20 @@ object EscapeWatchtower {
       val pendingHex = Base16.encode(pendingDig)
       val remaining  = unlockH - currentHeight
 
-      if (authorizedPendingDigestsHex.contains(pendingHex)) {
+      if (authorizedPendingDigestsHex.exists(_.equalsIgnoreCase(pendingHex))) {
         AuthorizedPendingWithdrawal(pendingHex, unlockH, remaining)
       } else {
         // ALERT: Unauthorized secp256k1 withdrawal detected! Fire Branch 3 Instant PQ WOTS+ Veto!
+        val desc = config.shelter
+        val tier = EncryptedXmssKeystore.parseTier(desc.tierName)
+        val shelterVaultRoot = Base16.decode(desc.merkleRootHex).get
+        val expected = EncryptedXmssKeystore.hashVaultDescriptor(tier, desc.treeDepth, nft.toArray, shelterVaultRoot)
+        require(desc == expected, "Shelter descriptor mismatch")
+        val shelterVaultTree = sigma.serialization.ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(Base16.decode(desc.ergoTreeHex).get)
+        val shelterValue = Math.subtractExact(vaultBox.value, config.feeNanoErg)
+        require(shelterValue >= config.minBoxValue, "Insufficient value for rescue")
         val shelterCand = new ErgoBoxCandidate(
-          vaultBox.value,
+          shelterValue,
           shelterVaultTree,
           currentHeight,
           vaultBox.additionalTokens,
@@ -176,10 +194,13 @@ object EscapeWatchtower {
             R5 -> ByteArrayConstant(shelterVaultRoot)
           )
         )
-        val outs = IndexedSeq(shelterCand)
+        val outs = IndexedSeq(shelterCand, new ErgoBoxCandidate(config.feeNanoErg, QuantumVaultContracts.CanonicalMinerFeeErgoTree, currentHeight))
         val dig  = WotsPlus.outputsDigest(outs)
         val (bundle, updatedKeystore) =
-          EncryptedXmssKeystore.signWithReuseGuard(pqKeystore, passphrase, leafIndex, dig).get
+          EncryptedXmssKeystore.signAndPersistWithReuseGuard(keystorePath, passphrase, leafIndex, dig, env => {
+            require(env.vaultNftIdHex.equalsIgnoreCase(config.nftHex) && env.merkleRootHex.equalsIgnoreCase(config.rootHex) && env.signerSlot == 0,
+              "Rescue keystore identity mismatch")
+          }).get
 
         val ext = ContextExtension(
           Map(

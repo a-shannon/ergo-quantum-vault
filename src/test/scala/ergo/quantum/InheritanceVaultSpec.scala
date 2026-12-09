@@ -170,7 +170,7 @@ class InheritanceVaultSpec extends AnyFlatSpec with Matchers {
             R7 -> ByteArrayConstant(heirPayoutDig)
           )
         )
-        val earlyClaimSig = heir2Tree.signOutputs(0, WotsPlus.outputsDigest(IndexedSeq(earlyClaimCand)))
+        val earlyClaimSig = heir2Tree.signOutputs(0, WotsPlus.heirClaimDigest(vaultNft, 0, heirPayoutDig))
         val earlyClaimExt = ContextExtension(
           Map(
             0.toByte -> ByteArrayConstant(earlyClaimSig.rAndSig),
@@ -229,7 +229,7 @@ class InheritanceVaultSpec extends AnyFlatSpec with Matchers {
             R7 -> ByteArrayConstant(finalDig)
           )
         )
-        val claimSig = heir2Tree.signOutputs(0, WotsPlus.outputsDigest(IndexedSeq(claimCand)))
+        val claimSig = heir2Tree.signOutputs(0, WotsPlus.heirClaimDigest(vaultNft, 0, finalDig))
         val claimExt = ContextExtension(
           Map(
             0.toByte -> ByteArrayConstant(claimSig.rAndSig),

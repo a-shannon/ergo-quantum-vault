@@ -27,13 +27,13 @@ Prior post-quantum discussions on ErgoForum (`#5369`, `#5447`) relied on 2022 sn
 2. **Extreme Whale Concentration (`9,922` Keys Hold `96.69%` of P2PK):** Out of `145,091` non-empty P2PK addresses, the top **`100`** hold **`46.36%`** (`36.08M ERG`), the top **`1,000`** hold **`76.85%`** (`59.80M ERG`), and the top **`9,922`** (`>= 363.7 ERG`) hold **`96.69%`** (`75.24M ERG`). The remaining `135,169` small addresses (`93.2%` of all P2PK addresses) hold only `2.57M ERG` (`3.31%`) combined.
 3. **Critical Layer 1 Discovery (UTXO Fragmentation on `KuCoin` vs. `Gate.io`):**
    - `Gate.io` (Rank `#1`, `5,315,682 ERG`) holds **`5,266,624 ERG` in a single UTXO box** (`22` boxes total). A fixed stateless per-box drip of `1,000 ERG/box/day` slows draining that box to **`5,267 days` (`14.4 years`)**.
-   - **By contrast, `KuCoin` (Ranks `#2` + `#3`, `3,963,700 ERG`) is fragmented across `1,835` + `227` = `2,062` UTXO boxes!** On Rank `#2` (`1,835` boxes, avg `1,347.77 ERG/box`), a naive fixed `1,000 ERG/box/day` cap permits **`1,835,000 ERG` (`74%` of the wallet!) to drain on Day 1**!
-   - **Direct Architectural Consequence:** Layer 1 MUST combine (a) **Lane 1 Pre-Crisis Enrolled Lifeboat** for exchanges/HSMs (`Gate.io` + `KuCoin` alone = `9.28M ERG` = `11.9%` of P2PK), AND (b) a **percentage-bounded stateless per-box drip** (`min(fixedCap, max(retailFloor, pctCap * boxValue))` per 720 blocks, e.g. `min(1,000 ERG, max(50 ERG, 1% of box))`), which stays 100% stateless with zero fee auction while slowing `KuCoin`'s `1,835` boxes by `20x-70x`.
+   - Rank #2 (KuCoin, 2,473,150 ERG) reportedly held 1,835 boxes. Even if all qualified, a fixed 1,000 ERG cap gives an upper bound of 1,835,000 ERG (74.2%) for the first period. Smaller boxes, cooldowns and token reserves can reduce it. The archived query sampled only 100 boxes.
+   - For an eligible ERG-only box of value v, the fixed allowance is min(v,1,000) ERG. With a 50 ERG floor, the alternative is min(v,1,000,max(50,0.01*v)) ERG. The ratio is at most 20 per box and in aggregate over the same eligible inventory. A slowdown above 20 requires different parameters, such as a 10 ERG floor. Neither figure estimates KuCoin's actual allowance.
 4. **Half of All Non-Protocol Contract ERG Sits in Rosen Bridge (`49.7%`):** Across all `5,096` non-protocol smart contracts (`5.84M ERG`), Rosen Bridge contracts (`#1` Lock `2.40M`, `#4` Lock/Hot `315K`, `#6` v3 Watchers `129K`, `#9` v2 Watchers `53K`) account for **`2.90M ERG` (`49.7%`)**, followed by SigmaUSD Bank V2 (`1.58M`, `27.1%`) and Spectrum/ErgoDEX AMM pools (`660K`, `11.3%`). Even within P2S contracts, Contract `#7` (`63,335 ERG`) is a 720-block mining-reward lock containing a raw `proveDlog` pubkey, and Contract `#10` (`31,880 ERG`) is `ErgoMixer` (Sigma CDS/DHTuple, broken by Shor).
 
 ---
 
-## 2. Exact Supply Accounting Reconciliation (`97,739,924.000 ERG`, Zero Discrepancy)
+## 2. Supply accounting reconciliation (97,739,924.000 ERG)
 
 Verified directly against `abchrisxyz/ergowatch` SQL routes (`contracts.py` excludes `address_id in (13, 33)`, i.e. Original Emission and Foundation, while including EIP-27 Re-emission `5965233` and `payToReemission` `5993503`) and live node UTXO boxes at Block `#1,931,740`:
 
@@ -46,7 +46,9 @@ Verified directly against `abchrisxyz/ergowatch` SQL routes (`contracts.py` excl
 | **Plain P2PK Addresses (`145,091` addrs)** | **`77,810,269.120`** | **`79.61%`** | **`93.02%`** | `97,739,924 - OrigEmission - ewContractsSupply` |
 | **Non-Protocol Smart Contracts (`5,096` addrs)** | **`5,840,424.672`** | **`5.98%`** | **`6.98%`** | `ewContractsSupply - Reemission - payToReemission` (`Top 78` cover `99.62%`) |
 | **Subtotal: Non-Protocol Circulating ERG** | **`83,650,693.792`** | **`85.58%`** | **`100.00%`** | Explorer `/api/v0/info` curve reports `83,593,755 ERG` |
-| **Consensus Max Supply Cap** | **`97,739,924.000`** | **`100.00%`** | N/A | **Exact sum, `0` nanoERG discrepancy** |
+| **Consensus Max Supply Cap** | **`97,739,924.000`** | **`100.00%`** | N/A | Zero residual by accounting reconciliation |
+
+P2PK supply is the residual after subtracting original emission and ErgoWatch contract supply from the maximum. Re-adding the components reconciles to zero by construction. An independent check of P2PK supply would require summing the boxes in a block-bound UTXO inventory.
 
 ---
 
@@ -81,13 +83,13 @@ Verified directly against `abchrisxyz/ergowatch` SQL routes (`contracts.py` excl
 
 ## 4. Top 20 P2PK Whales: Live UTXO Structure & Layer 1 Drip Stress Test
 
-Measured directly via `http://213.239.193.208:9053/blockchain/box/unspent/byAddress` and `/blockchain/transaction/byAddress`:
+Address summaries and UTXO sample statistics use the indexed node's `/blockchain/box/unspent/byAddress` and `/blockchain/transaction/byAddress` endpoints. The archived Rank #2 summary records `>=100` and a sampled maximum of `12,000.7249 ERG`. The reported 1,835-box count and 30,000 ERG largest box come from the wider observation and cannot be reproduced from that page alone. Drain times below are illustrative periods for a fixed cap, before eligibility, fees and rent reserves.
 
 | Rank | Address | Total ERG | Tag | Unspent Boxes | Max Single Box (ERG) | Total Txs | Fixed `1,000 ERG/box/day` Drain Time (Largest Box / Wallet) |
 | :---: | :--- | ---: | :--- | :---: | ---: | ---: | :--- |
 | **1** | `9iKFBBrryP...D4VykC` | `5,315,682` | **`gate`** | `22` | `5,266,624` | `84,150` | **`5,267 days` (`14.4 yrs`)** |
-| **2** | `9how9k2dp6...1eHxWs` | `2,473,150` | **`kucoin`** | **`1,835`** | `30,000` (avg `1,348`) | `461,229` | **`74% drained Day 1` (`1.835M/day`, `<= 30 d` total!)** |
-| **3** | `9fpUtN7d22...aBar1Z` | `1,490,550` | **`kucoin`** | **`227`** | `12,038` (avg `6,566`) | `22,081` | **`227K/day` (`<= 13 days` total!)** |
+| **2** | `9how9k2dp6...1eHxWs` | `2,473,150` | **`kucoin`** | `1,835` reported | `30,000` reported | `461,229` | First-period ceiling `1.835M ERG` (74.2%) |
+| **3** | `9fpUtN7d22...aBar1Z` | `1,490,550` | **`kucoin`** | `227` reported | `12,038` sampled | `22,081` | First-period ceiling `227,000 ERG` |
 | **4** | `9fNFeYEeP9...Nd2oY4` | `1,000,006` | Cold whale | `11` | `920,000` | `15` | `921 days` (`2.5 yrs`) |
 | **5** | `9hUhEkUXJW...9PKQ27` | `910,001` | Cold whale | `10` | `810,001` | `11` | `811 days` (`2.2 yrs`) |
 | **6** | `9etDbVVWiZ...xfSejf` | `894,942` | Active whale | `5` | `653,730` | `9,479` | `654 days` |
@@ -125,4 +127,4 @@ Measured directly via `http://213.239.193.208:9053/blockchain/box/unspent/byAddr
 
 - **Tracked vs. Untracked Exchanges:** ErgoWatch's `/exchanges/tracklist` tracks `29` known CEX addresses (`9.50M ERG`); additional untracked CEX cold/hot wallets (e.g., MEXC, Bitrue, or unlabeled custody wallets) likely reside inside the Top 100 P2PK cohort, so `12.21%` is a **verified lower bound** on CEX P2PK holdings.
 - **Re-used vs. Never-Spent P2PK:** On Ergo, unlike Bitcoin P2PKH, **every** plain P2PK box (`0008cd<33B>`) exposes its raw secp256k1 public key at rest even if `totalTxCount == 1` (e.g., Rank `#9`, `752,488 ERG` in 1 single never-spent box). All `77.81M ERG` in plain P2PK is therefore immediately exposed at rest to a CRQC.
-- **Point-in-Time Snapshot:** All numbers correspond to Block `#1,931,740` (`2026-12-05T16:54:13Z`) and can be independently regenerated at any future height via `node scripts/ergo-mainnet-pq-census.mjs`.
+- **Point-in-time coverage.** The archived address summaries are associated with block #1,931,740. The published script samples a page of up to 100 boxes per address. An exact first-period allowance requires a complete UTXO inventory authenticated at that block, filtering each box by age, token policy and rent floor, then summing its eligible allowance under the selected parameters. A later live query describes a different state.

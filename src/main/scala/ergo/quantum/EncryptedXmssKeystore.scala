@@ -2,10 +2,14 @@ package ergo.quantum
 
 import scorex.util.encode.Base16
 
+import io.circe.Json
+import io.circe.jawn.JawnParser
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.security.SecureRandom
-import javax.crypto.spec.{GCMParameterSpec, PBEKeySpec, SecretKeySpec}
+import javax.crypto.spec.{GCMParameterSpec, PBEKeySpec}
 import javax.crypto.{Cipher, SecretKeyFactory}
 import scala.util.Try
 
@@ -24,9 +28,9 @@ object EncryptedXmssKeystore {
   val KdfIterations: Int     = 310_000
   val AesKeyBits: Int        = 256
   val GcmTagBits: Int        = 128
-  val SaltBytes: Int         = 32
+  val SaltBytes: Int         = 16
   val NonceBytes: Int        = 12
-  val KeystoreVersion: Int   = 1
+  val KeystoreVersion: Int   = 2
 
   case class WatchOnlyDescriptor(
       vaultType: String,
@@ -58,6 +62,14 @@ object EncryptedXmssKeystore {
          |""".stripMargin
   }
 
+  def hashVaultDescriptor(tier: WotsPlus.SecurityTier, depth: Int, nft: Array[Byte], root: Array[Byte]): WatchOnlyDescriptor = {
+    require(root.length == tier.hashLen)
+    val (tree, bytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(tier),
+      QuantumVaultContracts.wotsEnv(nft, depth))
+    WatchOnlyDescriptor("SingleDeviceHashVault", tier.name, depth, 1 << depth, Base16.encode(nft), 0,
+      Base16.encode(root), Base16.encode(bytes), QuantumVaultContracts.p2sAddress(tree, true), QuantumVaultContracts.p2sAddress(tree, false))
+  }
+
   case class KeystoreEnvelope(
       version: Int,
       tierName: String,
@@ -69,15 +81,9 @@ object EncryptedXmssKeystore {
       iterations: Int,
       saltHex: String,
       nonceHex: String,
-      ciphertextHex: String,
-      signedLeaves: Map[Int, String] // leafIndex -> outputsDigestHex (anti-double-signing ledger)
+      ciphertextHex: String
   ) {
     def toJson: String = {
-      val leavesJson = signedLeaves.toSeq
-        .sortBy(_._1)
-        .map { case (idx, dig) => s"""    "$idx": "$dig"""" }
-        .mkString(",\n")
-      val leavesBlock = if (leavesJson.isEmpty) "{}" else s"{\n$leavesJson\n  }"
       s"""{
          |  "version": $version,
          |  "tier": "${escapeJson(tierName)}",
@@ -90,8 +96,7 @@ object EncryptedXmssKeystore {
          |  "iterations": $iterations,
          |  "saltHex": "$saltHex",
          |  "nonceHex": "$nonceHex",
-         |  "ciphertextHex": "$ciphertextHex",
-         |  "signedLeaves": $leavesBlock
+         |  "ciphertextHex": "$ciphertextHex"
          |}
          |""".stripMargin
     }
@@ -100,11 +105,11 @@ object EncryptedXmssKeystore {
   private def escapeJson(s: String): String =
     s.replace("\\", "\\\\").replace("\"", "\\\"")
 
-  private def deriveAesKey(passphrase: Array[Char], salt: Array[Byte], iterations: Int): SecretKeySpec = {
+  private def deriveAesKey(passphrase: Array[Char], salt: Array[Byte], iterations: Int): Array[Byte] = {
     val spec = new PBEKeySpec(passphrase, salt, iterations, AesKeyBits)
     try {
       val factory = SecretKeyFactory.getInstance(KdfAlgorithm)
-      new SecretKeySpec(factory.generateSecret(spec).getEncoded, "AES")
+      factory.generateSecret(spec).getEncoded
     } finally {
       spec.clearPassword()
     }
@@ -132,145 +137,160 @@ object EncryptedXmssKeystore {
     require(masterSeed.length == 32, "Master seed must be 32 bytes")
     require(passphrase.nonEmpty, "Passphrase must not be empty")
 
-    val tree   = WotsPlus.buildXmssTree(tier, treeDepth, masterSeed, vaultNftId, signerSlot)
-    val rng    = new SecureRandom()
-    val salt   = new Array[Byte](SaltBytes)
-    val nonce  = new Array[Byte](NonceBytes)
-    rng.nextBytes(salt)
-    rng.nextBytes(nonce)
-
-    val key    = deriveAesKey(passphrase, salt, iterations)
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(GcmTagBits, nonce))
-    // Bind public metadata as GCM AAD so tampering with tier/vaultNftId/root fails decryption!
-    val aad = s"$KeystoreVersion|${tier.name}|$treeDepth|${Base16.encode(vaultNftId)}|${signerSlot.toInt}|${Base16.encode(tree.root)}"
-    cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8))
-    val ct = cipher.doFinal(masterSeed)
-
-    val env = KeystoreEnvelope(
-      version = KeystoreVersion,
-      tierName = tier.name,
-      treeDepth = treeDepth,
-      vaultNftIdHex = Base16.encode(vaultNftId),
-      signerSlot = signerSlot.toInt,
-      merkleRootHex = Base16.encode(tree.root),
-      kdf = KdfAlgorithm,
-      iterations = iterations,
-      saltHex = Base16.encode(salt),
-      nonceHex = Base16.encode(nonce),
-      ciphertextHex = Base16.encode(ct),
-      signedLeaves = Map.empty
-    )
-    (env, tree)
+    require(treeDepth >= 1 && treeDepth <= 16 && vaultNftId.length == 32)
+    checkIterations(iterations)
+    val tree = WotsPlus.buildXmssTree(tier, treeDepth, masterSeed, vaultNftId, signerSlot)
+    val salt = new Array[Byte](SaltBytes)
+    random.nextBytes(salt)
+    val env = KeystoreEnvelope(KeystoreVersion, tier.name, treeDepth, Base16.encode(vaultNftId),
+      signerSlot.toInt, Base16.encode(tree.root), KdfAlgorithm, iterations, Base16.encode(salt), "", "")
+    (seal(env, passphrase, masterSeed, Map.empty), tree)
   }
 
-  /**
-    * Decrypt master seed, verify GCM auth tag + AAD metadata, rebuild XMSS tree,
-    * and confirm derived Merkle root matches the envelope's committed merkleRootHex.
-    */
-  def decryptAndVerify(envelope: KeystoreEnvelope, passphrase: Array[Char]): Try[(Array[Byte], WotsPlus.XmssTree)] = Try {
-    val tier       = parseTier(envelope.tierName)
-    val vaultNftId = Base16.decode(envelope.vaultNftIdHex).get
-    val salt       = Base16.decode(envelope.saltHex).get
-    val nonce      = Base16.decode(envelope.nonceHex).get
-    val ct         = Base16.decode(envelope.ciphertextHex).get
-    val key        = deriveAesKey(passphrase, salt, envelope.iterations)
-
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(GcmTagBits, nonce))
-    val aad = s"${envelope.version}|${envelope.tierName}|${envelope.treeDepth}|${envelope.vaultNftIdHex}|${envelope.signerSlot}|${envelope.merkleRootHex}"
-    cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8))
-    val seed = cipher.doFinal(ct)
-
-    val tree = WotsPlus.buildXmssTree(tier, envelope.treeDepth, seed, vaultNftId, envelope.signerSlot.toByte)
-    require(
-      Base16.encode(tree.root) == envelope.merkleRootHex,
-      "Decrypted seed produced a mismatched XMSS Merkle root!"
-    )
-    (seed, tree)
+  private val random = new SecureRandom()
+  private val parser = new JawnParser(None, false)
+  private[quantum] def strictJson(text: String): Json = parser.parse(text).fold(throw _, identity)
+  private def checkIterations(n: Int): Unit = require(n >= 100000 && n <= 2000000, "Invalid PBKDF2 work factor")
+  private def hex(s: String, bytes: Int): Array[Byte] = {
+    require(s.length == bytes * 2 && s.matches("[0-9a-fA-F]+"), "Invalid hex field")
+    Base16.decode(s).get
+  }
+  private def validate(env: KeystoreEnvelope): Unit = {
+    require(env.version == KeystoreVersion && env.kdf == KdfAlgorithm, "Unsupported keystore")
+    require(env.treeDepth >= 1 && env.treeDepth <= 16 && env.signerSlot.isValidByte)
+    checkIterations(env.iterations)
+    hex(env.vaultNftIdHex, 32)
+    hex(env.merkleRootHex, parseTier(env.tierName).hashLen)
+    hex(env.saltHex, SaltBytes)
+    hex(env.nonceHex, NonceBytes)
+    require(env.ciphertextHex.length >= 32 && env.ciphertextHex.length % 2 == 0 && env.ciphertextHex.matches("[0-9a-fA-F]+"))
   }
 
-  /**
-    * Sign `outsDigest` at `leafIndex` while enforcing the local anti-double-signing guard:
-    *   - If `leafIndex` was never signed before: signs and returns updated envelope with leaf recorded.
-    *   - If `leafIndex` was already signed for the EXACT SAME `outsDigest`: idempotently returns the same signature.
-    *   - If `leafIndex` was already signed for a DIFFERENT `outsDigest`: FAILS CLOSED to prevent WOTS+ key compromise!
-    */
-  def signWithReuseGuard(
-      envelope: KeystoreEnvelope,
-      passphrase: Array[Char],
-      leafIndex: Int,
-      outsDigest: Array[Byte]
-  ): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try {
+  private def crypt(mode: Int, env: KeystoreEnvelope, pass: Array[Char], input: Array[Byte]): Array[Byte] = {
+    val keyBytes = deriveAesKey(pass, hex(env.saltHex, SaltBytes), env.iterations)
+    try {
+      val key = new javax.crypto.SecretKey {
+        def getAlgorithm: String = "AES"
+        def getFormat: String = "RAW"
+        def getEncoded: Array[Byte] = keyBytes
+      }
+      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(mode, key, new GCMParameterSpec(GcmTagBits, hex(env.nonceHex, NonceBytes)))
+      val aad = s"${env.version}|${env.tierName}|${env.treeDepth}|${env.vaultNftIdHex}|${env.signerSlot}|" +
+        s"${env.merkleRootHex}|${env.kdf}|${env.iterations}|${env.saltHex}"
+      cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8))
+      cipher.doFinal(input)
+    } finally java.util.Arrays.fill(keyBytes, 0.toByte)
+  }
+
+  private def seal(env: KeystoreEnvelope, pass: Array[Char], seed: Array[Byte], ledger: Map[Int, String]): KeystoreEnvelope = {
+    val nonce = new Array[Byte](NonceBytes)
+    random.nextBytes(nonce)
+    val next = env.copy(nonceHex = Base16.encode(nonce))
+    val entries = Json.fromFields(ledger.map { case (i, digest) => i.toString -> Json.fromString(digest) })
+    val payload = Json.obj("seed" -> Json.fromString(Base16.encode(seed)), "signedLeaves" -> entries)
+      .noSpaces.getBytes(StandardCharsets.UTF_8)
+    try next.copy(ciphertextHex = Base16.encode(crypt(Cipher.ENCRYPT_MODE, next, pass, payload)))
+    finally java.util.Arrays.fill(payload, 0.toByte)
+  }
+
+  private def open(env: KeystoreEnvelope, pass: Array[Char]): (Array[Byte], Map[Int, String]) = {
+    validate(env)
+    val plain = crypt(Cipher.DECRYPT_MODE, env, pass, Base16.decode(env.ciphertextHex).get)
+    try {
+      val obj = parser.parseByteArray(plain).fold(throw _, identity).asObject.get
+      require(obj.keys.toSet == Set("seed", "signedLeaves"))
+      val ledger = obj("signedLeaves").get.asObject.get.toMap.map { case (idx, value) =>
+        val i = idx.toInt
+        require(i >= 0 && i < (1 << env.treeDepth) && i.toString == idx)
+        i -> Base16.encode(hex(value.asString.get, 32))
+      }
+      (hex(obj("seed").get.asString.get, 32), ledger)
+    } finally java.util.Arrays.fill(plain, 0.toByte)
+  }
+
+  private def verifiedTree(env: KeystoreEnvelope, seed: Array[Byte]): WotsPlus.XmssTree = {
+    val tree = WotsPlus.buildXmssTree(parseTier(env.tierName), env.treeDepth, seed,
+      hex(env.vaultNftIdHex, 32), env.signerSlot.toByte)
+    require(Base16.encode(tree.root).equalsIgnoreCase(env.merkleRootHex), "Backup root mismatch")
+    tree
+  }
+
+  def decryptAndVerify(env: KeystoreEnvelope, passphrase: Array[Char]): Try[(Array[Byte], WotsPlus.XmssTree)] = Try {
+    val (seed, _) = open(env, passphrase)
+    try (seed, verifiedTree(env, seed))
+    catch { case scala.util.control.NonFatal(e) => java.util.Arrays.fill(seed, 0.toByte); throw e }
+  }
+
+  def signedLeaves(env: KeystoreEnvelope, passphrase: Array[Char]): Map[Int, String] = {
+    val (seed, ledger) = open(env, passphrase)
+    try ledger finally java.util.Arrays.fill(seed, 0.toByte)
+  }
+
+  private[quantum] def signWithReuseGuard(envelope: KeystoreEnvelope, passphrase: Array[Char], leafIndex: Int,
+      outsDigest: Array[Byte]): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try {
+    require(outsDigest.length == 32 && leafIndex >= 0 && leafIndex < (1 << envelope.treeDepth))
     val digestHex = Base16.encode(outsDigest)
-    envelope.signedLeaves.get(leafIndex) match {
-      case Some(prevDigestHex) if prevDigestHex != digestHex =>
-        throw new SecurityException(
-          s"REFUSED: leafIndex=$leafIndex was already signed for outputsDigest=$prevDigestHex; " +
-            s"signing a conflicting outputsDigest=$digestHex would compromise one-time WOTS+ security!"
-        )
-      case _ => // Safe (unused leaf or exact idempotent retry)
-    }
-
-    val (_, tree) = decryptAndVerify(envelope, passphrase).get
-    val bundle    = tree.signOutputs(leafIndex, outsDigest)
-    val updated   = envelope.copy(signedLeaves = envelope.signedLeaves + (leafIndex -> digestHex))
-    (bundle, updated)
+    val (seed, ledger) = open(envelope, passphrase)
+    try {
+      if (ledger.get(leafIndex).exists(_ != digestHex)) throw new SecurityException("Leaf already reserved for another digest")
+      val tree = verifiedTree(envelope, seed)
+      val updated = if (ledger.contains(leafIndex)) envelope else seal(envelope, passphrase, seed, ledger.updated(leafIndex, digestHex))
+      (tree.signOutputs(leafIndex, outsDigest), updated)
+    } finally java.util.Arrays.fill(seed, 0.toByte)
   }
 
-  def writeAtomic(path: Path, content: String): Unit = {
+  def signAndPersistWithReuseGuard(path: Path, passphrase: Array[Char], leafIndex: Int, digest: Array[Byte],
+      checkIdentity: KeystoreEnvelope => Unit = _ => ()): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try(synchronized {
+    val file = path.toRealPath()
+    val channel = FileChannel.open(file.resolveSibling(file.getFileName.toString + ".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+    try {
+      val lock = channel.lock()
+      try {
+        val env = loadEnvelope(file)
+        checkIdentity(env)
+        val signed = signWithReuseGuard(env, passphrase, leafIndex, digest).get
+        if (env != signed._2) saveEnvelope(file, signed._2)
+        signed
+      } finally lock.release()
+    } finally channel.close()
+  })
+
+  def writeAtomic(path: Path, content: String, createOnly: Boolean = false): Unit = {
     val parent = path.toAbsolutePath.getParent
-    if (parent != null) Files.createDirectories(parent)
+    Files.createDirectories(parent)
     val tmp = Files.createTempFile(parent, ".keystore-", ".tmp")
     try {
-      Files.writeString(tmp, content, StandardCharsets.UTF_8)
-      Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    } catch {
-      case _: java.nio.file.AtomicMoveNotSupportedException =>
-        Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
-    } finally {
-      Files.deleteIfExists(tmp)
-    }
-  }
-
-  /** Minimal zero-dependency parser for our canonical KeystoreEnvelope JSON format. */
-  def parseEnvelopeJson(json: String): KeystoreEnvelope = {
-    def strField(key: String): String = {
-      val rx = s""""$key"\\s*:\\s*"([^"]*)"""".r
-      rx.findFirstMatchIn(json).map(_.group(1)).getOrElse(throw new IllegalArgumentException(s"Missing JSON string field: $key"))
-    }
-    def intField(key: String): Int = {
-      val rx = s""""$key"\\s*:\\s*(-?\\d+)""".r
-      rx.findFirstMatchIn(json).map(_.group(1).toInt).getOrElse(throw new IllegalArgumentException(s"Missing JSON int field: $key"))
-    }
-    val leavesBlockRx = """"signedLeaves"\s*:\s*\{([^}]*)\}""".r
-    val leavesMap: Map[Int, String] = leavesBlockRx
-      .findFirstMatchIn(json)
-      .map { m =>
-        val entryRx = """"(\d+)"\s*:\s*"([0-9a-fA-F]+)"""".r
-        entryRx.findAllMatchIn(m.group(1)).map(e => e.group(1).toInt -> e.group(2)).toMap
+      val channel = FileChannel.open(tmp, StandardOpenOption.WRITE)
+      try {
+        val bytes = StandardCharsets.UTF_8.encode(content)
+        while (bytes.hasRemaining) channel.write(bytes)
+        channel.force(true)
+      } finally channel.close()
+      if (createOnly) Files.createLink(path, tmp)
+      else Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+      val published = FileChannel.open(path, StandardOpenOption.WRITE)
+      try published.force(true) finally published.close()
+      if (path.getFileSystem.supportedFileAttributeViews().contains("posix")) {
+        val directory = FileChannel.open(parent, StandardOpenOption.READ)
+        try directory.force(true) finally directory.close()
       }
-      .getOrElse(Map.empty)
-
-    KeystoreEnvelope(
-      version = intField("version"),
-      tierName = strField("tier"),
-      treeDepth = intField("treeDepth"),
-      vaultNftIdHex = strField("vaultNftId"),
-      signerSlot = intField("signerSlot"),
-      merkleRootHex = strField("merkleRoot"),
-      kdf = strField("kdf"),
-      iterations = intField("iterations"),
-      saltHex = strField("saltHex"),
-      nonceHex = strField("nonceHex"),
-      ciphertextHex = strField("ciphertextHex"),
-      signedLeaves = leavesMap
-    )
+    } finally Files.deleteIfExists(tmp)
   }
 
-  def saveEnvelope(path: Path, envelope: KeystoreEnvelope): Unit =
-    writeAtomic(path, envelope.toJson)
+  def parseEnvelopeJson(json: String): KeystoreEnvelope = {
+    val obj = strictJson(json).asObject.get
+    require(obj.keys.toSet == Set("version", "tier", "treeDepth", "vaultNftId", "signerSlot", "merkleRoot",
+      "cipher", "kdf", "iterations", "saltHex", "nonceHex", "ciphertextHex"))
+    def str(k: String) = obj(k).get.asString.get
+    def int(k: String) = obj(k).get.asNumber.get.toInt.get
+    require(str("cipher") == "AES-256-GCM")
+    val env = KeystoreEnvelope(int("version"), str("tier"), int("treeDepth"), str("vaultNftId"), int("signerSlot"),
+      str("merkleRoot"), str("kdf"), int("iterations"), str("saltHex"), str("nonceHex"), str("ciphertextHex"))
+    validate(env)
+    env
+  }
 
-  def loadEnvelope(path: Path): KeystoreEnvelope =
-    parseEnvelopeJson(Files.readString(path, StandardCharsets.UTF_8))
+  def saveEnvelope(path: Path, envelope: KeystoreEnvelope): Unit = writeAtomic(path, envelope.toJson)
+  def loadEnvelope(path: Path): KeystoreEnvelope = parseEnvelopeJson(Files.readString(path, StandardCharsets.UTF_8))
 }

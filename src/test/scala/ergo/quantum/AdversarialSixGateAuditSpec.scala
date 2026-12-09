@@ -28,94 +28,7 @@ import scala.util.Try
   *   5. Consensus Box Size Ceiling (`ErgoBox.sigmaSerializer <= 4,096 B`) across all 10 architectures at worst-case occupancy.
   *   6. Full-Tree AVL+ Depth Scaling Benchmarks (`Multi-Device Hash` 1..1,000 used leaves; `Dynamic Unlimited DAO` 3..10,000 guardians).
   */
-class AdversarialSixGateAuditSpec extends AnyFunSuite {
-
-  private val CostLimit: Long       = 1_000_000L
-  private val OneErg: Long          = 1_000_000_000L
-  private val DummyTxId: ModifierId = bytesToId(WotsPlus.randomBytes(32, 20261129L))
-
-  private def tok(nft: Array[Byte]): (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
-
-  private def preHeader(h: Int): CPreHeader =
-    CPreHeader(
-      version = 3.toByte,
-      parentId = WotsPlus.randomBytes(32, h.toLong).toColl,
-      timestamp = 1764200000000L + h.toLong * 120_000L,
-      nBits = 19857408L,
-      height = h,
-      minerPk = CGroupElement(CryptoConstants.dlogGroup.generator),
-      votes = Array[Byte](0, 0, 0).toColl
-    )
-
-  private def p2pkTree(): ErgoTree =
-    ErgoTree.fromProposition(
-      ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion),
-      DLogProverInput.random().publicImage
-    )
-
-  private def extBytes(ext: ContextExtension): Int = {
-    val w = SigmaSerializer.startWriter()
-    ContextExtension.serializer.serialize(ext, w)
-    w.toBytes.length
-  }
-
-  private def boxSerializedSize(box: ErgoBox): Int = {
-    val w = SigmaSerializer.startWriter()
-    ErgoBox.sigmaSerializer.serialize(box, w)
-    w.toBytes.length
-  }
-
-  private def verifyMulti(
-      inputs: IndexedSeq[ErgoBox],
-      exts: IndexedSeq[ContextExtension],
-      outputs: IndexedSeq[ErgoBoxCandidate],
-      height: Int,
-      secrets: Seq[DLogProverInput] = Seq.empty
-  ): Try[(Boolean, IndexedSeq[Long])] = Try {
-    VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
-      val utx = new UnsignedErgoLikeTransaction(
-        inputs.zip(exts).map { case (b, e) => new UnsignedInput(b.id, e) },
-        IndexedSeq.empty,
-        outputs
-      )
-      def ctxFor(tx: ErgoLikeTransactionTemplate[_ <: UnsignedInput], idx: Int) =
-        new ErgoLikeContext(
-          AvlTreeData.dummy,
-          Colls.emptyColl[Header],
-          preHeader(height),
-          IndexedSeq.empty,
-          inputs,
-          tx,
-          idx,
-          exts(idx),
-          ValidationRules.currentSettings,
-          CostLimit,
-          0L,
-          VersionContext.V6SoftForkVersion
-        )
-      val prover   = new SigmaPropProver(secrets)
-      val verifier = new SigmaPropVerifier() { override type CTX = ErgoLikeContext }
-      val prs = inputs.indices.map { i =>
-        val res = prover.prove(inputs(i).ergoTree, ctxFor(utx, i), utx.messageToSign).get
-        ProverResult(res.proof, exts(i))
-      }
-      val stx = utx.toSigned(prs)
-      val res = inputs.indices.map(i => verifier.verify(inputs(i).ergoTree, ctxFor(stx, i), prs(i), stx.messageToSign).get)
-      (res.forall(_._1), res.map(_._2))
-    }
-  }
-
-  private def verifySingle(
-      inputBox: ErgoBox,
-      outputs: IndexedSeq[ErgoBoxCandidate],
-      height: Int,
-      ext: ContextExtension = ContextExtension.empty,
-      secrets: Seq[DLogProverInput] = Seq.empty
-  ): Try[(Boolean, Long)] =
-    verifyMulti(IndexedSeq(inputBox), IndexedSeq(ext), outputs, height, secrets).map { case (ok, costs) => (ok, costs.head) }
-
-  private def assertRejected(res: Try[(Boolean, _)], label: String): Unit =
-    assert(!res.map(_._1).getOrElse(false), s"SECURITY FAILURE [$label]: unexpectedly verified true ($res)")
+class AdversarialSixGateAuditSpec extends AnyFunSuite with VaultReductionFixture {
 
   // =================================================================================================
   // GATE 1: Cross-Contract Permissionless Drain Prevention (BridgeGuardQuorum3of5 x NftGatedTreasuryLock)
@@ -268,11 +181,12 @@ class AdversarialSixGateAuditSpec extends AnyFunSuite {
 
     val rotatedBox = goodRotCand.toBox(DummyTxId, 0.toShort)
     val hClaim     = h0 + 10 + 262_800
+    val payoutDigest = WotsPlus.randomBytes(32, 3005L)
     val heirClaimCand = new ErgoBoxCandidate(
       500L * OneErg, tree, hClaim, Colls.fromItems(tok(nft)),
-      Map(R4 -> ByteArrayConstant(ownTree.root), R5 -> ByteArrayConstant(heir2Tree.root), R6 -> IntArrayConstant(Array(1, 1, 1, h0 + 10, hClaim + 21_600)), R7 -> ByteArrayConstant(WotsPlus.randomBytes(32, 3005L)))
+      Map(R4 -> ByteArrayConstant(ownTree.root), R5 -> ByteArrayConstant(heir2Tree.root), R6 -> IntArrayConstant(Array(1, 1, 1, h0 + 10, hClaim + 21_600)), R7 -> ByteArrayConstant(payoutDigest))
     )
-    val heir2Sig = heir2Tree.signOutputs(0, WotsPlus.outputsDigest(IndexedSeq(heirClaimCand)))
+    val heir2Sig = heir2Tree.signOutputs(0, WotsPlus.heirClaimDigest(nft, 0, payoutDigest))
     val heir2Ext = ContextExtension(Map(0.toByte -> ByteArrayConstant(heir2Sig.rAndSig), 1.toByte -> ByteArrayConstant(heir2Sig.authPathFlat), 2.toByte -> ByteArrayConstant(Array(1.toByte, 0.toByte))))
     assert(verifySingle(rotatedBox, IndexedSeq(heirClaimCand), hClaim, heir2Ext).get._1, "Freshly rotated heir2 must be able to claim using leaf #0")
   }
@@ -475,4 +389,95 @@ class AdversarialSixGateAuditSpec extends AnyFunSuite {
       info(f"[AVL SCALING | Dynamic DAO L1-128 ] guardians=$nMembers%5d | avlProofs=${bundle.avlProofsPacked.length}%4d B | totalExt=${extBytes(ext)}%4d B | cost=$cost%5d")
     }
   }
+}
+
+trait VaultReductionFixture {
+
+  protected val CostLimit: Long       = 1_000_000L
+  protected val OneErg: Long          = 1_000_000_000L
+  protected val DummyTxId: ModifierId = bytesToId(WotsPlus.randomBytes(32, 20261129L))
+
+  protected def tok(nft: Array[Byte]): (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
+
+  protected def preHeader(h: Int): CPreHeader =
+    CPreHeader(
+      version = 3.toByte,
+      parentId = WotsPlus.randomBytes(32, h.toLong).toColl,
+      timestamp = 1764200000000L + h.toLong * 120_000L,
+      nBits = 19857408L,
+      height = h,
+      minerPk = CGroupElement(CryptoConstants.dlogGroup.generator),
+      votes = Array[Byte](0, 0, 0).toColl
+    )
+
+  protected def p2pkTree(): ErgoTree =
+    ErgoTree.fromProposition(
+      ErgoTree.defaultHeaderWithVersion(VersionContext.V6SoftForkVersion),
+      DLogProverInput.random().publicImage
+    )
+
+  protected def extBytes(ext: ContextExtension): Int = {
+    val w = SigmaSerializer.startWriter()
+    ContextExtension.serializer.serialize(ext, w)
+    w.toBytes.length
+  }
+
+  protected def boxSerializedSize(box: ErgoBox): Int = {
+    val w = SigmaSerializer.startWriter()
+    ErgoBox.sigmaSerializer.serialize(box, w)
+    w.toBytes.length
+  }
+
+  protected def verifyMulti(
+      inputs: IndexedSeq[ErgoBox],
+      exts: IndexedSeq[ContextExtension],
+      outputs: IndexedSeq[ErgoBoxCandidate],
+      height: Int,
+      secrets: Seq[DLogProverInput] = Seq.empty
+  ): Try[(Boolean, IndexedSeq[Long])] = Try {
+    VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
+      val utx = new UnsignedErgoLikeTransaction(
+        inputs.zip(exts).map { case (b, e) => new UnsignedInput(b.id, e) },
+        IndexedSeq.empty,
+        outputs
+      )
+      def ctxFor(tx: ErgoLikeTransactionTemplate[_ <: UnsignedInput], idx: Int) =
+        new ErgoLikeContext(
+          AvlTreeData.dummy,
+          Colls.emptyColl[Header],
+          preHeader(height),
+          IndexedSeq.empty,
+          inputs,
+          tx,
+          idx,
+          exts(idx),
+          ValidationRules.currentSettings,
+          CostLimit,
+          0L,
+          VersionContext.V6SoftForkVersion
+        )
+      val prover   = new SigmaPropProver(secrets)
+      val verifier = new SigmaPropVerifier() { override type CTX = ErgoLikeContext }
+      val prs = inputs.indices.map { i =>
+        val res = prover.prove(inputs(i).ergoTree, ctxFor(utx, i), utx.messageToSign).get
+        ProverResult(res.proof, exts(i))
+      }
+      val stx = utx.toSigned(prs)
+      val res = inputs.indices.map(i => verifier.verify(inputs(i).ergoTree, ctxFor(stx, i), prs(i), stx.messageToSign).get)
+      (res.forall(_._1), res.map(_._2))
+    }
+  }
+
+  protected def verifySingle(
+      inputBox: ErgoBox,
+      outputs: IndexedSeq[ErgoBoxCandidate],
+      height: Int,
+      ext: ContextExtension = ContextExtension.empty,
+      secrets: Seq[DLogProverInput] = Seq.empty
+  ): Try[(Boolean, Long)] =
+    verifyMulti(IndexedSeq(inputBox), IndexedSeq(ext), outputs, height, secrets).map { case (ok, costs) => (ok, costs.head) }
+
+  protected def assertRejected(res: Try[(Boolean, _)], label: String): Unit =
+    assert(!res.map(_._1).getOrElse(false), s"SECURITY FAILURE [$label]: unexpectedly verified true ($res)")
+
 }

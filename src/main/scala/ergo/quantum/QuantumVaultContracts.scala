@@ -48,7 +48,7 @@ object QuantumVaultContracts {
   /**
     * Compile ErgoScript under Sigma v6 (treeVersion = 3, size bit + segregated constants).
     */
-  def compileV6(source: String, env: ScriptEnv = Map.empty): (ErgoTree, Array[Byte]) = {
+  def compileV6(source: String, env: ScriptEnv = Map.empty): (ErgoTree, Array[Byte]) = this.synchronized {
     VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
       implicit val IR: CompiletimeIRContext = new CompiletimeIRContext
       val compiler = SigmaCompiler(ErgoAddressEncoder.MainnetNetworkPrefix)
@@ -170,6 +170,7 @@ object QuantumVaultContracts {
       |  val armedCommitment   = SELF.R6[Coll[Byte]].get
       |  val revealAfterHeight = SELF.R7[Int].get
       |  val spendNonce        = SELF.R8[Int].get
+      |  val bonded = SELF.R9[Long].isDefined && SELF.R9[Long].get >= 0L && SELF.value - SELF.R9[Long].get >= antiGriefBond
       |
       |  val hasSuccessor = OUTPUTS.size > 0
       |  val succ = if (hasSuccessor) OUTPUTS(0) else SELF
@@ -193,12 +194,13 @@ object QuantumVaultContracts {
       |    state == 0 &&
       |    succSchemaDefined &&
       |    succ.tokens == SELF.tokens &&
-      |    succ.value >= SELF.value + antiGriefBond &&
+      |    succ.creationInfo._1 >= HEIGHT - 5 &&
+      |    succ.value - SELF.value >= antiGriefBond &&
       |    succ.R4[Coll[Byte]].get == secretHash &&
       |    succ.R5[Int].get == 1 &&
       |    succ.R6[Coll[Byte]].get.size == 32 &&
-      |    succ.R7[Int].get >= HEIGHT + minDelay &&
-      |    succ.R7[Int].get <= HEIGHT + minDelay + 5 &&
+      |    succ.R7[Int].get >= HEIGHT.toLong + minDelay &&
+      |    succ.R7[Int].get <= HEIGHT.toLong + minDelay + 5 &&
       |    succ.R8[Int].get == spendNonce &&
       |    succ.R9[Long].get == SELF.value
       |
@@ -207,7 +209,7 @@ object QuantumVaultContracts {
       |    getVar[Coll[Byte]](0).isDefined &&
       |    getVar[Byte](1).isDefined
       |
-      |  val isReveal = if (hasSelfNft && state == 1 && HEIGHT >= revealAfterHeight && hasRevealVars) {
+      |  val isReveal = if (hasSelfNft && state == 1 && bonded && HEIGHT >= revealAfterHeight && HEIGHT.toLong < revealAfterHeight.toLong + revealWindow && hasRevealVars) {
       |    val secretS    = getVar[Coll[Byte]](0).get
       |    val isTerminal = getVar[Byte](1).get
       |
@@ -245,8 +247,9 @@ object QuantumVaultContracts {
       |  // Transition 3: Armed (1) -> Timeout Slash back to Idle (0); vault captures unrevealed bond
       |  val isTimeoutSlash =
       |    hasSelfNft &&
-      |    state == 1 &&
-      |    HEIGHT >= revealAfterHeight + revealWindow &&
+      |    state == 1 && bonded &&
+      |    HEIGHT.toLong >= revealAfterHeight.toLong + revealWindow + 10L &&
+      |    succ.creationInfo._1 >= HEIGHT - 5 &&
       |    succSchemaDefined &&
       |    succ.tokens == SELF.tokens &&
       |    succ.value >= SELF.value &&
@@ -426,6 +429,7 @@ object QuantumVaultContracts {
        |
        |  // Branch 1: Everyday Arm (Resting 0 -> TimelockedWithdrawal 1) via proveDlog(hotOwnerPk)
        |  val isHotArm =
+       |    succ.creationInfo._1 >= HEIGHT - 5 &&
        |    hasSelfNft &&
        |    nonInfinityPk &&
        |    state == 0 &&
@@ -436,8 +440,8 @@ object QuantumVaultContracts {
        |    succ.R5[Int].get == 1 &&
        |    succ.R6[Int].get == leafIndex &&
        |    succ.R7[Coll[Byte]].get == merkleRoot &&
-       |    succ.R8[Int].get >= HEIGHT + timelockDelay &&
-       |    succ.R8[Int].get <= HEIGHT + timelockDelay + 5 &&
+       |    succ.R8[Int].get >= HEIGHT.toLong + timelockDelay &&
+       |    succ.R8[Int].get <= HEIGHT.toLong + timelockDelay + 5 &&
        |    succ.R9[Coll[Byte]].get.size == 32
        |
        |  // Branch 2: Complete Timelocked Withdrawal after HEIGHT >= unlockHeight via proveDlog(hotOwnerPk)
@@ -455,7 +459,7 @@ object QuantumVaultContracts {
        |      succ.R8[Int].get == 0 &&
        |      succ.R9[Coll[Byte]].get.size == 0
        |    } else {
-       |      true
+       |      OUTPUTS.forall({ (b: Box) => b.tokens.forall({ (t: (Coll[Byte], Long)) => t._1 != vaultNftId }) })
        |    }
        |    digestOk && succValidIfPresent
        |  } else {
@@ -651,20 +655,23 @@ object QuantumVaultContracts {
   //       var 3: Coll[Byte] meta = Coll(gA.toByte, gB.toByte, gC.toByte, isTerminal)
   //   INPUTS(1): NftGatedTreasuryLockScript (pure asset vault - zero hardcoded keys!)
   //
-  //   CRITICAL CROSS-CONTRACT INVARIANT: Because an untouched Rosen-style Lock Box authorizes
-  //   spending whenever `guardNftId` appears in INPUTS, ANY permissionless branch on the Guard
-  //   Sign Box MUST strictly enforce `INPUTS.size == 1` so no external Lock Box can ever be
-  //   co-spent without a 3-of-5 WOTS+ quorum!
+  //   The guard's permissionless refresh requires a single input. The treasury separately
+  //   checks guard age because consensus can collect storage rent independently.
   // =================================================================================================
-  val NftGatedTreasuryLockScript: String =
-    """{
-      |  val guardAuthorized = INPUTS.exists({ (b: Box) =>
-      |    b.tokens.size > 0 &&
-      |    b.tokens(0)._1 == guardNftId &&
-      |    b.tokens(0)._2 == 1L
-      |  })
-      |  sigmaProp(guardAuthorized)
-      |}""".stripMargin
+  val NftGatedTreasuryLockScript: String = nftGatedTreasuryLockScript(pinGuardScript = false)
+
+  def nftGatedTreasuryLockScript(pinGuardScript: Boolean): String = {
+    val scriptCheck = if (pinGuardScript) "blake2b256(b.propositionBytes) == guardScriptHash &&" else ""
+    s"""{
+       |  val guardAuthorized = INPUTS.exists({ (b: Box) =>
+       |    b.tokens.size > 0 &&
+       |    HEIGHT - b.creationInfo._1 < 1051200 &&
+       |    $scriptCheck b.tokens(0)._1 == guardNftId &&
+       |    b.tokens(0)._2 == 1L
+       |  })
+       |  sigmaProp(guardAuthorized)
+       |}""".stripMargin
+  }
 
   def bridgeGuardQuorum3of5Script(tier: WotsPlus.SecurityTier): String = {
     val n        = tier.hashLen
@@ -693,8 +700,7 @@ object QuantumVaultContracts {
        |    succ.R5[Coll[Int]].isDefined
        |
        |  // Branch 1: Permissionless SOLO Storage-Rent Refresh (strictly INPUTS.size == 1!)
-       |  // Enforcing INPUTS.size == 1 guarantees no untouched external NftGatedTreasuryLock box
-       |  // (which checks INPUTS.exists(has guardNftId)) can EVER be co-spent without 3-of-5 WOTS+ sigs.
+       |  // The solo refresh checks input count. The treasury separately enforces guard age.
        |  // Self-funds <= 0.002 ERG miner fee once every ~3 years (788,400 blocks) with zero keys burned.
        |  val isSoloRentRefresh =
        |    hasSelfNft &&
@@ -1295,7 +1301,7 @@ object QuantumVaultContracts {
 
     s"""{
        |  val hasSelfNft =
-       |    SELF.tokens.size > 0 &&
+       |    SELF.tokens.size == 1 &&
        |    SELF.tokens(0)._1 == vaultNftId &&
        |    SELF.tokens(0)._2 == 1L
        |
@@ -1338,14 +1344,20 @@ object QuantumVaultContracts {
        |    succ.R7[Coll[Byte]].get == bobPropHash
        |
        |  // Branch 0: Value-Neutral Storage-Rent Refresh (Open status == 0 only, >= 3yr age, succ.value == SELF.value)
-       |  // Enforcing strict value equality guarantees a 3-year rent refresh never reduces channel capacity
-       |  // below already co-signed off-chain balance commitments (miner fee is paid by an optional 2nd input).
+       |  // An optional bare P2PK input pays the fee and receives its own change.
+       |  val isBareP2PK = { (p: Coll[Byte]) =>
+       |    (p.size == 36 && p(0) >= 0 && p(0) <= 3 && p(1) == 8 && p(2) == -51) ||
+       |    (p.size == 37 && p(0) >= 8 && p(0) <= 11 && p(1) == 35 && p(2) == 8 && p(3) == -51)
+       |  }
        |  val isSoloRentRefresh =
        |    hasSelfNft &&
        |    stateShapeOk &&
        |    status == 0 &&
-       |    INPUTS.size <= 2 &&
+       |    INPUTS(0).id == SELF.id &&
+       |    (INPUTS.size == 1 || (INPUTS.size == 2 && isBareP2PK(INPUTS(1).propositionBytes))) &&
        |    OUTPUTS.size <= 3 &&
+       |    (OUTPUTS.size < 2 || blake2b256(OUTPUTS(1).propositionBytes) == minerFeePropHash) &&
+       |    (OUTPUTS.size < 3 || (INPUTS.size == 2 && OUTPUTS(2).propositionBytes == INPUTS(1).propositionBytes)) &&
        |    HEIGHT >= SELF.creationInfo._1 + storageRentRefreshAge &&
        |    succIdentityPreserved &&
        |    succ.creationInfo._1 >= HEIGHT - 5 &&
@@ -1355,24 +1367,17 @@ object QuantumVaultContracts {
        |    succ.R9[Coll[Long]].get == chBals
        |
        |  // Branch 1: Permissionless Timeout Finalize (Contested status == 1 && HEIGHT >= deadline, ZERO sigs!)
-       |  val isTimeoutFinalize = if (hasSelfNft && stateShapeOk && status == 1 && HEIGHT >= deadline) {
-       |    if (claimedA > 0L && claimedB > 0L) {
-       |      OUTPUTS.size >= 2 &&
-       |      blake2b256(OUTPUTS(0).propositionBytes) == alicePropHash &&
-       |      OUTPUTS(0).value >= claimedA &&
-       |      blake2b256(OUTPUTS(1).propositionBytes) == bobPropHash &&
-       |      OUTPUTS(1).value >= claimedB
-       |    } else if (claimedA > 0L && claimedB == 0L) {
-       |      OUTPUTS.size >= 1 &&
-       |      blake2b256(OUTPUTS(0).propositionBytes) == alicePropHash &&
-       |      OUTPUTS(0).value >= claimedA
-       |    } else if (claimedA == 0L && claimedB > 0L) {
-       |      OUTPUTS.size >= 1 &&
-       |      blake2b256(OUTPUTS(0).propositionBytes) == bobPropHash &&
-       |      OUTPUTS(0).value >= claimedB
-       |    } else {
-       |      false
-       |    }
+       |  val isTimeoutFinalize = if (hasSelfNft && stateShapeOk && status == 1 && HEIGHT >= deadline && INPUTS(0).id == SELF.id && hasSucc &&
+       |      succ.R4[Coll[Byte]].isDefined && succ.R4[Coll[Byte]].get == SELF.id &&
+       |      OUTPUTS.forall({ (b: Box) => b.tokens.forall({ (t: (Coll[Byte], Long)) => t._1 != vaultNftId }) })) {
+       |    val exactAllocation = claimedA >= 0L && claimedA <= SELF.value && claimedB == SELF.value - claimedA
+       |    val alicePaid = claimedA == 0L || (blake2b256(succ.propositionBytes) == alicePropHash && succ.value >= claimedA)
+       |    val bobPaid = if (claimedB == 0L) true else if (claimedA == 0L || OUTPUTS.size >= 2) {
+       |      val bobOut = if (claimedA > 0L) OUTPUTS(1) else succ
+       |      bobOut.R4[Coll[Byte]].isDefined && bobOut.R4[Coll[Byte]].get == SELF.id &&
+       |      blake2b256(bobOut.propositionBytes) == bobPropHash && bobOut.value >= claimedB
+       |    } else false
+       |    exactAllocation && alicePaid && bobPaid
        |  } else {
        |    false
        |  }
@@ -1413,17 +1418,17 @@ object QuantumVaultContracts {
        |          aliceBal >= 0L &&
        |          bobBal >= 0L &&
        |          aliceBal <= SELF.value &&
-       |          bobBal <= SELF.value - aliceBal &&
-       |          (aliceBal + bobBal) > 0L
+       |          bobBal == SELF.value - aliceBal
        |        succIdentityPreserved &&
-       |        succ.value >= SELF.value &&
+       |        succ.value == SELF.value &&
+       |        succ.creationInfo._1 >= HEIGHT - 5 &&
        |        balsValid &&
        |        nextState.size == 3 &&
        |        nextBals.size == 2 &&
        |        nextState(0) == 1 &&
        |        nextState(1) == seqLong.toInt &&
-       |        nextState(2) >= HEIGHT + contestPeriod &&
-       |        nextState(2) <= HEIGHT + contestPeriod + 5 &&
+       |        nextState(2) >= HEIGHT.toLong + contestPeriod &&
+       |        nextState(2) <= HEIGHT.toLong + contestPeriod + 5 &&
        |        nextBals(0) == aliceBal &&
        |        nextBals(1) == bobBal
        |      } else {
@@ -1480,7 +1485,7 @@ object QuantumVaultContracts {
   //     rent refreshers can NEVER accidentally or maliciously block legitimate heirs!
   //   - After `inactivityTimeout` blocks of owner silence (e.g., ~1 year = 262,800 blocks), the
   //     designated PQ heir (signerSlot = 1) initiates a Claim entering a `gracePeriod` veto window
-  //     (e.g., ~30 days = 21,600 blocks, tightly bounded `[HEIGHT + gracePeriod, HEIGHT + gracePeriod + 5]`).
+  //     (e.g., ~30 days = 21,600 blocks, tightly bounded `[HEIGHT.toLong + gracePeriod, HEIGHT.toLong + gracePeriod + 5]`).
   //   - Once `HEIGHT >= claimUnlockHeight` with no owner veto, ANYONE finalizes the committed
   //     inheritance distribution (`outsDigest == pendingHeirOutputsDigest`) with ZERO signatures!
   //
@@ -1495,7 +1500,7 @@ object QuantumVaultContracts {
   //   var 1: Coll[Byte] pathFlat (treeDepth * n bytes Merkle path)
   //   var 2: Coll[Byte] meta     = Coll(roleMode, isTerminal)
   //     roleMode 0: Owner Spend / Heartbeat / Will Update / Instant Heir-Claim Veto (from status 0 OR 1!)
-  //     roleMode 1: Heir Initiate Claim (status 0 -> 1 after HEIGHT >= lastCheckInHeight + inactivityTimeout)
+  //     roleMode 1: Heir Initiate Claim (status 0 -> 1 after HEIGHT.toLong >= lastCheckInHeight.toLong + inactivityTimeout)
   // =================================================================================================
   def pqInheritanceVaultScript(tier: WotsPlus.SecurityTier): String = {
     val n        = tier.hashLen
@@ -1580,7 +1585,7 @@ object QuantumVaultContracts {
        |      val isTerminal = meta(1)
        |
        |      val isOwnerAction = roleMode == 0.toByte && (status == 0 || status == 1)
-       |      val isHeirClaim   = roleMode == 1.toByte && isTerminal == 0.toByte && status == 0 && HEIGHT >= lastCheckInHeight + inactivityTimeout
+       |      val isHeirClaim   = roleMode == 1.toByte && isTerminal == 0.toByte && status == 0 && HEIGHT.toLong >= lastCheckInHeight.toLong + inactivityTimeout
        |
        |      val continuationOk = if (isOwnerAction) {
        |        if (isTerminal == 1.toByte) {
@@ -1596,7 +1601,7 @@ object QuantumVaultContracts {
        |          nextSt(0) == 0 &&
        |          nextSt(1) == ownerLeafIdx + 1 &&
        |          nextSt(2) == (if (heirRotated) 0 else heirLeafIdx) &&
-       |          nextSt(3) >= HEIGHT - 5 &&
+       |          nextSt(3) >= lastCheckInHeight &&
        |          nextSt(3) <= HEIGHT &&
        |          nextSt(4) == 0 &&
        |          succ.R7[Coll[Byte]].get.size == 0
@@ -1606,7 +1611,8 @@ object QuantumVaultContracts {
        |      } else if (isHeirClaim) {
        |        val nextSt = if (succCoreOk) succ.R6[Coll[Int]].get else Coll[Int]()
        |        succCoreOk &&
-       |        heirLeafIdx + 1 < maxLeaves &&
+       |        heirLeafIdx >= 0 && heirLeafIdx < maxLeaves &&
+       |        succ.creationInfo._1 >= HEIGHT - 5 &&
        |        succ.tokens == SELF.tokens &&
        |        succ.value >= SELF.value &&
        |        succ.R4[Coll[Byte]].get == ownerRoot &&
@@ -1616,15 +1622,17 @@ object QuantumVaultContracts {
        |        nextSt(1) == ownerLeafIdx &&
        |        nextSt(2) == heirLeafIdx + 1 &&
        |        nextSt(3) == lastCheckInHeight &&
-       |        nextSt(4) >= HEIGHT + gracePeriod &&
-       |        nextSt(4) <= HEIGHT + gracePeriod + 5 &&
+       |        nextSt(4) >= HEIGHT.toLong + gracePeriod &&
+       |        nextSt(4) <= HEIGHT.toLong + gracePeriod + 5 &&
        |        succ.R7[Coll[Byte]].get.size == 32
        |      } else {
        |        false
        |      }
        |
        |      if (continuationOk) {
-       |        val outsDigest = OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |        val outsDigest = if (isHeirClaim) {
+       |          blake2b256(heirClaimTag ++ vaultNftId ++ longToByteArray(heirLeafIdx.toLong) ++ succ.R7[Coll[Byte]].get)
+       |        } else OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
        |          blake2b256(acc ++ b.bytesWithoutRef)
        |        })
        |        val wSignerSlot   = if (isOwnerAction) 0.toByte else 1.toByte
@@ -1781,7 +1789,11 @@ object QuantumVaultContracts {
       gracePeriod: Int = 21_600,        // ~30 days owner veto grace window
       storageRentRefreshAge: Int = DefaultStorageRentAge
   ): ScriptEnv = {
+    import sigma.Extensions.ArrayOps
+    requireDelay(inactivityTimeout)
+    requireDelay(gracePeriod)
     wotsEnv(vaultNftId, treeDepth, storageRentRefreshAge) ++ Map(
+      "heirClaimTag"      -> CAnyValue(WotsPlus.HeirClaimTag.toColl),
       "inactivityTimeout" -> CAnyValue(inactivityTimeout),
       "gracePeriod"       -> CAnyValue(gracePeriod)
     )
@@ -1794,6 +1806,7 @@ object QuantumVaultContracts {
       storageRentRefreshAge: Int = DefaultStorageRentAge
   ): ScriptEnv = {
     import sigma.Extensions.ArrayOps
+    requireDelay(contestPeriod)
     wotsEnv(channelNftId, treeDepth, storageRentRefreshAge) ++ Map(
       "contestPeriod"   -> CAnyValue(contestPeriod),
       "channelStateTag" -> CAnyValue(WotsPlus.ChannelStateTag.toColl)
@@ -1808,8 +1821,18 @@ object QuantumVaultContracts {
     )
   }
 
+  private def requireDelay(blocks: Int): Unit =
+    require(blocks > 0 && blocks <= Int.MaxValue - 10, "Delay outside supported range")
+
+  def nftGatedLockEnv(guardNftId: Array[Byte], guardScriptHash: Array[Byte]): ScriptEnv = {
+    import sigma.Extensions.ArrayOps
+    require(guardScriptHash.length == 32)
+    nftGatedLockEnv(guardNftId) + ("guardScriptHash" -> CAnyValue(guardScriptHash.toColl))
+  }
+
   def nftGatedLockEnv(guardNftId: Array[Byte]): ScriptEnv = {
     import sigma.Extensions.ArrayOps
+    require(guardNftId.length == 32)
     Map("guardNftId" -> CAnyValue(guardNftId.toColl))
   }
 
@@ -1821,6 +1844,10 @@ object QuantumVaultContracts {
       storageRentRefreshAge: Int = DefaultStorageRentAge
   ): ScriptEnv = {
     import sigma.Extensions.ArrayOps
+    require(vaultNftId.length == 32)
+    requireDelay(minDelay)
+    requireDelay(revealWindow)
+    require(antiGriefBond > 0L && antiGriefBond <= 97739925L * 1000000000L)
     require(
       storageRentRefreshAge > 0 && storageRentRefreshAge < ConsensusStoragePeriod,
       s"storageRentRefreshAge must be in 1..${ConsensusStoragePeriod - 1}, got $storageRentRefreshAge"
@@ -1847,6 +1874,8 @@ object QuantumVaultContracts {
       storageRentRefreshAge > 0 && storageRentRefreshAge < ConsensusStoragePeriod,
       s"storageRentRefreshAge must be in 1..${ConsensusStoragePeriod - 1}, got $storageRentRefreshAge"
     )
+    require(vaultNftId.length == 32)
+    require(treeDepth >= 1 && treeDepth <= 16)
     val levels = (0 until treeDepth).toArray
     Map(
       "vaultNftId"            -> CAnyValue(vaultNftId.toColl),
@@ -1865,6 +1894,8 @@ object QuantumVaultContracts {
       treeDepth: Int,
       timelockDelay: Int = 720,
       storageRentRefreshAge: Int = DefaultStorageRentAge
-  ): ScriptEnv =
+  ): ScriptEnv = {
+    requireDelay(timelockDelay)
     wotsEnv(vaultNftId, treeDepth, storageRentRefreshAge) + ("timelockDelay" -> CAnyValue(timelockDelay))
+  }
 }

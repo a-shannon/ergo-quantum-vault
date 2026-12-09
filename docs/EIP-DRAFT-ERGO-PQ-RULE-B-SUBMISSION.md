@@ -1,12 +1,12 @@
-# EIP-XXXX: Rule B (`ergo-pq/v1`) Unified Post-Quantum Key Derivation and Wallet Descriptor Standard
+# EIP-0055: Rule B (`ergo-pq/v1`) Unified Post-Quantum Key Derivation and Wallet Descriptor Standard
 
 * Author: A. Shannon
-* Status: Proposed (Submission-Ready Draft; EIP Number Pending Upstream Assignment)
-* Created: 2026-12-09
-* License: CC0-1.0
+* Status: Proposed (Submitted as [ergoplatform/eips#112](https://github.com/ergoplatform/eips/pull/112))
+* Created: 09-Dec-2026
+* License: CC0
 * Forking: not needed
 * Category: Standards Track (Wallet / Application Layer)
-* Discussions-To: ErgoForum topics `#5385` and `#5447`
+* Discussions-To: https://www.ergoforum.org/t/5385, https://www.ergoforum.org/t/5447
 
 ---
 
@@ -44,6 +44,8 @@ This proposal standardizes **Rule B (`ergo-pq/v1`)**:
 ---
 
 ## Specification
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHOULD", and "MAY" in this document are to be interpreted as described in RFC 2119.
 
 ### 1. BIP39 Seed Normalization
 
@@ -135,6 +137,31 @@ Any future scheme requiring more than 64 bytes MUST define a separately versione
 
 Every standardized `schemeId` MUST freeze its hash function, byte width `n`, Winternitz parameter `w`, tree depth, tweak encoding, and signed message digest format. Altering any cryptographic parameter requires allocating a new `schemeId`.
 
+#### 6.1 Frozen Parameters for Schemes 1 and 3
+
+Scheme `2` freezes all cryptographic parameters directly by reference to NIST FIPS 205 (`SLH-DSA-SHA2-128s`, pure mode, empty context) seeded by `expand(leaf(account, 2, 0, index), "slh-dsa-sha2-128s", 48)`.
+
+Schemes `1` and `3` share the following frozen Blake2b-256 WOTS+ public commitment helper (`H = Blake2b-256` per RFC 7693, `n = 32` bytes, Winternitz base `w = 16`, `15` hash steps per chain, `64` message chains + `3` checksum chains = `67` total chains):
+
+```text
+referenceWotsCommit(secret, pkSeed, prefix):
+  for c in 0..66:
+    x = H(secret || byte(c))
+    for s in 0..14:
+      x = H(pkSeed || prefix || byte(c) || byte(s) || x)
+    end[c] = x
+  return H(pkSeed || end[0] || end[1] || ... || end[66])
+```
+
+- **Scheme `1` (Sign-Once WOTS+ Flag-Vault):**
+  - `secret = leaf(account, 1, 0, index)`, `pkSeed = leaf(account, 1, 1, index)`, `prefix = empty (0 bytes)`.
+  - `expectedCommitmentHex = hex(referenceWotsCommit(secret, pkSeed, empty))` (32 bytes / 64 hex chars).
+  - For inline ErgoTree parameterization (Section 7 Rule 2), flag-vault descriptors MAY specify `schemeParams` containing `flagNftId` (64-hex singleton flag NFT ID) and `backstopHeight` (positive 32-bit block height).
+- **Scheme `3` (Rotating 8-Leaf Key Schedule):**
+  - `pkSeed = leaf(account, 3, 1, 0)`, depth `3` (`8` leaves indexed `i in 0..7`).
+  - For each `i in 0..7`: `secret_i = leaf(account, 3, 0, i)`, `commit_i = referenceWotsCommit(secret_i, pkSeed, byte(i))`, and `leafHash_i = H(commit_i)`.
+  - Compute the 3-level binary Merkle root over `[leafHash_0 .. leafHash_7]` via pairwise `parent = H(left || right)` (`4 -> 2 -> 1` nodes); `expectedMerkleRootHex = hex(root)` (32 bytes / 64 hex chars).
+
 ### 7. Canonical Wallet Descriptor Envelope (`ergo-pq-descriptor/v1`)
 
 Seed-only recovery cannot reconstruct two pieces of non-secret vault state:
@@ -174,13 +201,15 @@ Conforming wallets SHOULD export and import the following non-secret JSON envelo
 #### Mandatory Verification Rules on Import and Funding
 
 1. **Strict Schema Validation (Necessary but NOT Sufficient):**
-   - Reject non-object JSON values, unrecognized `format` / `ruleVersion` / `network`, unassigned `schemeId` (`0` or `4..99`), non-integer or out-of-range `account`/`index` (`>= 2^31`), non-boolean `stateful` or `isStubWrapped`, omitted or invalid `vaultNftId`, non-object `schemeParams`, or missing `schemeParams` on experimental `schemeId` `100..255`.
-   - Enforce mutual exclusion across key-material fields: exactly one of `expectedMerkleRootHex`, `expectedCommitmentHex`, or `expectedPublicKeyHex` MUST be non-null (omitted unused key-material fields MAY be treated as `null` for v1 compatibility), matching the active scheme's exact hex width:
-     - Scheme `1`: 64-hex `expectedCommitmentHex`.
-     - Scheme `2`: 64-hex `expectedPublicKeyHex`, `stateful = false`, `vaultNftId = null`, `highWaterLeafIndex = null`.
-     - Scheme `3`: 64-hex `expectedMerkleRootHex`.
-     - Experimental Scheme `100`: string `schemeParams.tier` in `{"L1-128", "L3-192", "L5-256"}` with matching `32`/`48`/`64`-hex `expectedMerkleRootHex`.
-   - For non-stub descriptors (`isStubWrapped = false`), `verifierVarId`, `verifierAstBytesHex`, and `verifierAstHashHex` MUST all be explicitly `null`.
+   - Reject non-plain JSON objects or objects with unsafe prototype keys (`__proto__`, `constructor`, `prototype`), unrecognized `format` / `ruleVersion` / `network`, non-integer or out-of-range `schemeId` (MUST be an integer in `1..255`) or unassigned `schemeId` (`4..99`), non-integer or out-of-range `account`/`index` (MUST be integers in `0 .. 2^31 - 1`), non-boolean `stateful` or `isStubWrapped`, invalid `vaultNftId` (MUST be `null` or 64-hex), invalid `expectedErgoTreeHashHex` (MUST be 64-hex), or non-null `schemeParams` that is not a plain object or contains unsafe keys.
+   - Enforce `highWaterLeafIndex` consistency with `stateful`: when `stateful = true`, `highWaterLeafIndex` MUST be an integer in `0 .. 2^31 - 1`; when `stateful = false`, `highWaterLeafIndex` MUST be `null`.
+   - Enforce mutual exclusion across key-material fields: exactly one of `expectedMerkleRootHex`, `expectedCommitmentHex`, or `expectedPublicKeyHex` MUST be non-null (omitted unused key-material fields MAY be treated as `null` for v1 compatibility), together with exact per-scheme schema constraints:
+     - Scheme `1`: `stateful = true`, 64-hex `expectedCommitmentHex`.
+     - Scheme `2`: `stateful = false`, `vaultNftId = null`, `highWaterLeafIndex = null`, 64-hex `expectedPublicKeyHex`.
+     - Scheme `3`: `stateful = true`, `index = 0`, `highWaterLeafIndex <= 8`, 64-hex `expectedMerkleRootHex`.
+     - Experimental Scheme `100`: `stateful = true`, non-null 64-hex `vaultNftId`, non-empty plain `schemeParams` with string `vaultType` in `{"single-device-hash", "hybrid-escape", "multi-device-avl", "fixed-dao", "dynamic-dao", "bridge-guard", "inheritance", "eltoo"}`, string `tier` in `{"L1-128", "L3-192", "L5-256"}` with matching `32`/`48`/`64`-hex `expectedMerkleRootHex`, integer `treeDepth` in `1..16`, and `highWaterLeafIndex <= 2^treeDepth`.
+     - Experimental Schemes `101..255`: non-empty plain `schemeParams`, plus key material matching either a `32`/`48`/`64`-hex `expectedMerkleRootHex`, a `64`-hex `expectedCommitmentHex`, or a `64`-hex `expectedPublicKeyHex`.
+   - For stub-wrapped descriptors (`isStubWrapped = true`), schema validation MUST verify integer `verifierVarId` in `0..126` (tightened to `4..126` by Rule 2 below), non-empty even-length hex `verifierAstBytesHex`, 64-hex `verifierAstHashHex`, and `blake2b256(verifierAstBytes) == verifierAstHashHex`. For non-stub descriptors (`isStubWrapped = false`), `verifierVarId`, `verifierAstBytesHex`, and `verifierAstHashHex` MUST all be explicitly `null`.
 2. **Independent Script-Hash and Stub Reconstruction (Mandatory Section 7 Authentication):**
    - Schema validation alone NEVER authorizes funding or import.
    - Before funding or importing an **inline** descriptor, the wallet MUST independently derive the fully parameterized `ErgoTree` for the intended scheme, parameters, and network, and verify `blake2b256(ergoTree) == expectedErgoTreeHashHex`.
@@ -215,7 +244,7 @@ Rule B is 100% additive at the wallet/application layer. Existing EIP-3 (`m/44'/
 ## Security Considerations
 
 1. **Depth-3 `xpub` isolation:** Compromising an exported EIP-3 `m/44'/429'/account'` `xpub` (even under Shor's algorithm) provides no direct derivation path to `HMAC-SHA512("ergo-pq/v1", S)` (though an exposed `xpub` remains an offline dictionary-testing oracle against low-entropy mnemonics).
-2. **Emergency break-glass boundary:** Because `S` roots both classical EIP-3 keys and Rule B PQ keys, no emergency recovery protocol may ever disclose `S` in plaintext on chain. Any ZK-free commit-reveal fallback must disclose at most the hardened coin-level classical node `m/44'/429'`.
+2. **Emergency break-glass boundary:** Because `S` roots both classical EIP-3 keys and Rule B PQ keys, no emergency recovery protocol MAY disclose `S` in plaintext on chain. Any ZK-free commit-reveal fallback MUST disclose at most the hardened coin-level classical node `m/44'/429'`.
 3. **Hardware wallet verification boundary:** While `ledger-secure-sdk` (`include/os_seed.h`) exposes `os_perso_derive_node_with_seed_key` / `os_derive_bip32_with_seed_no_throw` accepting `HDW_ED25519_SLIP10` with a custom seed key, physical on-device verification remains required to confirm Bolos app-manifest path-whitelisting policy for `429'` under `"ergo-pq/v1"`.
 4. **Mnemonic entropy boundary:** A 12-word mnemonic without an additional secret passphrase supplies 128 bits of entropy (idealized single-target Grover work on the order of `2^64`). High-value post-quantum migrations SHOULD consider a fresh 24-word (256-bit) mnemonic rather than reusing a weak or historically exposed 12-word seed.
 5. **Cross-network one-time key reuse hazard:** The Rule B path `pq/429'/account'/scheme'/use'/index'` is network-agnostic, and `"network"` in `ergo-pq-descriptor/v1` is metadata only. Schemes without on-chain `vaultNftId` or `networkPrefix` domain separation (such as Schemes `1` and `3`) derive identical one-time keys on Testnet and Mainnet. Wallets and users **MUST NOT** reuse a Mainnet mnemonic on Testnet for any stateful/one-time Rule B scheme.
@@ -224,10 +253,11 @@ Rule B is 100% additive at the wallet/application layer. Existing EIP-3 (`m/44'/
 
 ## Reference Implementations
 
-All reference artifacts are open source in `https://github.com/a-shannon/ergo-quantum-vault`:
+All reference artifacts are open source in [`a-shannon/ergo-quantum-vault`](https://github.com/a-shannon/ergo-quantum-vault) (submitted upstream as [`ergoplatform/eips#112`](https://github.com/ergoplatform/eips/pull/112), verified at commit [`6c4e5ba`](https://github.com/a-shannon/ergo-quantum-vault/tree/6c4e5ba)). Note: in the pinned reference library at `6c4e5ba`, the returned verification scope labels (`section-5-full-authenticated`, `section-5-stub-binding-only`, `section-5-rejected`) and JSON schema note refer to Section 5 of the repository's original draft layout, which corresponds directly to Section 7 of this EIP.
 
 - **Scala / JVM:** `src/main/scala/ergo/quantum/RuleBKeyDerivation.scala` (`sbt --error "run export-rule-b-vectors"`)
 - **Zero-Dependency ESM + TypeScript Library (Rule B + Full Section 7 Import Verifier):** `scripts/ergo-pq-rule-b.mjs` and `scripts/ergo-pq-rule-b.d.ts`
+- **SDK Verification Test Suite:** `scripts/test-rule-b-sdk.mjs`
 - **Cross-Language CI Verifier:** `scripts/verify-rule-b-vectors.mjs`
 - **Machine-Readable Vector Pack:** `docs/rule-b-test-vectors.json`
 

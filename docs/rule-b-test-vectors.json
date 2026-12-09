@@ -1,0 +1,412 @@
+{
+  "specVersion": "ergo-pq/v1",
+  "descriptorFormat": "ergo-pq-descriptor/v1",
+  "domainKeyAscii": "ergo-pq/v1",
+  "coinType": 429,
+  "vectorSets": [
+    {
+      "id": "bip39-abandon-empty",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      "passphrase": "",
+      "bip39SeedHex": "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4",
+      "rootKeyHex": "6fb665e5d01fa298da3586ac1d91c97396920acc43b1661f82d3dd64af8d6a3a",
+      "rootChainCodeHex": "0a352cd486403761c37992c7131ec9cc20618a1352c63431ff13de3bc3f3121c",
+      "path429KeyHex": "968c40d14d85695e0b5c4b67c45502823d0d335161f9ae2386a07e1fa1840fcb",
+      "path429ChainCodeHex": "b15f2a2433d6e5dcd43fea2b4e3ff3b4ba110339b0ab6180aa1e972e36996953",
+      "path429Account0KeyHex": "f629f5c3c4f943e3dbd2001fdd28399de9d274bbca97a602e4a0a31a98a7c085",
+      "path429Account0ChainCodeHex": "f5646588bb5ffa50de95012446cc0ed859fa4315e8bd594cae399f771a98df52",
+      "scheme1": {
+        "leaf_0_1_0_0_hex": "814126ba88dbcd6ffc6ba0e71bb0d816b977bd0c055fac1b945267d5b80bd8e5",
+        "leaf_0_1_1_0_hex": "5d8910702c7736f13675dc8658905481e402c082f390ea3890f2546120bbd14c",
+        "vault0CommitmentHex": "e0c3312f15ca107b405ebfc24c1f569aab90f6b21eab7f95f96c84e94feaa66e"
+      },
+      "scheme2": {
+        "leaf_0_2_0_0_hex": "4c3ed6f350b8d9d6f772f15ca6239096daed02cdb51e94315d443f58be66e87f",
+        "expandLabel": "slh-dsa-sha2-128s",
+        "expand48Hex": "9b1a103a2e727a557cb3d321f9c36b88dad9242c9c88ab350739cfb78d7ca9f8f8739c94ad3953a3f21d4760a2a7d3e1",
+        "slhDsaSha2_128sPkHex": "f8739c94ad3953a3f21d4760a2a7d3e1d9afa52fcb69614b9f6b7979fc227c69",
+        "leaf_1_2_0_0_hex": "2aa3b88c699e55b854b8689e8d88692442f2a392b940ca61e2ce3305e69e4a50",
+        "account1Expand48Hex": "4a2bff1e651357023b33fec4b65dc8c8bd7cc44194145de3956a4f40279f64ebe9765bd9b44c3954ea2276c379c1ebf5"
+      },
+      "scheme3": {
+        "pkSeed_0_3_1_0_hex": "4027434952d0f0a9cea0efeba2f6394ec51563881fcec1315b380d422e1bf41e",
+        "leaves_0_3_0_0_to_7_hex": [
+        "8ad7ba84a3abc62b9bbc47fe77c6347f8975671bb82fc61ce1bbdbbda53b44e4",
+        "757f0445a03672eb89976835280c26b729415c80cdaaaa5abdb2f6f59608920f",
+        "ff3e89d9c8c660ca722ea751bdbcd50c3cda22871f2d01b08e40ecd6b5836d66",
+        "f6f1c8d18a63e8a7d716d1233186d0745c6a9b91776e96f7f8791d756e359e99",
+        "162e122f774bd6c6780d576b13359e1d13ba5a447e435e6aae49ab0b494186d9",
+        "54a8a2789aadce0624624cf176380db9f884829938e4c15fe6796dcad79fb039",
+        "d0efbae719d8c7acde64b502ab8e034a9f7a86870b1803865896221060425fe0",
+        "b934ce37a229044d1749c03fa8c1d7216e2c9d62a4438aa800fb993cad1b8f05"
+        ],
+        "scheduleRootHex": "eae2740a929f626e61901dae348d8e2f2d26bd0199436f6eca84c303a99bfb88"
+      },
+      "scheme100Provisional": {
+        "vault0SeedHex": "75256aecc8a5118ae40e53121c1aaa29707bdbbb9b7ec6af1a567e29dd1e5c11",
+        "vault1SeedHex": "960c07ea6cfc8749d2ae3c800bf0affe360e296f64ad7b0449821dbd9e28b727"
+      }
+    },
+    {
+      "id": "bip39-abandon-trezor",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      "passphrase": "TREZOR",
+      "bip39SeedHex": "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04",
+      "rootKeyHex": "156557b3f0d46fc4c500dd11935e987c15bdfc82453a8e76ffa465f0ae6955ca",
+      "rootChainCodeHex": "c2bf6b4ef85078bcadaca7df59c1e36cee9509c0a490a8ad541f0286eae304de",
+      "leaf_0_2_0_0_hex": "eaf695bac441039a3794477e4161f6ff628949d5dbca0159fad72fe8500572d1",
+      "expand48Hex": "a33785bf1ffd9cbf27796c2f07f6cb1ed16a58ccf5bfc0fc6494524e9d1296b30c0e98600475c3f5f3f57d2b7521ace9"
+    },
+    {
+      "id": "bip39-abandon-nfkd-passphrase",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      "passphraseNfc": "caf\u00e9",
+      "passphraseNfd": "cafe\u0301",
+      "bip39SeedHex": "af8bbd2566df7b69d926f2b09dfdbd75db6c994a3399b2cc65f928d63e3fd4e61218ee0d15f8c810be4d45e66d47b43c15a5cc753976b1666912377ff7ae9818",
+      "rootKeyHex": "57879a8c7fad21856e39fad6682f7f95fa35c839f25a80464bd5a6e4c63d5a7b",
+      "rootChainCodeHex": "047afa52975b373540dceab0a75c949dfe19542a0783142c24cd19a31c6b6e3b",
+      "leaf_0_2_0_0_hex": "c3141830ffdb2da97d491b49da656780da2c9810a424f34c3f8fc1039e9fce71"
+    }
+  ],
+  "descriptorSchemaNote": "Schema/syntax-only test cases (placeholder expectedErgoTreeHashHex values). Production wallet import MUST independently derive and authenticate expectedErgoTreeHashHex and reconstruct stub ErgoTree per Section 5.",
+  "descriptorSchemaCases": [
+    {
+      "id": "valid-scheme-2-stateless-slhdsa",
+      "expectedSchemaValid": true,
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 2,
+        "account": 0,
+        "index": 0,
+        "stateful": false,
+        "vaultNftId": null,
+        "expectedMerkleRootHex": null,
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": "f8739c94ad3953a3f21d4760a2a7d3e1d9afa52fcb69614b9f6b7979fc227c69",
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000002",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": null
+      }
+    },
+    {
+      "id": "valid-scheme-1-wots-flag-vault",
+      "expectedSchemaValid": true,
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 1,
+        "schemeParams": {
+          "flagNftId": "1111111111111111111111111111111111111111111111111111111111111111",
+          "backstopHeight": 2500000
+        },
+        "account": 0,
+        "index": 0,
+        "stateful": true,
+        "vaultNftId": null,
+        "expectedMerkleRootHex": null,
+        "expectedCommitmentHex": "e0c3312f15ca107b405ebfc24c1f569aab90f6b21eab7f95f96c84e94feaa66e",
+        "expectedPublicKeyHex": null,
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000001",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": 0
+      }
+    },
+    {
+      "id": "valid-scheme-100-stub-wrapped",
+      "expectedSchemaValid": true,
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 100,
+        "schemeParams": {
+          "vaultType": "single-device-hash",
+          "tier": "L5-256",
+          "treeDepth": 10
+        },
+        "account": 0,
+        "index": 0,
+        "stateful": true,
+        "vaultNftId": "2222222222222222222222222222222222222222222222222222222222222222",
+        "expectedMerkleRootHex": "3333333333333333333333333333333333333333333333333333333333333333",
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": null,
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000003",
+        "isStubWrapped": true,
+        "verifierVarId": 7,
+        "verifierAstBytesHex": "10010400d17300",
+        "verifierAstHashHex": "a01d30f6052c354458c473338aeba5c3719ca1467d5898b9a38c62cd2a011f3c",
+        "highWaterLeafIndex": 0
+      }
+    },
+    {
+      "id": "invalid-scheme-2-stateful-true",
+      "expectedSchemaValid": false,
+      "reason": "Scheme 2 (SLH-DSA) must have stateful=false and vaultNftId=null",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 2,
+        "account": 0,
+        "index": 0,
+        "stateful": true,
+        "vaultNftId": null,
+        "expectedMerkleRootHex": null,
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": "f8739c94ad3953a3f21d4760a2a7d3e1d9afa52fcb69614b9f6b7979fc227c69",
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000002",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": 0
+      }
+    },
+    {
+      "id": "invalid-mutual-exclusion-conflict",
+      "expectedSchemaValid": false,
+      "reason": "Key-material fields (expectedPublicKeyHex vs expectedCommitmentHex) are mutually exclusive",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 2,
+        "account": 0,
+        "index": 0,
+        "stateful": false,
+        "vaultNftId": null,
+        "expectedMerkleRootHex": null,
+        "expectedCommitmentHex": "e0c3312f15ca107b405ebfc24c1f569aab90f6b21eab7f95f96c84e94feaa66e",
+        "expectedPublicKeyHex": "f8739c94ad3953a3f21d4760a2a7d3e1d9afa52fcb69614b9f6b7979fc227c69",
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000002",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": null
+      }
+    },
+    {
+      "id": "invalid-scheme-100-missing-scheme-params",
+      "expectedSchemaValid": false,
+      "reason": "Experimental schemeId 100..255 requires schemeParams",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 100,
+        "account": 0,
+        "index": 0,
+        "stateful": true,
+        "vaultNftId": "2222222222222222222222222222222222222222222222222222222222222222",
+        "expectedMerkleRootHex": "3333333333333333333333333333333333333333333333333333333333333333",
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": null,
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000003",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": 0
+      }
+    },
+    {
+      "id": "invalid-reserved-scheme-id",
+      "expectedSchemaValid": false,
+      "reason": "Reserved unassigned schemeId 4..99 must be rejected",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 50,
+        "account": 0,
+        "index": 0,
+        "stateful": false,
+        "vaultNftId": null,
+        "expectedMerkleRootHex": null,
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": "f8739c94ad3953a3f21d4760a2a7d3e1d9afa52fcb69614b9f6b7979fc227c69",
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000002",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": null
+      }
+    },
+    {
+      "id": "invalid-account-exceeds-hardened-range",
+      "expectedSchemaValid": false,
+      "reason": "Account and index must be strictly < 2^31 (0x80000000)",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 2,
+        "account": 2147483648,
+        "index": 0,
+        "stateful": false,
+        "vaultNftId": null,
+        "expectedMerkleRootHex": null,
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": "f8739c94ad3953a3f21d4760a2a7d3e1d9afa52fcb69614b9f6b7979fc227c69",
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000002",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": null
+      }
+    },
+    {
+      "id": "invalid-scheme-100-tier-root-width-mismatch",
+      "expectedSchemaValid": false,
+      "reason": "Scheme 100 L5-256 requires a 64-hex (32-byte) Merkle root, not 32-hex",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 100,
+        "schemeParams": {
+          "vaultType": "single-device-hash",
+          "tier": "L5-256",
+          "treeDepth": 10
+        },
+        "account": 0,
+        "index": 0,
+        "stateful": true,
+        "vaultNftId": "2222222222222222222222222222222222222222222222222222222222222222",
+        "expectedMerkleRootHex": "33333333333333333333333333333333",
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": null,
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000003",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": 0
+      }
+    },
+    {
+      "id": "invalid-stub-malformed-ast-hex",
+      "expectedSchemaValid": false,
+      "reason": "Non-hex verifierAstBytesHex must fail closed instead of decoding as zero bytes",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 100,
+        "schemeParams": {
+          "vaultType": "single-device-hash",
+          "tier": "L5-256",
+          "treeDepth": 10
+        },
+        "account": 0,
+        "index": 0,
+        "stateful": true,
+        "vaultNftId": "2222222222222222222222222222222222222222222222222222222222222222",
+        "expectedMerkleRootHex": "3333333333333333333333333333333333333333333333333333333333333333",
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": null,
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000003",
+        "isStubWrapped": true,
+        "verifierVarId": 7,
+        "verifierAstBytesHex": "zz",
+        "verifierAstHashHex": "03170a2e7597b7b7e3d84c05391d139a62b157e78786d8c082f29dcf4c111314",
+        "highWaterLeafIndex": 0
+      }
+    },
+    {
+      "id": "invalid-stub-odd-ast-hex",
+      "expectedSchemaValid": false,
+      "reason": "Odd-length verifierAstBytesHex must return ok=false rather than throwing",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 100,
+        "schemeParams": {
+          "vaultType": "single-device-hash",
+          "tier": "L5-256",
+          "treeDepth": 10
+        },
+        "account": 0,
+        "index": 0,
+        "stateful": true,
+        "vaultNftId": "2222222222222222222222222222222222222222222222222222222222222222",
+        "expectedMerkleRootHex": "3333333333333333333333333333333333333333333333333333333333333333",
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": null,
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000003",
+        "isStubWrapped": true,
+        "verifierVarId": 7,
+        "verifierAstBytesHex": "10a",
+        "verifierAstHashHex": "a01d30f6052c354458c473338aeba5c3719ca1467d5898b9a38c62cd2a011f3c",
+        "highWaterLeafIndex": 0
+      }
+    },
+    {
+      "id": "invalid-stub-discriminator-non-boolean",
+      "expectedSchemaValid": false,
+      "reason": "String-typed isStubWrapped must be rejected rather than falling through to non-stub branch",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 2,
+        "account": 0,
+        "index": 0,
+        "stateful": false,
+        "vaultNftId": null,
+        "expectedMerkleRootHex": null,
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": "f8739c94ad3953a3f21d4760a2a7d3e1d9afa52fcb69614b9f6b7979fc227c69",
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000002",
+        "isStubWrapped": "true",
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": null
+      }
+    },
+    {
+      "id": "invalid-scheme-100-tier-non-string",
+      "expectedSchemaValid": false,
+      "reason": "Array-typed schemeParams.tier must be rejected rather than coerced via JS property lookup",
+      "descriptor": {
+        "format": "ergo-pq-descriptor/v1",
+        "ruleVersion": "ergo-pq/v1",
+        "network": "mainnet",
+        "schemeId": 100,
+        "schemeParams": {
+          "vaultType": "single-device-hash",
+          "tier": ["L5-256"],
+          "treeDepth": 10
+        },
+        "account": 0,
+        "index": 0,
+        "stateful": true,
+        "vaultNftId": "2222222222222222222222222222222222222222222222222222222222222222",
+        "expectedMerkleRootHex": "3333333333333333333333333333333333333333333333333333333333333333",
+        "expectedCommitmentHex": null,
+        "expectedPublicKeyHex": null,
+        "expectedErgoTreeHashHex": "0000000000000000000000000000000000000000000000000000000000000003",
+        "isStubWrapped": false,
+        "verifierVarId": null,
+        "verifierAstBytesHex": null,
+        "verifierAstHashHex": null,
+        "highWaterLeafIndex": 0
+      }
+    }
+  ]
+}

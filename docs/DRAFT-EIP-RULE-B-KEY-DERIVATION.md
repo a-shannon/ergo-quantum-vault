@@ -104,6 +104,21 @@ Mnemonic: `"abandon abandon abandon abandon abandon abandon abandon abandon aban
   (final 16 bytes `f8739c94ad3953a3f21d4760a2a7d3e1` = `PK.seed` prefix of `#5385` Post #1 `slh pk`)
 - Scheme 3 schedule root: `eae2740a929f626e61901dae348d8e2f2d26bd0199436f6eca84c303a99bfb88`
 
+### 4.1 Machine-Readable Wallet Test Pack & Zero-Dependency JS Verifier
+
+To let Ergo wallet teams (Nautilus, Satergo, Minotaur, Fleet SDK, hardware signers) integrate Rule B directly into CI without manual hex scraping, the complete pure-ASCII JSON vector pack is maintained at `docs/rule-b-test-vectors.json` alongside a zero-dependency Node.js (`node:crypto` + `docs/ergo-pq-blake2b.js`) reference verifier at `scripts/verify-rule-b-vectors.mjs` (which independently computes every Rule B derivation vector and the full 32-byte FIPS 205 `SLH-DSA-SHA2-128s` public key `f8739c94...c69` via `node:crypto` SHA-256):
+
+- **Vector sets covered (`3` sets):**
+  1. `bip39-abandon-empty` (`passphrase = ""`): full 64-byte `bip39SeedHex`, `root.key`, `root.chainCode`, intermediate hardened nodes (`pq/429'`, `pq/429'/0'`), Scheme `1` (`leaf(0,1,0,0)`, `leaf(0,1,1,0)`, `vault0CommitmentHex`), Scheme `2` (`leaf(0,2,0,0)`, `expand48Hex`, full `32 B` FIPS 205 `SLH-DSA-SHA2-128s` public key `f8739c94...c69`, plus `account = 1` separation), Scheme `3` (`pkSeed`, all `8` leaves, `scheduleRootHex`), and provisional Scheme `100` (`vault0`, `vault1`).
+  2. `bip39-abandon-trezor` (`passphrase = "TREZOR"`): standard BIP39 passphrase seed + Rule B root + Scheme `2` derivation.
+  3. `bip39-abandon-nfkd-passphrase` (`passphraseNfc` `U+00E9` vs `passphraseNfd` `e + U+0301`): verifies identical BIP39 NFKD normalization across Scala/JVM and JavaScript/Node.js.
+- **`ergo-pq-descriptor/v1` schema-only validation cases (`13` cases, `validateDescriptorSchemaV1`):** `3` schema-valid cases (Scheme `2` stateless SLH-DSA, Scheme `1` WOTS+ flag-vault, and stub-wrapped Scheme `100`) and `10` negative rejections (`stateful = true` on Scheme `2`, mutually exclusive key-material conflict, experimental `schemeId = 100` missing `schemeParams`, reserved `schemeId = 50`, `account` exceeding hardened range `0..2^31 - 1`, Scheme `100` tier/Merkle-root width mismatch, malformed stub AST hex, odd-length stub AST hex, non-boolean `isStubWrapped`, and non-string `schemeParams.tier`). `validateDescriptorSchemaV1` returns `{ ok, scope: "schema-only" }` and checks strict JSON types, syntax, scheme allocation, hardened bounds, key-material mutual exclusion, and stub hash formatting only; full Section 5 wallet import MUST still independently derive and authenticate `expectedErgoTreeHashHex` and reconstruct any stub ErgoTree from the authenticated template.
+- **Reproducible parity command (run in CI):**
+  ```bash
+  sbt --error "run export-rule-b-vectors" > rule-b-live.json
+  node scripts/verify-rule-b-vectors.mjs docs/rule-b-test-vectors.json rule-b-live.json
+  ```
+
 ---
 
 ## 5. Canonical Wallet Descriptor Envelope (`ergo-pq-descriptor/v1`)

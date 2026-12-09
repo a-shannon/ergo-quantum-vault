@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Compile and run all 32 deterministic Sigma v6 tests across 9 suites (v2-hardened)
+      - name: Compile and run all 40 deterministic Sigma v6 & PQ benchmark tests across 11 suites (v2-hardened)
         run: sbt test
 
       - name: Run live CLI demo
@@ -51,3 +51,13 @@ jobs:
             node scripts/verify-js-tx-sdk.mjs "/tmp/fix-$tier.json" "/tmp/js-tx-$tier.json"
             sbt --error "run verify-js-tx /tmp/fix-$tier.json /tmp/js-tx-$tier.json"
           done
+
+      - name: Verify 100% bit-exact JS <-> Scala Rule B (#5385) derivation vectors & JS schema-only descriptor cases
+        run: |
+          sbt --error "run export-rule-b-vectors" > /tmp/ci-rule-b.json
+          node scripts/verify-rule-b-vectors.mjs docs/rule-b-test-vectors.json /tmp/ci-rule-b.json
+
+      - name: Smoke-test community SLH-DSA-SHA2-128s node benchmark CLI (Discourse + Locale.ROOT JSON)
+        run: |
+          sbt --error "run bench-slhdsa-node --quick --json" > /tmp/ci-slh-bench.json
+          node -e "const fs = require('fs'); const raw = fs.readFileSync('/tmp/ci-slh-bench.json', 'utf8'); const r = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); if (r.exactMax3823Fingerprint !== 408779535 || r.rows.length !== 8) { console.error(r); process.exit(1); } console.log('BENCH_CLI_CI_OK', r.selectedBackend, r.exactMax3823Fingerprint);"

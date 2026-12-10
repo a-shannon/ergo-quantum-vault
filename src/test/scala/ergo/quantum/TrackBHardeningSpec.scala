@@ -18,6 +18,40 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
   private val tier = WotsPlus.L1_128
   private val height = 100000
 
+  private def perInputVerdicts(
+      inputs: IndexedSeq[ErgoBox],
+      exts: IndexedSeq[ContextExtension],
+      outputs: IndexedSeq[ErgoBoxCandidate],
+      h: Int
+  ): IndexedSeq[Boolean] =
+    sigma.VersionContext.withVersions(sigma.VersionContext.V6SoftForkVersion, sigma.VersionContext.V6SoftForkVersion) {
+      val utx = new UnsignedErgoLikeTransaction(
+        inputs.zip(exts).map { case (b, e) => new UnsignedInput(b.id, e) },
+        IndexedSeq.empty,
+        outputs
+      )
+      val prs = exts.map(e => sigma.interpreter.ProverResult(Array.emptyByteArray, e))
+      val stx = utx.toSigned(prs)
+      val verifier = new SigmaPropVerifier() { override type CTX = ErgoLikeContext }
+      inputs.indices.map { i =>
+        val ctx = new ErgoLikeContext(
+          sigma.data.AvlTreeData.dummy,
+          Colls.emptyColl[sigma.Header],
+          preHeader(h),
+          IndexedSeq.empty,
+          inputs,
+          stx,
+          i,
+          exts(i),
+          org.ergoplatform.validation.ValidationRules.currentSettings,
+          CostLimit,
+          0L,
+          sigma.VersionContext.V6SoftForkVersion
+        )
+        verifier.verify(inputs(i).ergoTree, ctx, prs(i), stx.messageToSign).get._1
+      }
+    }
+
   test("Compiled 64-byte wrappers preserve both context variable references") {
     for (id <- Seq(4, 7, 42, 126)) {
       val hex = f"$id%02x"
@@ -190,6 +224,23 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
     assertRejected(verifySingle(bobOnly, IndexedSeq(bobReceipt(contested.id)), height + 20), "Bob receipt identifies another channel")
     val extraBob = state(1, 0, height + 20, 0, 10 * OneErg, height, 10 * OneErg, extra).toBox(DummyTxId, 0)
     assertRejected(verifySingle(extraBob, IndexedSeq(bobReceipt(extraBob.id)), height + 20), "Timeout channel inventory")
+
+    val nft2 = nft.reverse
+    val tree2 = compileV6(pqEltooChannelScript(tier), pqEltooChannelEnv(nft2, 2, 20))._1
+    val chA = bobOnly
+    val chB = new ErgoBoxCandidate(10 * OneErg, tree2, height, Colls.fromItems(tok(nft2)), Map(
+      R4 -> ByteArrayConstant(alice.root), R5 -> ByteArrayConstant(bob.root),
+      R6 -> ByteArrayConstant(Blake2b256.hash(payA.bytes)), R7 -> ByteArrayConstant(Blake2b256.hash(payB.bytes)),
+      R8 -> IntArrayConstant(Array(1, 0, height + 20)), R9 -> LongArrayConstant(Array(0L, 10 * OneErg)))).toBox(DummyTxId, 1)
+    assert(verifySingle(chB, IndexedSeq(bobReceipt(chB.id)), height + 20).get._1)
+    val twoInputs = IndexedSeq(chA, chB)
+    val twoExts = IndexedSeq.fill(2)(ContextExtension.empty)
+    val sharedOuts = IndexedSeq(bobReceipt(chA.id), new ErgoBoxCandidate(10 * OneErg, payA, height + 20))
+    assertRejected(verifyMulti(twoInputs, twoExts, sharedOuts, height + 20), "Two-channel shared receipt double satisfaction")
+    assert(perInputVerdicts(twoInputs, twoExts, sharedOuts, height + 20) == IndexedSeq(true, false))
+    val distinctOuts = IndexedSeq(bobReceipt(chA.id), bobReceipt(chB.id))
+    assertRejected(verifyMulti(twoInputs, twoExts, distinctOuts, height + 20), "Two-channel distinct receipts co-spend")
+    assert(perInputVerdicts(twoInputs, twoExts, distinctOuts, height + 20) == IndexedSeq(true, false))
   }
 
   test("Multi-device spend and rent refresh carry an ordinary token alongside the singleton") {
@@ -272,25 +323,39 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
   test("Hybrid hot-arm dates its successor and hot execution commits to an NFT disposition") {
     val sk = sigmastate.crypto.DLogProtocol.DLogProverInput.random()
     val pk = sigma.data.CGroupElement(sk.publicImage.value)
-    val tree = compileV6(hybridTimelockVetoVaultScript(tier), hybridVaultEnv(nft, 2, 10))._1
     val assets = Colls.fromItems(tok(nft))
-    val root = Array.fill[Byte](tier.hashLen)(1)
-    def box(mode: Int, created: Int, pending: Array[Byte]) = new ErgoBoxCandidate(OneErg, tree, created, assets,
-      Map(R4 -> GroupElementConstant(pk), R5 -> IntConstant(mode), R6 -> IntConstant(0), R7 -> ByteArrayConstant(root),
-        R8 -> IntConstant(if (mode == 0) 0 else height + 10), R9 -> ByteArrayConstant(pending)))
-    val resting = box(0, height - 10, Array.emptyByteArray).toBox(DummyTxId, 0)
     val recipient = p2pkTree()
-    val burned = IndexedSeq(new ErgoBoxCandidate(OneErg, recipient, height + 10))
-    val rolled = IndexedSeq(box(0, height + 10, Array.emptyByteArray))
-    val missingState = IndexedSeq(new ErgoBoxCandidate(OneErg, recipient, height + 10, assets))
-    val reordered = IndexedSeq(new ErgoBoxCandidate(OneErg, tree, height + 10,
-      Colls.fromItems(tok(nft.reverse), tok(nft)), rolled.head.additionalRegisters))
-    for ((outs, accepted) <- Seq((burned, true), (rolled, true), (missingState, false), (reordered, false))) {
-      val digest = WotsPlus.outputsDigest(outs)
-      val armed = box(1, height, digest)
-      assert(verifySingle(resting, IndexedSeq(armed), height, secrets = Seq(sk)).get._1)
-      assertRejected(verifySingle(resting, IndexedSeq(box(1, height - 6, digest)), height, secrets = Seq(sk)), "Stale hot arm")
-      assert(verifySingle(armed.toBox(DummyTxId, 0), outs, height + 10, secrets = Seq(sk)).map(_._1).getOrElse(false) == accepted)
+    for (t <- Seq(WotsPlus.L1_128, WotsPlus.L5_256)) {
+      val tree = compileV6(hybridTimelockVetoVaultScript(t), hybridVaultEnv(nft, 2, 10))._1
+      val root = Array.fill[Byte](t.hashLen)(1)
+      def box(mode: Int, created: Int, pending: Array[Byte]) = new ErgoBoxCandidate(OneErg, tree, created, assets,
+        Map(R4 -> GroupElementConstant(pk), R5 -> IntConstant(mode), R6 -> IntConstant(0), R7 -> ByteArrayConstant(root),
+          R8 -> IntConstant(if (mode == 0) 0 else height + 10), R9 -> ByteArrayConstant(pending)))
+      val resting = box(0, height - 10, Array.emptyByteArray).toBox(DummyTxId, 0)
+      val burned = IndexedSeq(new ErgoBoxCandidate(OneErg, recipient, height + 10))
+      val rolled = IndexedSeq(box(0, height + 10, Array.emptyByteArray))
+      val missingState = IndexedSeq(new ErgoBoxCandidate(OneErg, recipient, height + 10, assets))
+      val reordered = IndexedSeq(new ErgoBoxCandidate(OneErg, tree, height + 10,
+        Colls.fromItems(tok(nft.reverse), tok(nft)), rolled.head.additionalRegisters))
+      val displacedOut1P2pk = IndexedSeq(
+        new ErgoBoxCandidate(OneErg / 2, recipient, height + 10),
+        new ErgoBoxCandidate(OneErg / 2, recipient, height + 10, assets))
+      val displacedOut1Vault = IndexedSeq(
+        new ErgoBoxCandidate(OneErg / 2, recipient, height + 10),
+        new ErgoBoxCandidate(OneErg / 2, tree, height + 10, assets, rolled.head.additionalRegisters))
+      for ((outs, accepted) <- Seq(
+          (burned, true),
+          (rolled, true),
+          (missingState, false),
+          (reordered, false),
+          (displacedOut1P2pk, false),
+          (displacedOut1Vault, false))) {
+        val digest = WotsPlus.outputsDigest(outs)
+        val armed = box(1, height, digest)
+        assert(verifySingle(resting, IndexedSeq(armed), height, secrets = Seq(sk)).get._1)
+        assertRejected(verifySingle(resting, IndexedSeq(box(1, height - 6, digest)), height, secrets = Seq(sk)), "Stale hot arm")
+        assert(verifySingle(armed.toBox(DummyTxId, 0), outs, height + 10, secrets = Seq(sk)).map(_._1).getOrElse(false) == accepted)
+      }
     }
   }
 

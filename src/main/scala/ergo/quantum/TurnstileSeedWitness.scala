@@ -27,8 +27,11 @@ import javax.crypto.spec.SecretKeySpec
   *     `#1627` BIP32 derivation rules (`Profile 0` and `Profile 1`).
   *   - Records four explicit proposed deviations / extensions relative to Rev 5 (documented in
   *     `docs/TURNSTILE-PROOF-OF-SEED-STARK-DESIGN.md` Section 2.3):
-  *       1. Provisional `Profile 2` (`pathTag = 2`, legacy root `m`), NOT yet admitted in Rev 5
-  *          pending a pinned `ergoplatform/ergo` `usePreEip3Derivation = true` reference vector.
+  *       1. Source-pinned `Profile 2` (`pathTag = 2`, 2019 `usePreEip3Derivation = true`: master
+  *          root `m` at `index = 0` and non-hardened sequential children `m/1, m/2, ...` at
+  *          `index >= 1`, with upstream `m` and `m/1` vectors pinned from `ergoplatform/ergo@c1a69f65`
+  *          `DerivationPathSpec` alongside `ExtendedSecretKeySpec` `#1627` vectors in the same repo),
+  *          proposed for admission into Rev 5 (not yet admitted in Rev 5 Section 4.4).
   *       2. Multi-chunk `EIP-0045` `ContextExtension` transport (`4-5` x `65,535 B` chunks) as
   *          the separately specified compatible carrier required by Rev 5 Section 4.4 (deviating
   *          from Rev 5 Section 4.1's `65,535 B` single-input limit).
@@ -52,7 +55,18 @@ object TurnstileSeedWitness {
 
   final val PathTagCanonicalPadded: Byte = 0.toByte
   final val PathTagPre1627Compact: Byte  = 1.toByte
-  final val PathTagLegacyRootM: Byte     = 2.toByte
+  /**
+    * 2019 Ergo Node `usePreEip3Derivation = true` profile (`sigmastate-interpreter@baa61031` SDK
+    * definitions `wallet.Constants.preEip3DerivationPath = m/1` and `DerivationPath.nextPath`,
+    * consumed by `ergoplatform/ergo@c1a69f65` `ErgoWalletSupport.scala`):
+    *   - `account = 0, change = 0, index = 0` -> master root `m` (unlock address #0 / default change)
+    *   - `account = 0, change = 0, index = k` (`k >= 1`) -> non-hardened single-edge child `m/k`
+    *     (`m/1, m/2, m/3, ...`).
+    * Non-hardened `m/k` hashes the 33-byte compressed master public key and is immune to `#1627`.
+    */
+  final val PathTagPreEip3Legacy: Byte   = 2.toByte
+  /** Backward-compatible alias for `PathTagPreEip3Legacy`. */
+  final val PathTagLegacyRootM: Byte     = PathTagPreEip3Legacy
 
   final val MaxBatchKeys: Int = 64
   final val HardenedBit: Int  = 0x80000000
@@ -94,8 +108,8 @@ object TurnstileSeedWitness {
         Left(s"Account ($account) and index ($index) must be in 0..2^31-1")
       } else if (change != 0.toByte && change != 1.toByte) {
         Left(s"Change must be 0 or 1, got $change")
-      } else if (pathTag == PathTagLegacyRootM && (account != 0 || change != 0.toByte || index != 0)) {
-        Left("Legacy root m profile requires account=0, change=0, index=0")
+      } else if (pathTag == PathTagPreEip3Legacy && (account != 0 || change != 0.toByte)) {
+        Left("Pre-EIP-3 profile (pathTag=2) requires account=0 and change=0 (index=0 for m, index>=1 for m/index)")
       } else {
         Right(())
       }
@@ -314,12 +328,19 @@ object TurnstileSeedWitness {
     } yield kAcc
   }
 
-  /** Derive a complete Ergo leaf node for any supported Lane 3 profile (0, 1, or provisional 2). */
+  /** Derive a complete Ergo leaf node for any supported Lane 3 profile (0, 1, or proposed 2). */
   def deriveLeafNode(seed64: Array[Byte], spec: Lane3LeafSpec): Either[String, Bip32Node] = {
     if (spec == null) return Left("Leaf spec is null")
     spec.validate.flatMap { _ =>
-      if (spec.pathTag == PathTagLegacyRootM) {
-        deriveMaster(seed64)
+      if (spec.pathTag == PathTagPreEip3Legacy) {
+        if (spec.index == 0) {
+          deriveMaster(seed64)
+        } else {
+          for {
+            m     <- deriveMaster(seed64)
+            child <- deriveNonHardenedChild(m, spec.index)
+          } yield child
+        }
       } else {
         for {
           acc <- deriveAccountNode(seed64, spec.pathTag, spec.account)
@@ -659,10 +680,12 @@ object TurnstileSeedWitness {
       mnemonicOver128Bytes: Boolean = false
   ): CircuitWorkload = {
     require(leaves != null && leaves.nonEmpty && leaves.size <= MaxBatchKeys, s"Batch size must be in 1..$MaxBatchKeys")
+    require(leaves.distinct.size == leaves.size, "Duplicate leaf specs in workload batch")
     leaves.foreach(l => require(l != null && l.validate.isRight, s"Invalid leaf spec: $l"))
 
-    val bip44Leaves = leaves.filter(_.pathTag != PathTagLegacyRootM)
-    val hasRootM    = leaves.exists(_.pathTag == PathTagLegacyRootM)
+    val bip44Leaves        = leaves.filter(_.pathTag != PathTagPreEip3Legacy)
+    val hasPreEip3Root     = leaves.exists(l => l.pathTag == PathTagPreEip3Legacy && l.index == 0)
+    val preEip3ChildLeaves = leaves.filter(l => l.pathTag == PathTagPreEip3Legacy && l.index > 0)
 
     val distinctProfiles = bip44Leaves.map(_.pathTag).distinct.size
     val distinctAccounts = bip44Leaves.map(l => (l.pathTag, l.account)).distinct.size
@@ -673,35 +696,43 @@ object TurnstileSeedWitness {
     val pbkdf2Naive     = if (includePbkdf2Mnemonic) 8192L + keyPrehashExtra else 0L
 
     // Depth 0 -> 44' uses ser256(k_master) under BOTH Profile 0 and Profile 1, so 44' is shared.
-    val bip32Midstate =
-      if (bip44Leaves.isEmpty) {
-        2L // master constant-key HMAC only
-      } else {
-        2L + // master ("Bitcoin seed", constant key)
-        4L + // 44' (c_master, 1 use: 2 setup + 2 eval)
+    // Any pre-EIP-3 children m/k (k >= 1) also key HMAC-SHA512 by c_master, sharing the c_master midstate setup with 44'.
+    val masterChildEvals = (if (bip44Leaves.nonEmpty) 1L else 0L) + preEip3ChildLeaves.size.toLong
+    val masterChildMidstate =
+      if (masterChildEvals == 0L) 0L
+      else 2L + 2L * masterChildEvals
+
+    val bip44SubtreeMidstate =
+      if (bip44Leaves.isEmpty) 0L
+      else {
         (2L + 2L * distinctProfiles.toLong) + // 429' (shared c_44: 2 setup + 2 * profiles)
         (2L * distinctProfiles.toLong + 2L * distinctAccounts.toLong) + // account' (per-profile c_429)
         (2L * distinctAccounts.toLong + 2L * distinctChanges.toLong) +  // change (per-account c_acc)
         (2L * distinctChanges.toLong + 2L * bip44Leaves.size.toLong)    // index (per-change c_ch)
       }
 
-    val bip32Naive =
-      if (bip44Leaves.isEmpty) {
-        4L // master only
-      } else {
-        4L * (1L + 1L + distinctProfiles.toLong + distinctAccounts.toLong + distinctChanges.toLong + bip44Leaves.size.toLong)
-      }
+    val bip32Midstate = 2L + masterChildMidstate + bip44SubtreeMidstate
+
+    val bip44SubtreeNaive =
+      if (bip44Leaves.isEmpty) 0L
+      else 4L * (distinctProfiles.toLong + distinctAccounts.toLong + distinctChanges.toLong + bip44Leaves.size.toLong)
+
+    val bip32Naive = 4L * (1L + masterChildEvals) + bip44SubtreeNaive
 
     // authKey = HMAC("ERGO_L1_L3_AUTH_V1", S) (constant key: 2 midstate / 4 naive)
     // authTag = HMAC(authKey, recoveryDigest) (secret 64 B key, 1 use: 4 midstate / 4 naive)
     val authTagMidstate = 6L
     val authTagNaive    = 8L
 
+    // pub(m) = k_master * G is required once if root m or any non-hardened m/k child is present;
+    // each m/k child also requires 1 fixed-base scalar multiplication for its output compressed public key.
+    val needsMasterPub = hasPreEip3Root || preEip3ChildLeaves.nonEmpty
     val scalarMuls =
       distinctAccounts +
       distinctChanges +
       bip44Leaves.size +
-      (if (hasRootM) 1 else 0)
+      (if (needsMasterPub) 1 else 0) +
+      preEip3ChildLeaves.size
 
     // 1 Blake2b-256 compression per pathCommit (57 B input <= 128 B block)
     // + ceil((1 + 32 + 64 + 2 + 65*M) / 128) compressions for payload digest

@@ -12,14 +12,19 @@ import java.nio.charset.StandardCharsets
   *      shortest-unsigned width) from `DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md` Rev 5 Section 4.4,
   *      plus exercises the Profile 1 depth-0 rule (preserving the full 32-byte master scalar even
   *      when `k_master[0] == 0x00`).
-  *   2. Exercises provisional Profile 2 (master root `m`) algebraic equivalence and fail-closed
-  *      tuple/input validation (nulls, off-curve SEC1 pubkeys, invalid path bounds).
+  *   2. Pins official 2019 `usePreEip3Derivation = true` (`m`, `m/1`) and `#1627` reference
+  *      vectors from `ergoplatform/ergo@c1a69f65` (`DerivationPathSpec` and `ExtendedSecretKeySpec`),
+  *      cross-verifies locally derived sequential continuations (`m/2`, `m/3`, `abandon ... about`),
+  *      verifies `#1627` immunity on non-hardened `m/696` (31-byte scalar), and checks fail-closed
+  *      null / off-curve / malformed inputs.
   *   3. Exercises non-circular stripped `recoveryDigest` preimage construction (proof chunks excluded
   *      from `bytesToSign`), Rev 5 authority-leaf binding (`pk || destSpecHash || pathCommit`),
-  *      front-running/replay rejection, and a negative unit test rejecting a leaked-`xpub` seed substitute.
+  *      front-running/replay rejection, and negative unit tests rejecting both leaked depth-3 `xpub`
+  *      and leaked 2019 master `M/` seed substitution.
   *   4. Verifies exact consistent-midstate and naive SHA-512 / `secp256k1` / `Blake2b256` circuit
-  *      workloads across single-key, multi-account, mixed-profile, root-m, and `M = 32` batches,
-  *      plus Mainnet size- and cost-bounded migration projections excluding known non-seed cohorts.
+  *      workloads across single-key, multi-account, mixed-profile, pre-EIP-3 (`m`, `m/k`, mixed),
+  *      and `M = 32` batches, plus Mainnet size- and cost-bounded migration projections excluding
+  *      known non-seed cohorts.
   */
 class TurnstileSeedWitnessSpec extends AnyFunSuite {
 
@@ -79,20 +84,77 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
     )
   }
 
-  test("2. Exercises provisional Profile 2 root m equivalence and fail-closed null / off-curve / malformed inputs") {
+  test("2. Reproduces pinned 2019 usePreEip3Derivation vectors (m, m/1), sequential continuations, #1627 immunity, and fail-closed validation") {
+    // Vector Set A: upstream-pinned vectors from ergoplatform/ergo@c1a69f65 DerivationPathSpec.scala
+    // (m at L104, m/1 at L67, and EIP-3 m/44'/429'/0'/0/0 at L31), plus locally derived m/2 and m/3
+    // sequential continuations cross-verified independently in Scala, Python, and Node OpenSSL.
+    val seedDerivSpec = RuleBKeyDerivation.bip39Seed(
+      "liar exercise solve delay betray sheriff method empower disease river recall vacuum",
+      ""
+    )
+    val upstreamDerivSpec = Seq(
+      (Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 0), "038ca7b6df7b833b2151b70aabf46fee219da230220566c5f6f6540df1d93eda28", "9hXkYAHd1hWDroNMA3w9t6st2QyS3aTVe5w6GwWPKK5q4SmpUDL"),
+      (Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 1), "0355f1844244afc5fc8026dd963ddd19ddf8e1e0120bb4df284875ebcacd04d0bc", "9h7f11AC9RMHkhFbXg46XfYHq3HNnb1A9UtMmMYo6hAuQzWxVWu"),
+      (Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, 0), "035d7d758b5a4a67c0ffec26421f7ee90809b0e3fdb8f66448235b89cec668bb64", "9hAymcGaRfTX7bMADNdfWfk7CKzi2ZpvRBCmtEf6d92n8E26Ax7")
+    )
+    val localDerivContinuations = Seq(
+      (Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 2), "037285fb873b5a45116c9fca4c2c13c48924f400ad5c7829ca666cc9c784c345f9", "9hLF37PT1z4avY1nqbaLDHBuduU1tz4Z4nvpG1JeTVnvXG228TY"),
+      (Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 3), "03c3a0ef1ec619bf9dcba61f56c724704f40d06a6ea39be33b59f8670ce9500791", "9hwxmBzkm8Ndh56tvWYZWWvavLR6CiDra7e8K8AWfqH9qkqoAGE")
+    )
+    (upstreamDerivSpec ++ localDerivContinuations).foreach { case (spec, expPk, expAddr) =>
+      val node = deriveLeafNode(seedDerivSpec, spec).toOption.get
+      assert(Base16.encode(node.compressedPubKey) == expPk, s"Pubkey mismatch for $spec")
+      assert(p2pkMainnetAddress(node.compressedPubKey) == expAddr, s"Mainnet P2PK mismatch for $spec")
+    }
+
+    // Vector Set B: ergoplatform/ergo@c1a69f65 ergo-wallet ExtendedSecretKeySpec.scala (L58-L77;
+    // upstream-pinned #1627 EIP-3 addresses at L70 and L76; m and m/1 below are locally derived and cross-verified)
+    val seed1627Mnemonic = RuleBKeyDerivation.bip39Seed(
+      "race relax argue hair sorry riot there spirit ready fetch food hedgehog hybrid mobile pretty",
+      ""
+    )
+    val m1627   = deriveLeafNode(seed1627Mnemonic, Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 0)).toOption.get
+    val m1_1627 = deriveLeafNode(seed1627Mnemonic, Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 1)).toOption.get
+    val p0_1627 = deriveLeafNode(seed1627Mnemonic, Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, 0)).toOption.get
+    val p1_1627 = deriveLeafNode(seed1627Mnemonic, Lane3LeafSpec(PathTagPre1627Compact, 0, 0, 0)).toOption.get
+    assert(p2pkMainnetAddress(m1627.compressedPubKey) == "9g6DpweJRVRYxQFY9UnP7wLu3xFnMRw8SKzoxTzbUD37ipfft4d")
+    assert(p2pkMainnetAddress(m1627.compressedPubKey) == p2pkMainnetAddress(deriveMaster(seed1627Mnemonic).toOption.get.compressedPubKey))
+    assert(p2pkMainnetAddress(m1_1627.compressedPubKey) == "9fu8KEneSbWHw6hrNdTXbdojtC8a3iuc3fV8bxq7hxvVVboY7MF")
+    assert(p2pkMainnetAddress(p0_1627.compressedPubKey) == "9eYMpbGgBf42bCcnB2nG3wQdqPzpCCw5eB1YaWUUen9uCaW3wwm")
+    assert(p2pkMainnetAddress(p1_1627.compressedPubKey) == "9ewv8sxJ1jfr6j3WUSbGPMTVx3TZgcJKdnjKCbJWhiJp5U62uhP")
+
+    // Vector Set C: locally derived cross-verified vectors for standard BIP39 "abandon ... about"
+    // (m, m/1, m/2) + empirical #1627 immunity check on 31-byte m/696
     val seed = RuleBKeyDerivation.bip39Seed(
       "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
       ""
     )
-    // Note: algebraic equivalence check only; admitting Profile 2 into Rev 5 requires a pinned ergoplatform/ergo vector.
-    val rootM  = deriveLeafNode(seed, Lane3LeafSpec(PathTagLegacyRootM, 0, 0, 0)).toOption.get
+    val rootM  = deriveLeafNode(seed, Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 0)).toOption.get
     val master = deriveMaster(seed).toOption.get
+    val child1 = deriveLeafNode(seed, Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 1)).toOption.get
+    val child2 = deriveLeafNode(seed, Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 2)).toOption.get
     assert(Base16.encode(rootM.compressedPubKey) == Base16.encode(master.compressedPubKey))
-    assert(p2pkMainnetAddress(rootM.compressedPubKey).startsWith("9"))
+    assert(Base16.encode(rootM.compressedPubKey) == "03d902f35f560e0470c63313c7369168d9d7df2d49bf295fd9fb7cb109ccee0494")
+    assert(p2pkMainnetAddress(rootM.compressedPubKey) == "9i7NxcP4yUwp3jWjHXQ7yJTEwhfrjX7fnPVNYDfawd7UXWDfkoX")
+    assert(Base16.encode(child1.compressedPubKey) == "02ea2649b3512b9a859ab658a85e2989a7ae39b2518877b2dc0f2b44b785d5788d")
+    assert(p2pkMainnetAddress(child1.compressedPubKey) == "9gJBYvv5F6zZzWZPgBzie5r1ewwynfq5BvkXrjUV8sNfP93Na2b")
+    assert(Base16.encode(child2.compressedPubKey) == "03b4c210719212afb16b5f136a2dcb3cc9fc231721f711994facf3b6111afba7d0")
+    assert(p2pkMainnetAddress(child2.compressedPubKey) == "9hqQuwUt4rr4kBLiQakbDZ7cKG8ph2pnx1nEu7dGcWLMdhKfpJD")
 
-    // Profile 2 rejects non-zero account/change/index
-    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagLegacyRootM, 0, 0, 1)).isLeft)
-    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagLegacyRootM, 1, 0, 0)).isLeft)
+    // Confirm non-hardened m/696 has a 31-byte scalar (leading 0x00), yet non-hardened m/696/0 is invariant
+    // while hardened m/696/0' diverges between Profile 0 and Profile 1 (proving pre-EIP-3 m/k is immune to #1627).
+    val child696 = deriveLeafNode(seed, Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 696)).toOption.get
+    assert(serShortestUnsigned(child696.secretKey).length == 31, "Expected 31-byte scalar on m/696")
+    val h696_p0 = deriveHardenedChild(child696, 0, PathTagCanonicalPadded).toOption.get
+    val h696_p1 = deriveHardenedChild(child696, 0, PathTagPre1627Compact).toOption.get
+    assert(Base16.encode(h696_p0.compressedPubKey) != Base16.encode(h696_p1.compressedPubKey))
+    val pub696ViaXpub = derivePublicChildFromXpub(master.compressedPubKey, master.chainCode, 696).toOption.get
+    assert(Base16.encode(pub696ViaXpub._1) == Base16.encode(child696.compressedPubKey))
+
+    // Profile 2 rejects non-zero account or non-zero change, and negative index; accepts index >= 0
+    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagPreEip3Legacy, 1, 0, 0)).isLeft)
+    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagPreEip3Legacy, 0, 1.toByte, 1)).isLeft)
+    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, -1)).isLeft)
     // Out-of-range pathTag, change, negative index, and null spec rejected without throwing
     assert(deriveLeafNode(seed, null).isLeft)
     assert(deriveLeafNode(seed, Lane3LeafSpec(3.toByte, 0, 0, 0)).isLeft)
@@ -116,7 +178,8 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
       Lane3LeafSpec(PathTagCanonicalPadded, account = 0, change = 0, index = 0),
       Lane3LeafSpec(PathTagCanonicalPadded, account = 0, change = 0, index = 1),
       Lane3LeafSpec(PathTagCanonicalPadded, account = 0, change = 1, index = 0),
-      Lane3LeafSpec(PathTagLegacyRootM, account = 0, change = 0, index = 0)
+      Lane3LeafSpec(PathTagPreEip3Legacy, account = 0, change = 0, index = 0),
+      Lane3LeafSpec(PathTagPreEip3Legacy, account = 0, change = 0, index = 1)
     )
     val salts = leaves.indices.map(i => WotsPlus.randomBytes(32, 9000L + i)).toVector
 
@@ -181,6 +244,15 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
     assert(forgedSeedFromXpub.length == 64)
     assert(verifyLane3BatchOracle(pub, wit.copy(seed64 = forgedSeedFromXpub)).isLeft)
 
+    // Negative unit test for leaked 2019 master M/ (pub_master, c_master) + quantum dlog oracle -> (k_master, c_master):
+    // Even knowing (k_master, c_master) (which derives m and every m/k) cannot forge seed S without inverting HMAC-SHA512.
+    val masterNode          = deriveMaster(seed).toOption.get
+    val (pubPreEip3_1, _)   = derivePublicChildFromXpub(masterNode.compressedPubKey, masterNode.chainCode, 1).toOption.get
+    assert(Base16.encode(pubPreEip3_1) == Base16.encode(pub.leaves(4).compressedPk), "Master M/ derives identical m/1 pubkey")
+    val forgedSeedFromMaster = masterNode.secretKey32 ++ masterNode.chainCode
+    assert(forgedSeedFromMaster.length == 64)
+    assert(verifyLane3BatchOracle(pub, wit.copy(seed64 = forgedSeedFromMaster)).isLeft)
+
     // Duplicate key in one batch MUST be rejected
     assert(buildLane3Batch(seed, Vector(leaves(0), leaves(0)), Vector(salts(0), salts(1)), recoveryDigest).isLeft)
   }
@@ -209,9 +281,35 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
     assert(wBatch32.totalMidstateSha512Comps == 90L && wBatch32.totalNaiveSha512Comps == 156L)
     assert(wBatch32.secp256k1ScalarMuls == 34 && wBatch32.blake2b256Compressions == 50)
 
-    // Multi-account, mixed-profile, and root-m-only workload branches
-    val wRootOnly = estimateCircuitWorkload(Vector(Lane3LeafSpec(PathTagLegacyRootM, 0, 0, 0)), includePbkdf2Mnemonic = false)
+    // Multi-account, mixed-profile, and pre-EIP-3 (m, m/k, mixed) workload branches
+    val wRootOnly = estimateCircuitWorkload(Vector(Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 0)), includePbkdf2Mnemonic = false)
     assert(wRootOnly.totalMidstateSha512Comps == 8L && wRootOnly.totalNaiveSha512Comps == 12L && wRootOnly.secp256k1ScalarMuls == 1)
+
+    // Pre-EIP-3 m/1 only: master(2) + c_master(2+2) + authTag(6) = 12 midstate; 4*4 = 16 naive; pub(m) + pub(m/1) = 2 muls
+    val wPreEip3One = estimateCircuitWorkload(Vector(Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 1)), includePbkdf2Mnemonic = false)
+    assert(wPreEip3One.totalMidstateSha512Comps == 12L && wPreEip3One.totalNaiveSha512Comps == 16L && wPreEip3One.secp256k1ScalarMuls == 2)
+
+    // Pre-EIP-3 batch m + m/1..m/32 (33 keys): master(2) + c_master(2 + 64) + authTag(6) = 74 midstate; (1+32+2)*4 = 140 naive; 1+32 = 33 muls
+    val preEip3Batch33 = (0 to 32).map(i => Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, i)).toVector
+    val wPreEip3_33    = estimateCircuitWorkload(preEip3Batch33, includePbkdf2Mnemonic = false)
+    assert(wPreEip3_33.totalMidstateSha512Comps == 74L && wPreEip3_33.totalNaiveSha512Comps == 140L && wPreEip3_33.secp256k1ScalarMuls == 33)
+
+    // Pre-EIP-3 batch m/1..m/32 WITHOUT m (32 keys): still needs pub(m) once for non-hardened CKD -> 74 midstate, 140 naive, 33 muls
+    val preEip3NoRoot32 = (1 to 32).map(i => Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, i)).toVector
+    val wPreEip3NoRoot  = estimateCircuitWorkload(preEip3NoRoot32, includePbkdf2Mnemonic = false)
+    assert(wPreEip3NoRoot.totalMidstateSha512Comps == 74L && wPreEip3NoRoot.totalNaiveSha512Comps == 140L && wPreEip3NoRoot.secp256k1ScalarMuls == 33)
+
+    // Mixed EIP-3 + pre-EIP-3 m/1: shares c_master midstate setup between 44' and m/1 -> 2 + (2+4) + 16 + 6 = 30 midstate; 9*4 = 36 naive; 3 + 2 = 5 muls
+    val wMixedPreEip3 = estimateCircuitWorkload(
+      Vector(Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, 0), Lane3LeafSpec(PathTagPreEip3Legacy, 0, 0, 1)),
+      includePbkdf2Mnemonic = false
+    )
+    assert(wMixedPreEip3.totalMidstateSha512Comps == 30L && wMixedPreEip3.totalNaiveSha512Comps == 36L && wMixedPreEip3.secp256k1ScalarMuls == 5)
+
+    // Duplicate leaf specs MUST be rejected by estimateCircuitWorkload
+    intercept[IllegalArgumentException] {
+      estimateCircuitWorkload(Vector(singleLeaf.head, singleLeaf.head), includePbkdf2Mnemonic = false)
+    }
 
     val wMultiAcct = estimateCircuitWorkload(
       Vector(Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, 0), Lane3LeafSpec(PathTagCanonicalPadded, 1, 0, 0)),

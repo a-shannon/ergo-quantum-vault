@@ -19,6 +19,49 @@ export const RULE_B_DOMAIN_KEY_ASCII = "ergo-pq/v1";
 export const DESCRIPTOR_FORMAT_V1 = "ergo-pq-descriptor/v1";
 export const ERGO_COIN_TYPE = 429;
 export const HARDENED_BIT = 0x80000000;
+export const STATELESS_SLHDSA_PURE_TEMPLATE_ID = "ergo-slhdsa-pure-v1";
+export const STATELESS_SLHDSA_HYBRID_TEMPLATE_ID = "ergo-slhdsa-hybrid-v1";
+
+// Frozen canonical Sigma v6 (`treeVersion = 3`) standalone verifier AST templates verified
+// byte-for-byte identical across `sigma-state 6.0.3` and unmodified `ergo-6.0.8.jar` (`6.0.7`).
+const STATELESS_SLHDSA_PURE_AST_LEN = 1660;
+const STATELESS_SLHDSA_PURE_PK_OFF = 61;
+const STATELESS_SLHDSA_PURE_DOM_OFF = 554;
+const STATELESS_SLHDSA_PURE_MAINNET_TEMPLATE_HEX =
+  "d805d601e30002d60295e67201e4720102ffd603102300020406080a0c0e10121416181a1c1e20222426282a2c2e30323436383a3c3e404244d6040e200000000000000000000000000000000000000000000000000000000000000000d6050e040000000095ec959372020203d801d606b1a595edededed9272060402907206040493b1a40402928cc7a70104009299a38cc7a70104e09e60d801d607b2a5040000ededededededededec9372060402d801d608b2a5040200ed93cbc272080e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37593b1db63087208040093c27207c2a793db63087207db6308a7efe6c672070404928cc772070199a3040a92c1720799c1a7058092f40190c17207c1a792c17207058092f40190b1c472079ab1c4a7040201000100959372020202ededededed92b1a4040494c5b2a4040000c5a793c2b2a4040000c2a7928cc7b2a404000001040092a38cc7b2a4040000018f99a38cc7b2a4040000010480a980010100d10101959372020200d801d606e3010e95eded0101e6720693b1e4720604e07ad810d607b4720404000420d608b372070e30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d6098301020200d60ae47206d60bb3b4720a040004207207d60cb4720404200440d60ddb6501fed60eccb3b3720bccb3b3b3720b720c0e020000b0a5b0720db0a4cbb3b3b3b3b3b30e216572676f2d736c686473612d707572652d7661756c742f76312f6d61696e6e65748301027202c5a7c2a7db0406b1a4db0406b1720ddb0406b1a5d9010e3c0e63cbb38c720e01c58c720e02d9010e3c0e63cbb38c720e01c58c720e02d9010e3c0e63cbb38c720e01c48c720e027205d60fdc050a7cb37209b4720e042a04380105feffffffffffff3fd610b3b3720872097a720fd6117eb2720e04380004d6127eb2720e043a0004d6139a9c9e958f721104009a721104800472110404048004958f721204009a72120480047212d614db04067213d615b4720504000400d616b3b3721083010202037214d1938cb0b472030400040e8602b4ccb3b3b3b3b372108301020204721472057205b0b472030400041c7215d901174c0ed807d6198c721702d61a9c9d721904040406d61b7eb2720e9a721a04020004d61c958f721b04009a721b048004721bd61d9a9c721904804095939e721904040400d801d61d7eb2720e721a00049a9c958f721d04009a721d048004721d04209d721c0420d801d61d7eb2720e9a721a040400049a9c9e721c0420048004958f721d04009a721d048004721dd61e9a04209c721904a003d61f9a721e0420b38c7217018cb0b47203040004188602b4ccb3b3b372167205db0406721db4720a721e721f04000420721dd901204c4c0ed807d6228c722002d6238c722001d6248c722302d6259d72240404d6268c722301d6279a721f9c72220420d628b4720a72279a722704208602b4ccb3b3b37216db04069a72220402db0406722595939e722404040400b372267228b3722872260400042072250104000420dc0509dc050c720f010412017e721305d901174c4d0ed80ad6198c721702d61a8c721701d61b8c721a02d61cdc050d721b010412d61db3b372088301027d7219027a721cd61e7ddc050a721b0105fe0704d61fdb0406721ed620b0b47203040004208602b47203040004000400d901204c4c10d805d6228c722001d6237eb28c721a018c7220020004d624958f722304009a72230480047223d6259d72240420d6269e722404208602b38c722201830204722572269a8c7222029999043c72257226d6218c722002d6229a04e02d9c721904800b86028cb0b47203040004128602b4ccb3b3b3b3b3721d8301020201721f72057205b072037215d901234c0ed802d6258c722302d6269a72229c72250420b38c722301b0b4b472030400041eb2b38c7220018303049e9d722104800404209e9d7221042004209e72210420722500041eb4720a72269a72260420d901274c0eb4ccb3b3b3b3b3721d7209721fdb04067225db04068c7227028c7227010400042004000420721ed901234c4c0ed807d6258c722302d6268c722301d6278c722602d6289d72270404d6298c722601d62a9a9a722204e0089c72250420d62bb4720a722a9a722a04208602b4ccb3b3b3b3b3721d83010202027205db04069a72250402db0406722895939e722704040400b37229722bb3722b722904000420722801721c01720cd10100d10100";
+
+const STATELESS_SLHDSA_HYBRID_AST_LEN = 1799;
+const STATELESS_SLHDSA_HYBRID_CLS_OFF = 21;
+const STATELESS_SLHDSA_HYBRID_ESC_OFF = 454;
+const STATELESS_SLHDSA_HYBRID_PK_OFF = 506;
+const STATELESS_SLHDSA_HYBRID_DOM_OFF = 679;
+const STATELESS_SLHDSA_HYBRID_MAINNET_TEMPLATE_HEX =
+  "d805d601e30002d60295e67201e4720102ffd60307000000000000000000000000000000000000000000000000000000000000000000d604102300020406080a0c0e10121416181a1c1e20222426282a2c2e30323436383a3c3e404244d6050e040000000095ec959372020203d801d606b1a595edededed9272060402907206040493b1a40402928cc7a70104009299a38cc7a70104e09e60d801d607b2a5040000ededededededededec9372060402d801d608b2a5040200ed93cbc272080e20e540cceffd3b8dd0f401193576cc413467039695969427df94454193dddfb37593b1db63087208040093c27207c2a793db63087207db6308a7efe6c672070404928cc772070199a3040a92c1720799c1a7058092f40190c17207c1a792c17207058092f40190b1c472079ab1c4a7040201000100959372020202ededededed92b1a4040494c5b2a4040000c5a793c2b2a4040000c2a7928cc7b2a404000001040092a38cc7b2a4040000018f99a38cc7b2a4040000010480a980010100d10101d801d606937202020095ec72069372020201d802d607e3020ed608e3010e95eded957206ed9472039fdb6a01dd0601000101edede6720793b1e47207044093cbe472070e200000000000000000000000000000000000000000000000000000000000000000e6720893b1e4720804e07ad811d6099572060e200000000000000000000000000000000000000000000000000000000000000000e47207d60ab4720904000420d60bb3720a0e30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000d60c8301020200d60de47208d60eb3b4720d04000420720ad60fb4720904200440d610db6501fed611ccb3b3720eccb3b3b3720e720f0e020000b0a5b07210b0a4cbb3b3b3b3b3b30e236572676f2d736c686473612d6879627269642d7661756c742f76312f6d61696e6e65748301027202c5a7c2a7db0406b1a4db0406b17210db0406b1a5d901113c0e63cbb38c721101c58c721102d901113c0e63cbb38c721101c58c721102d901113c0e63cbb38c721101c48c7211027205d612dc050a7cb3720cb47211042a04380105feffffffffffff3fd613b3b3720b720c7a7212d6147eb2721104380004d6157eb27211043a0004d6169a9c9e958f721404009a721404800472140404048004958f721504009a72150480047215d617db04067216d618b4720504000400d619b3b372138301020203721795938cb0b472040400040e8602b4ccb3b3b3b3b372138301020204721772057205b0b472040400041c7218d9011a4c0ed807d61c8c721a02d61d9c9d721c04040406d61e7eb272119a721d04020004d61f958f721e04009a721e048004721ed6209a9c721c04804095939e721c04040400d801d6207eb27211721d00049a9c958f722004009a7220048004722004209d721f0420d801d6207eb272119a721d040400049a9c9e721f0420048004958f722004009a72200480047220d6219a04209c721c04a003d6229a72210420b38c721a018cb0b47204040004188602b4ccb3b3b372197205db04067220b4720d72217222040004207220d901234c4c0ed807d6258c722302d6268c722301d6278c722602d6289d72270404d6298c722601d62a9a72229c72250420d62bb4720d722a9a722a04208602b4ccb3b3b37219db04069a72250402db0406722895939e722704040400b37229722bb3722b72290400042072280104000420dc0509dc050c7212010412017e721605d9011a4c4d0ed80ad61c8c721a02d61d8c721a01d61e8c721d02d61fdc050d721e010412d620b3b3720b8301027d721c027a721fd6217ddc050a721e0105fe0704d622db04067221d623b0b47204040004208602b47204040004000400d901234c4c10d805d6258c722301d6267eb28c721d018c7223020004d627958f722604009a72260480047226d6289d72270420d6299e722704208602b38c722501830204722872299a8c7225029999043c72287229d6248c722302d6259a04e02d9c721c04800b86028cb0b47204040004128602b4ccb3b3b3b3b372208301020201722272057205b072047218d901264c0ed802d6288c722602d6299a72259c72280420b38c722601b0b4b472040400041eb2b38c7223018303049e9d722404800404209e9d7224042004209e72240420722800041eb4720d72299a72290420d9012a4c0eb4ccb3b3b3b3b37220720c7222db04067228db04068c722a028c722a0104000420040004207221d901264c4c0ed807d6288c722602d6298c722601d62a8c722902d62b9d722a0404d62c8c722901d62d9a9a722504e0089c72280420d62eb4720d722d9a722d04208602b4ccb3b3b3b3b3722083010202027205db04069a72280402db0406722b95939e722a04040400b3722c722eb3722e722c04000420722b01721f01720f957206cd7203d10101d10100d10100d10100";
+
+const SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+const SECP256K1_EULER_EXP = (SECP256K1_P - 1n) >> 1n;
+
+function modPow(base, exp, mod) {
+  let res = 1n;
+  let b = ((base % mod) + mod) % mod;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) res = (res * b) % mod;
+    b = (b * b) % mod;
+    e >>= 1n;
+  }
+  return res;
+}
+
+export function isValidCompressedSecp256k1Hex(hex) {
+  if (!isHexOfLengths(hex, [66])) return false;
+  const prefix = hex.slice(0, 2).toLowerCase();
+  if (prefix !== "02" && prefix !== "03") return false;
+  const x = BigInt("0x" + hex.slice(2));
+  if (x <= 0n || x >= SECP256K1_P) return false;
+  const rhs = (((x * x) % SECP256K1_P) * x + 7n) % SECP256K1_P;
+  return rhs !== 0n && modPow(rhs, SECP256K1_EULER_EXP, SECP256K1_P) === 1n;
+}
 
 const DOMAIN_KEY = Buffer.from(RULE_B_DOMAIN_KEY_ASCII, "ascii");
 const PAD48 = Buffer.alloc(48, 0);
@@ -50,13 +93,29 @@ const SCHEME_100_VAULT_TYPES = new Set([
 ]);
 
 const ALLOWED_IMPORT_OPTIONS = new Set([
+  "expectedNetwork",
   "expectedErgoTreeHex",
   "expectedErgoTreeHashHex",
   "expectedVerifierAstBytesHex",
   "expectedVerifierAstHashHex",
+  "expectedClassicalPkHex",
+  "expectedEscapePqPkHashHex",
   "seed64",
   "maxTreeDepth",
 ]);
+
+const BIP32_PATH_RE = /^m(?:\/(?:0|[1-9]\d*)'?){1,10}$/;
+
+function isValidBip32Path(path) {
+  if (typeof path !== "string" || !BIP32_PATH_RE.test(path)) return false;
+  const parts = path.split("/").slice(1);
+  for (const part of parts) {
+    const numStr = part.endsWith("'") ? part.slice(0, -1) : part;
+    const n = Number(numStr);
+    if (!Number.isSafeInteger(n) || n < 0 || n >= HARDENED_BIT) return false;
+  }
+  return true;
+}
 
 const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -161,6 +220,181 @@ export function buildStubErgoTreeHex(verifierAstHashHex, verifierVarId = 7) {
     varHex +
     STUB_V6_SUFFIX_HEX
   );
+}
+
+/**
+ * Zero-compiler deterministic reconstruction of the exact 1,660-byte Sigma v6 standalone verifier AST
+ * for `StatelessSlhDsaPureVault` (EIP-0055 Scheme 2, single BIP39 seed, 0 B Schnorr).
+ */
+export function buildStatelessSlhDsaPureAstHex(primaryPqPkHex, network = "mainnet") {
+  if (!isHexOfLengths(primaryPqPkHex, [64])) {
+    throw new Error("primaryPqPkHex must be 64-char hex (32 bytes)");
+  }
+  if (network !== "mainnet" && network !== "testnet") {
+    throw new Error(`Invalid Ergo network: ${network}`);
+  }
+  const out = fromHexStrict(STATELESS_SLHDSA_PURE_MAINNET_TEMPLATE_HEX, "pureTemplate");
+  if (out.length !== STATELESS_SLHDSA_PURE_AST_LEN) {
+    throw new Error("Internal Pure template length mismatch");
+  }
+  out.set(fromHexStrict(primaryPqPkHex, "primaryPqPkHex"), STATELESS_SLHDSA_PURE_PK_OFF);
+  const dom = Buffer.from(`ergo-slhdsa-pure-vault/v1/${network}`, "ascii");
+  out.set(dom, STATELESS_SLHDSA_PURE_DOM_OFF);
+  return toHex(out);
+}
+
+/**
+ * Construct an EIP-0055 Scheme 2 stub-wrapped descriptor (`ergo-pq-descriptor/v1`) for
+ * `StatelessSlhDsaPureVault` (64 B stub, 1,660 B verifier AST, 94-char P2S address).
+ */
+export function buildStatelessSlhDsaPureStubDescriptor(primaryPqPkHex, options = {}) {
+  const network = options.network ?? "mainnet";
+  const account = options.account ?? 0;
+  const index = options.index ?? 0;
+  const verifierVarId = options.verifierVarId ?? 7;
+  if (verifierVarId !== 7) {
+    throw new Error(`Stateless SLH-DSA Pure template requires canonical verifierVarId=7, got ${verifierVarId}`);
+  }
+  if (!Number.isInteger(account) || account < 0 || account >= HARDENED_BIT) {
+    throw new Error("account must be an integer in 0..2^31-1");
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= HARDENED_BIT) {
+    throw new Error("index must be an integer in 0..2^31-1");
+  }
+  const verifierAstBytesHex = buildStatelessSlhDsaPureAstHex(primaryPqPkHex, network);
+  const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(verifierAstBytesHex)));
+  const stubErgoTreeHex = buildStubErgoTreeHex(verifierAstHashHex, verifierVarId);
+  const expectedErgoTreeHashHex = pq.toHex(pq.blake2b256(fromHexStrict(stubErgoTreeHex)));
+  return {
+    format: DESCRIPTOR_FORMAT_V1,
+    ruleVersion: RULE_B_DOMAIN_KEY_ASCII,
+    network,
+    schemeId: 2,
+    schemeParams: {
+      vaultType: "stateless-slhdsa-pure",
+      templateId: STATELESS_SLHDSA_PURE_TEMPLATE_ID,
+    },
+    account,
+    index,
+    stateful: false,
+    vaultNftId: null,
+    expectedMerkleRootHex: null,
+    expectedCommitmentHex: null,
+    expectedPublicKeyHex: primaryPqPkHex.toLowerCase(),
+    expectedErgoTreeHashHex,
+    isStubWrapped: true,
+    verifierVarId,
+    verifierAstBytesHex,
+    verifierAstHashHex,
+    highWaterLeafIndex: null,
+  };
+}
+
+/**
+ * Zero-compiler deterministic reconstruction of the exact 1,799-byte Sigma v6 standalone verifier AST
+ * for `StatelessSlhDsaHybridVault` (Experimental Scheme 101: Hybrid 2FA + Separate-Cold-Escape).
+ */
+export function buildStatelessSlhDsaHybridAstHex(
+  classicalPkHex,
+  primaryPqPkHex,
+  escapePqPkHashHex,
+  network = "mainnet"
+) {
+  if (!isValidCompressedSecp256k1Hex(classicalPkHex)) {
+    throw new Error("classicalPkHex must be a valid 33-byte compressed secp256k1 point (02/03 prefix, on-curve)");
+  }
+  if (!isHexOfLengths(primaryPqPkHex, [64])) {
+    throw new Error("primaryPqPkHex must be 64-char hex (32 bytes)");
+  }
+  if (!isHexOfLengths(escapePqPkHashHex, [64])) {
+    throw new Error("escapePqPkHashHex must be 64-char hex (32 bytes)");
+  }
+  const primaryHash = pq.toHex(pq.blake2b256(fromHexStrict(primaryPqPkHex, "primaryPqPkHex")));
+  if (primaryHash === escapePqPkHashHex.toLowerCase()) {
+    throw new Error("escapePqPkHashHex must not equal blake2b256(primaryPqPkHex); use an independent cold backup key");
+  }
+  if (network !== "mainnet" && network !== "testnet") {
+    throw new Error(`Invalid Ergo network: ${network}`);
+  }
+  const out = fromHexStrict(STATELESS_SLHDSA_HYBRID_MAINNET_TEMPLATE_HEX, "hybridTemplate");
+  if (out.length !== STATELESS_SLHDSA_HYBRID_AST_LEN) {
+    throw new Error("Internal Hybrid template length mismatch");
+  }
+  out.set(fromHexStrict(classicalPkHex, "classicalPkHex"), STATELESS_SLHDSA_HYBRID_CLS_OFF);
+  out.set(fromHexStrict(escapePqPkHashHex, "escapePqPkHashHex"), STATELESS_SLHDSA_HYBRID_ESC_OFF);
+  out.set(fromHexStrict(primaryPqPkHex, "primaryPqPkHex"), STATELESS_SLHDSA_HYBRID_PK_OFF);
+  const dom = Buffer.from(`ergo-slhdsa-hybrid-vault/v1/${network}`, "ascii");
+  out.set(dom, STATELESS_SLHDSA_HYBRID_DOM_OFF);
+  return toHex(out);
+}
+
+/**
+ * Construct an experimental Scheme 101 stub-wrapped descriptor (`ergo-pq-descriptor/v1`) for
+ * `StatelessSlhDsaHybridVault`. Caller MUST explicitly pass `escapeKeyCustody: "separate-cold-seed"`.
+ */
+export function buildStatelessSlhDsaHybridStubDescriptor(
+  classicalPkHex,
+  primaryPqPkHex,
+  escapePqPkHashHex,
+  options = {}
+) {
+  const network = options.network ?? "mainnet";
+  const account = options.account ?? 0;
+  const index = options.index ?? 0;
+  const verifierVarId = options.verifierVarId ?? 7;
+  const classicalDerivationPath = options.classicalDerivationPath ?? `m/44'/429'/${account}'/0/${index}`;
+  const escapeKeyCustody = options.escapeKeyCustody;
+  if (verifierVarId !== 7) {
+    throw new Error(`Stateless SLH-DSA Hybrid template requires canonical verifierVarId=7, got ${verifierVarId}`);
+  }
+  if (escapeKeyCustody !== "separate-cold-seed") {
+    throw new Error("Hybrid descriptor requires explicit escapeKeyCustody='separate-cold-seed' to confirm independent cold custody");
+  }
+  if (!isValidBip32Path(classicalDerivationPath)) {
+    throw new Error("classicalDerivationPath must be a bounded BIP-32/EIP-3 path (indices < 2^31, depth 1..10)");
+  }
+  if (!Number.isInteger(account) || account < 0 || account >= HARDENED_BIT) {
+    throw new Error("account must be an integer in 0..2^31-1");
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= HARDENED_BIT) {
+    throw new Error("index must be an integer in 0..2^31-1");
+  }
+  const verifierAstBytesHex = buildStatelessSlhDsaHybridAstHex(
+    classicalPkHex,
+    primaryPqPkHex,
+    escapePqPkHashHex,
+    network
+  );
+  const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(verifierAstBytesHex)));
+  const stubErgoTreeHex = buildStubErgoTreeHex(verifierAstHashHex, verifierVarId);
+  const expectedErgoTreeHashHex = pq.toHex(pq.blake2b256(fromHexStrict(stubErgoTreeHex)));
+  return {
+    format: DESCRIPTOR_FORMAT_V1,
+    ruleVersion: RULE_B_DOMAIN_KEY_ASCII,
+    network,
+    schemeId: 101,
+    schemeParams: {
+      vaultType: "stateless-slhdsa-hybrid-escape",
+      templateId: STATELESS_SLHDSA_HYBRID_TEMPLATE_ID,
+      classicalPkHex: classicalPkHex.toLowerCase(),
+      classicalDerivationPath,
+      escapePqPkHashHex: escapePqPkHashHex.toLowerCase(),
+      escapeKeyCustody: "separate-cold-seed",
+    },
+    account,
+    index,
+    stateful: false,
+    vaultNftId: null,
+    expectedMerkleRootHex: null,
+    expectedCommitmentHex: null,
+    expectedPublicKeyHex: primaryPqPkHex.toLowerCase(),
+    expectedErgoTreeHashHex,
+    isStubWrapped: true,
+    verifierVarId,
+    verifierAstBytesHex,
+    verifierAstHashHex,
+    highWaterLeafIndex: null,
+  };
 }
 
 /** Compute BIP39 64-byte seed with strict Unicode NFKD normalization. */
@@ -396,6 +630,48 @@ export function deriveScheme100VaultSeed(seed64, account = 0, vaultIndex = 0) {
 }
 
 /**
+ * Experimental Scheme 101 (`StatelessSlhDsaHybridVault`) primary FIPS 205 `SLH-DSA-SHA2-128s`
+ * key derivation under isolated Rule B scheme `101`, `use = 0` (`pq/429'/account'/101'/0'/index'`),
+ * kept strictly domain-separated from Scheme 2 Pure keys.
+ */
+export function deriveScheme101SlhDsaPrimary(seed64, account = 0, index = 0) {
+  const leaf = deriveLeaf(seed64, account, 101, 0, index);
+  const seed48 = expand(leaf, "slh-dsa-sha2-128s", 48);
+  const publicKey = deriveSlhDsaSha2_128sPkFromSeed48(seed48);
+  return {
+    leafHex: toHex(leaf),
+    seed48Hex: toHex(seed48),
+    skSeedHex: toHex(seed48.subarray(0, 16)),
+    skPrfHex: toHex(seed48.subarray(16, 32)),
+    pkSeedHex: toHex(seed48.subarray(32, 48)),
+    pkRootHex: toHex(publicKey.subarray(16, 32)),
+    publicKeyHex: toHex(publicKey),
+  };
+}
+
+/**
+ * Experimental Scheme 101 (`StatelessSlhDsaHybridVault`) independent cold-escape FIPS 205
+ * `SLH-DSA-SHA2-128s` key derivation under isolated Rule B scheme `101`, `use = 1`
+ * (`pq/429'/account'/101'/1'/index'`). MUST be invoked with an independent cold BIP39 seed.
+ */
+export function deriveScheme101SlhDsaColdEscape(coldSeed64, account = 0, index = 0) {
+  const leaf = deriveLeaf(coldSeed64, account, 101, 1, index);
+  const seed48 = expand(leaf, "slh-dsa-sha2-128s", 48);
+  const publicKey = deriveSlhDsaSha2_128sPkFromSeed48(seed48);
+  const publicKeyHashHex = pq.toHex(pq.blake2b256(publicKey));
+  return {
+    leafHex: toHex(leaf),
+    seed48Hex: toHex(seed48),
+    skSeedHex: toHex(seed48.subarray(0, 16)),
+    skPrfHex: toHex(seed48.subarray(16, 32)),
+    pkSeedHex: toHex(seed48.subarray(32, 48)),
+    pkRootHex: toHex(publicKey.subarray(16, 32)),
+    publicKeyHex: toHex(publicKey),
+    publicKeyHashHex,
+  };
+}
+
+/**
  * Schema-only validation for `ergo-pq-descriptor/v1` (strict JSON types, scheme
  * allocation, hardened bounds, key-material mutual exclusion, and stub AST hash format).
  *
@@ -485,6 +761,27 @@ export function validateDescriptorSchemaV1(d) {
     if (d.stateful !== false) return fail("Scheme 2 must have stateful=false");
     if (d.vaultNftId !== null) return fail("Scheme 2 must have vaultNftId=null");
     if (d.highWaterLeafIndex !== null) return fail("Scheme 2 must have highWaterLeafIndex=null");
+    if (d.isStubWrapped === true) {
+      if (!isPlainObject(d.schemeParams) || hasUnsafeKeys(d.schemeParams)) {
+        return fail("Stub-wrapped Scheme 2 requires plain schemeParams with vaultType and templateId");
+      }
+      if (d.schemeParams.vaultType !== "stateless-slhdsa-pure") {
+        return fail("Stub-wrapped Scheme 2 requires schemeParams.vaultType='stateless-slhdsa-pure'");
+      }
+      if (d.schemeParams.templateId !== STATELESS_SLHDSA_PURE_TEMPLATE_ID) {
+        return fail(`Stub-wrapped Scheme 2 requires schemeParams.templateId='${STATELESS_SLHDSA_PURE_TEMPLATE_ID}'`);
+      }
+      if (d.verifierVarId !== 7) {
+        return fail("Stub-wrapped Scheme 2 stateless template requires canonical verifierVarId=7");
+      }
+    } else if (d.schemeParams !== undefined && d.schemeParams !== null) {
+      if (
+        d.schemeParams.vaultType === "stateless-slhdsa-pure" ||
+        d.schemeParams.templateId === STATELESS_SLHDSA_PURE_TEMPLATE_ID
+      ) {
+        return fail("Stateless SLH-DSA Pure template requires isStubWrapped=true (inline trees cross ergo#2251 1,717 B rent threshold)");
+      }
+    }
   } else if (d.schemeId === 3) {
     if (d.stateful !== true) return fail("Scheme 3 must have stateful=true");
     if (d.index !== 0) return fail("Scheme 3 schedule descriptor requires index=0");
@@ -511,6 +808,39 @@ export function validateDescriptorSchemaV1(d) {
     }
     if (d.highWaterLeafIndex > (1 << depth)) {
       return fail(`Scheme 100 highWaterLeafIndex (${d.highWaterLeafIndex}) exceeds leaf capacity (2^${depth})`);
+    }
+  } else if (d.schemeId === 101) {
+    if (d.stateful !== false) return fail("Scheme 101 must have stateful=false");
+    if (d.vaultNftId !== null) return fail("Scheme 101 must have vaultNftId=null");
+    if (d.highWaterLeafIndex !== null) return fail("Scheme 101 must have highWaterLeafIndex=null");
+    if (d.isStubWrapped !== true) {
+      return fail("Scheme 101 requires isStubWrapped=true (inline trees cross ergo#2251 1,717 B rent threshold)");
+    }
+    if (d.verifierVarId !== 7) {
+      return fail("Scheme 101 requires canonical verifierVarId=7");
+    }
+    if (!isHexOfLengths(pubkey, [64])) return fail("Scheme 101 requires 64-hex expectedPublicKeyHex");
+    if (d.schemeParams.vaultType !== "stateless-slhdsa-hybrid-escape") {
+      return fail("Scheme 101 requires schemeParams.vaultType='stateless-slhdsa-hybrid-escape'");
+    }
+    if (d.schemeParams.templateId !== STATELESS_SLHDSA_HYBRID_TEMPLATE_ID) {
+      return fail(`Scheme 101 requires schemeParams.templateId='${STATELESS_SLHDSA_HYBRID_TEMPLATE_ID}'`);
+    }
+    if (!isValidCompressedSecp256k1Hex(d.schemeParams.classicalPkHex)) {
+      return fail("Scheme 101 requires valid on-curve 66-hex compressed secp256k1 schemeParams.classicalPkHex");
+    }
+    if (!isValidBip32Path(d.schemeParams.classicalDerivationPath)) {
+      return fail("Scheme 101 requires bounded BIP-32/EIP-3 schemeParams.classicalDerivationPath (indices < 2^31, depth 1..10)");
+    }
+    if (!isHexOfLengths(d.schemeParams.escapePqPkHashHex, [64])) {
+      return fail("Scheme 101 requires 64-hex schemeParams.escapePqPkHashHex");
+    }
+    const primaryPkHash = pq.toHex(pq.blake2b256(fromHexStrict(pubkey, "expectedPublicKeyHex")));
+    if (primaryPkHash === d.schemeParams.escapePqPkHashHex.toLowerCase()) {
+      return fail("Scheme 101 escapePqPkHashHex must not equal blake2b256(expectedPublicKeyHex)");
+    }
+    if (d.schemeParams.escapeKeyCustody !== "separate-cold-seed") {
+      return fail("Scheme 101 requires schemeParams.escapeKeyCustody='separate-cold-seed'");
     }
   } else {
     const validAny =
@@ -548,23 +878,38 @@ export function validateDescriptorSchemaV1(d) {
  *
  * Enforces:
  *   1. All `validateDescriptorSchemaV1` rules plus strict `options` allowlist.
+ *      - Stub-wrapped Scheme 2 descriptors MUST use the canonical `ergo-slhdsa-pure-v1`
+ *        template with `verifierVarId === 7`; Scheme 101 descriptors MUST be stub-wrapped
+ *        with `ergo-slhdsa-hybrid-v1` and `verifierVarId === 7`.
+ *      - If `options.expectedNetwork` is provided, rejects any network mismatch.
  *   2. For stub-wrapped vaults (`isStubWrapped === true`):
  *        - Requires `verifierVarId` in `4..126` (canonical stub-tree range reserving 0..3 & 127).
- *        - Recomputes `blake2b256(verifierAstBytes)` == `verifierAstHashHex`.
- *        - Deterministically reconstructs the exact 64-byte Sigma v6 stub ErgoTree.
- *        - Verifies `blake2b256(stubErgoTree)` == `expectedErgoTreeHashHex`.
+ *        - Recomputes `blake2b256(verifierAstBytes)` == `verifierAstHashHex`, verifies exact
+ *          frozen-template AST reconstruction for Scheme 2 (`ergo-slhdsa-pure-v1`) and
+ *          Scheme 101 (`ergo-slhdsa-hybrid-v1`), reconstructs the 64-byte Sigma v6 stub
+ *          ErgoTree, and verifies `blake2b256(stubErgoTree)` == `expectedErgoTreeHashHex`.
  *        - Enforces caller-supplied `expectedVerifierAstBytesHex`, `expectedVerifierAstHashHex`,
- *          `expectedErgoTreeHex`, and `expectedErgoTreeHashHex` whenever provided (`scope: "section-5-full-authenticated"`).
- *          If none are provided, returns `scope: "section-5-stub-binding-only"` so wallets know inner AST
- *          provenance still needs template verification.
+ *          `expectedErgoTreeHex`, and `expectedErgoTreeHashHex` whenever provided
+ *          (`scope: "section-5-full-authenticated"`). Otherwise returns
+ *          `scope: "section-5-stub-binding-only"` unless full seed+parameter authentication succeeds.
  *   3. For inline vaults (`isStubWrapped === false`):
  *        - Rejects `expectedVerifierAst*` options explicitly.
  *        - Fails closed unless caller supplies independently derived `expectedErgoTreeHex`
  *          (or `expectedErgoTreeHashHex`) matching `descriptor.expectedErgoTreeHashHex`.
  *   4. Optional `seed64` consistency check:
  *        - Re-derives Scheme 1 commitment, Scheme 2 FIPS 205 `SLH-DSA-SHA2-128s` PK,
- *          Scheme 3 schedule root, or Scheme 100 `single-device-hash` XMSS Merkle root
- *          (bounded by validated `maxTreeDepth` in `1..20`, default `12`) and fails closed on mismatch.
+ *          Scheme 3 schedule root, Scheme 100 `single-device-hash` XMSS Merkle root
+ *          (bounded by validated `maxTreeDepth` in `1..20`, default `12`), or isolated
+ *          Scheme 101 primary PQ key (`pq/429'/account'/101'/0'/index'`).
+ *        - Pure Scheme 2 stub upgrades to `section-5-full-authenticated` from `seed64` ONLY
+ *          when wallet-selected `options.expectedNetwork === d.network` and `verifierVarId === 7`.
+ *        - Hybrid Scheme 101 `seedVerified` authenticates ONLY the isolated Scheme 101 primary
+ *          PQ key (`use = 0`); upgrading to `section-5-full-authenticated` additionally requires
+ *          `options.expectedNetwork`, `options.expectedClassicalPkHex`, and
+ *          `options.expectedEscapePqPkHashHex` (or wallet-derived `expectedVerifierAst*`/`expectedErgoTree*`).
+ *          Note: `schemeParams.classicalDerivationPath` is syntax/bounds-checked only as an unverified
+ *          recovery hint (it is not committed in the AST); wallets must verify that `expectedClassicalPkHex`
+ *          was derived from their own wallet path.
  */
 export function verifyDescriptorImportV1(d, options = {}) {
   const safeNet =
@@ -593,6 +938,42 @@ export function verifyDescriptorImportV1(d, options = {}) {
   const schema = validateDescriptorSchemaV1(d);
   if (!schema.ok) return fail(schema.reason);
 
+  if (options.expectedNetwork !== undefined) {
+    if (options.expectedNetwork !== "mainnet" && options.expectedNetwork !== "testnet") {
+      return fail("options.expectedNetwork must be 'mainnet' or 'testnet'");
+    }
+    if (d.network !== options.expectedNetwork) {
+      return fail(`Descriptor network '${d.network}' does not match wallet-selected expectedNetwork '${options.expectedNetwork}'`);
+    }
+  }
+
+  let hybridClassicalAuthenticated = false;
+  let hybridEscapeAuthenticated = false;
+  if (options.expectedClassicalPkHex !== undefined) {
+    if (d.schemeId !== 101) {
+      return fail("options.expectedClassicalPkHex is only valid for Scheme 101 descriptors");
+    }
+    if (!isValidCompressedSecp256k1Hex(options.expectedClassicalPkHex)) {
+      return fail("options.expectedClassicalPkHex must be a valid 66-hex compressed secp256k1 point");
+    }
+    if (options.expectedClassicalPkHex.toLowerCase() !== d.schemeParams.classicalPkHex.toLowerCase()) {
+      return fail("Scheme 101 classicalPkHex does not match wallet-derived options.expectedClassicalPkHex");
+    }
+    hybridClassicalAuthenticated = true;
+  }
+  if (options.expectedEscapePqPkHashHex !== undefined) {
+    if (d.schemeId !== 101) {
+      return fail("options.expectedEscapePqPkHashHex is only valid for Scheme 101 descriptors");
+    }
+    if (!isHexOfLengths(options.expectedEscapePqPkHashHex, [64])) {
+      return fail("options.expectedEscapePqPkHashHex must be 64-char hex");
+    }
+    if (options.expectedEscapePqPkHashHex.toLowerCase() !== d.schemeParams.escapePqPkHashHex.toLowerCase()) {
+      return fail("Scheme 101 escapePqPkHashHex does not match wallet-derived options.expectedEscapePqPkHashHex");
+    }
+    hybridEscapeAuthenticated = true;
+  }
+
   let stubErgoTreeHex = null;
   let verifiedErgoTreeHex = null;
   let scope = null;
@@ -606,6 +987,27 @@ export function verifyDescriptorImportV1(d, options = {}) {
     const actualAstHash = pq.toHex(pq.blake2b256(astBytes));
     if (actualAstHash !== d.verifierAstHashHex.toLowerCase()) {
       return fail("verifierAstHashHex mismatch");
+    }
+
+    if (
+      d.schemeId === 2 &&
+      d.schemeParams &&
+      d.schemeParams.templateId === STATELESS_SLHDSA_PURE_TEMPLATE_ID
+    ) {
+      const canonicalPureAst = buildStatelessSlhDsaPureAstHex(d.expectedPublicKeyHex, d.network);
+      if (d.verifierAstBytesHex.toLowerCase() !== canonicalPureAst) {
+        return fail("Scheme 2 verifierAstBytesHex does not match canonical frozen template ergo-slhdsa-pure-v1");
+      }
+    } else if (d.schemeId === 101) {
+      const canonicalHybAst = buildStatelessSlhDsaHybridAstHex(
+        d.schemeParams.classicalPkHex,
+        d.expectedPublicKeyHex,
+        d.schemeParams.escapePqPkHashHex,
+        d.network
+      );
+      if (d.verifierAstBytesHex.toLowerCase() !== canonicalHybAst) {
+        return fail("Scheme 101 verifierAstBytesHex does not match canonical frozen template ergo-slhdsa-hybrid-v1");
+      }
     }
 
     let callerAuthenticated = false;
@@ -715,6 +1117,15 @@ export function verifyDescriptorImportV1(d, options = {}) {
       if (derived.publicKeyHex !== d.expectedPublicKeyHex.toLowerCase()) {
         return fail("Scheme 2 expectedPublicKeyHex does not match derived FIPS 205 SLH-DSA-SHA2-128s public key");
       }
+      if (
+        d.isStubWrapped === true &&
+        d.verifierVarId === 7 &&
+        d.schemeParams &&
+        d.schemeParams.templateId === STATELESS_SLHDSA_PURE_TEMPLATE_ID &&
+        options.expectedNetwork === d.network
+      ) {
+        scope = "section-5-full-authenticated";
+      }
       seedVerified = true;
     } else if (d.schemeId === 3) {
       const derived = deriveScheme3Schedule(options.seed64, d.account);
@@ -738,6 +1149,25 @@ export function verifyDescriptorImportV1(d, options = {}) {
       const derivedRootHex = pq.toHex(tree.root);
       if (derivedRootHex !== d.expectedMerkleRootHex.toLowerCase()) {
         return fail("Scheme 100 expectedMerkleRootHex does not match derived XMSS Merkle root");
+      }
+      seedVerified = true;
+    } else if (d.schemeId === 101) {
+      // Note: seed64 authenticates ONLY the isolated Scheme 101 primary PQ key
+      // (`pq/429'/account'/101'/0'/index'`). Full authentication also requires wallet-selected
+      // `expectedNetwork`, `expectedClassicalPkHex`, and `expectedEscapePqPkHashHex` (or an
+      // independently computed `expectedVerifierAst*` / `expectedErgoTree*`).
+      const derived = deriveScheme101SlhDsaPrimary(options.seed64, d.account, d.index);
+      if (derived.publicKeyHex !== d.expectedPublicKeyHex.toLowerCase()) {
+        return fail("Scheme 101 expectedPublicKeyHex does not match derived isolated Scheme 101 primary FIPS 205 SLH-DSA-SHA2-128s public key");
+      }
+      if (
+        d.isStubWrapped === true &&
+        d.verifierVarId === 7 &&
+        options.expectedNetwork === d.network &&
+        hybridClassicalAuthenticated &&
+        hybridEscapeAuthenticated
+      ) {
+        scope = "section-5-full-authenticated";
       }
       seedVerified = true;
     } else {

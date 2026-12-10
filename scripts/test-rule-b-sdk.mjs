@@ -14,17 +14,24 @@ import { createRequire } from "node:module";
 
 import {
   bip39Seed,
+  buildStatelessSlhDsaHybridAstHex,
+  buildStatelessSlhDsaHybridStubDescriptor,
+  buildStatelessSlhDsaPureAstHex,
+  buildStatelessSlhDsaPureStubDescriptor,
   buildStubErgoTreeHex,
   deriveHardenedChild,
   deriveLeaf,
   deriveRoot,
   deriveScheme100VaultSeed,
+  deriveScheme101SlhDsaColdEscape,
+  deriveScheme101SlhDsaPrimary,
   deriveScheme1FlagVault,
   deriveScheme2SlhDsaSha2_128s,
   deriveScheme3Schedule,
   encodeP2SAddress,
   expand,
   fromHexStrict,
+  isValidCompressedSecp256k1Hex,
   validateDescriptorSchemaV1,
   verifyDescriptorImportV1,
 } from "./ergo-pq-rule-b.mjs";
@@ -206,66 +213,317 @@ function main() {
   assert.equal(s3Res.ok, true);
   assert.equal(s3Res.seedVerified, true);
 
-  // 7. Section 5 NEGATIVE fail-closed tests
+  // 7. Section 5 NEGATIVE fail-closed tests (counted programmatically)
+  let negativeCases = 0;
+  function expectFail(result, label) {
+    assert.equal(result.ok, false, `Expected failure for: ${label}`);
+    negativeCases += 1;
+  }
+  function expectThrows(fn, label) {
+    assert.throws(fn, `Expected throw for: ${label}`);
+    negativeCases += 1;
+  }
+
   // 7a. Inline descriptor WITHOUT caller-derived tree/hash MUST fail closed (even though schema passes!)
   assert.equal(validateDescriptorSchemaV1(s2Desc).ok, true);
-  assert.equal(verifyDescriptorImportV1(s2Desc, {}).ok, false);
+  expectFail(verifyDescriptorImportV1(s2Desc, {}), "inline s2 without caller tree/hash");
 
   // 7b. Placeholder expectedErgoTreeHashHex on stub descriptor MUST fail Section 5 stub reconstruction
   const stubBadTreeHash = { ...stubDesc, expectedErgoTreeHashHex: "00".repeat(31) + "03" };
   assert.equal(validateDescriptorSchemaV1(stubBadTreeHash).ok, true);
-  assert.equal(verifyDescriptorImportV1(stubBadTreeHash, {}).ok, false);
+  expectFail(verifyDescriptorImportV1(stubBadTreeHash, {}), "placeholder stub tree hash");
 
   // 7c. Stub verifierVarId = 3 (reserved for vault witness vars 0..3) MUST fail Section 5
   const stubBadVarId = { ...stubDesc, verifierVarId: 3 };
-  assert.equal(verifyDescriptorImportV1(stubBadVarId, {}).ok, false);
+  expectFail(verifyDescriptorImportV1(stubBadVarId, {}), "stub varId=3");
 
   // 7d. Mismatched wallet-derived expectedVerifierAstHashHex MUST fail
-  assert.equal(
-    verifyDescriptorImportV1(stubDesc, { expectedVerifierAstHashHex: "ff".repeat(32) }).ok,
-    false
+  expectFail(
+    verifyDescriptorImportV1(stubDesc, { expectedVerifierAstHashHex: "ff".repeat(32) }),
+    "mismatched expectedVerifierAstHashHex"
   );
 
   // 7e. Wrong seed64 MUST fail for Schemes 1, 2, 3, and 100
   const wrongSeed = Buffer.from(seed1);
   wrongSeed[0] ^= 0x01;
-  assert.equal(verifyDescriptorImportV1(s1Desc, { expectedErgoTreeHashHex: dummyInlineHashHex, seed64: wrongSeed }).ok, false);
-  assert.equal(verifyDescriptorImportV1(s2Desc, { expectedErgoTreeHex: dummyInlineTreeHex, seed64: wrongSeed }).ok, false);
-  assert.equal(verifyDescriptorImportV1(s3Desc, { expectedErgoTreeHashHex: dummyInlineHashHex, seed64: wrongSeed }).ok, false);
-  assert.equal(verifyDescriptorImportV1(stubDesc, { seed64: wrongSeed }).ok, false);
+  expectFail(verifyDescriptorImportV1(s1Desc, { expectedErgoTreeHashHex: dummyInlineHashHex, seed64: wrongSeed }), "wrong seed s1");
+  expectFail(verifyDescriptorImportV1(s2Desc, { expectedErgoTreeHex: dummyInlineTreeHex, seed64: wrongSeed }), "wrong seed s2");
+  expectFail(verifyDescriptorImportV1(s3Desc, { expectedErgoTreeHashHex: dummyInlineHashHex, seed64: wrongSeed }), "wrong seed s3");
+  expectFail(verifyDescriptorImportV1(stubDesc, { seed64: wrongSeed }), "wrong seed s100");
 
   // 7f. Hostile Scheme 100 treeDepth > maxTreeDepth or out-of-range maxTreeDepth MUST fail closed without throwing
   const hugeDepthDesc = {
     ...stubDesc,
     schemeParams: { ...stubDesc.schemeParams, treeDepth: 16 },
   };
-  assert.equal(verifyDescriptorImportV1(hugeDepthDesc, { seed64: seed1 }).ok, false);
-  assert.equal(verifyDescriptorImportV1(stubDesc, { seed64: seed1, maxTreeDepth: 31 }).ok, false);
-  assert.equal(verifyDescriptorImportV1(stubDesc, { seed64: seed1, maxTreeDepth: "4" }).ok, false);
+  expectFail(verifyDescriptorImportV1(hugeDepthDesc, { seed64: seed1 }), "s100 depth > maxTreeDepth");
+  expectFail(verifyDescriptorImportV1(stubDesc, { seed64: seed1, maxTreeDepth: 31 }), "maxTreeDepth > 20");
+  expectFail(verifyDescriptorImportV1(stubDesc, { seed64: seed1, maxTreeDepth: "4" }), "string maxTreeDepth");
 
   // 7g. Invalid highWaterLeafIndex on stateful vs stateless descriptors MUST fail (schema + import)
-  assert.equal(validateDescriptorSchemaV1({ ...s2Desc, highWaterLeafIndex: 0 }).ok, false);
-  assert.equal(verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex: null }, {}).ok, false);
-  assert.equal(verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex: -1 }, {}).ok, false);
-  assert.equal(verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex: 999999 }, {}).ok, false);
-  assert.equal(verifyDescriptorImportV1({ ...s2Desc, highWaterLeafIndex: 0 }, { expectedErgoTreeHex: dummyInlineTreeHex }).ok, false);
+  expectFail(validateDescriptorSchemaV1({ ...s2Desc, highWaterLeafIndex: 0 }), "stateless s2 non-null highWater");
+  expectFail(verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex: null }, {}), "stateful s100 null highWater");
+  expectFail(verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex: -1 }, {}), "negative highWater");
+  expectFail(verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex: 999999 }, {}), "overflow highWater");
+  expectFail(verifyDescriptorImportV1({ ...s2Desc, highWaterLeafIndex: 0 }, { expectedErgoTreeHex: dummyInlineTreeHex }), "import stateless non-null highWater");
 
   // 7h. Option bypasses, unknown options, non-plain objects, prototype keys, and invalid network MUST fail closed
-  assert.equal(verifyDescriptorImportV1(stubDesc, { expectedErgoTreeHashHex: "ff".repeat(32) }).ok, false);
-  assert.equal(verifyDescriptorImportV1(stubDesc, { expectedErgoTreeHex: "10010100d17300" }).ok, false);
-  assert.equal(verifyDescriptorImportV1(s2Desc, { expectedErgoTreeHex: dummyInlineTreeHex, expectedVerifierAstHashHex: "ff".repeat(32) }).ok, false);
-  assert.equal(verifyDescriptorImportV1(stubDesc, { unknownOpt: true }).ok, false);
-  assert.equal(verifyDescriptorImportV1(stubDesc, new Date()).ok, false);
+  expectFail(verifyDescriptorImportV1(stubDesc, { expectedErgoTreeHashHex: "ff".repeat(32) }), "bad expectedErgoTreeHashHex");
+  expectFail(verifyDescriptorImportV1(stubDesc, { expectedErgoTreeHex: "10010100d17300" }), "bad expectedErgoTreeHex");
+  expectFail(verifyDescriptorImportV1(s2Desc, { expectedErgoTreeHex: dummyInlineTreeHex, expectedVerifierAstHashHex: "ff".repeat(32) }), "ast option on inline");
+  expectFail(verifyDescriptorImportV1(stubDesc, { unknownOpt: true }), "unknown option");
+  expectFail(verifyDescriptorImportV1(stubDesc, new Date()), "non-plain options");
   const badNetRes = verifyDescriptorImportV1({ ...stubDesc, network: "evilnet" }, {});
-  assert.equal(badNetRes.ok, false);
+  expectFail(badNetRes, "invalid network");
   assert.equal(badNetRes.network, null);
-  assert.equal(validateDescriptorSchemaV1({ ...s1Desc, stateful: false, highWaterLeafIndex: null }).ok, false);
-  assert.equal(validateDescriptorSchemaV1({ ...s3Desc, index: 1 }).ok, false);
-  assert.equal(verifyDescriptorImportV1({ ...stubDesc, schemeParams: { ...stubDesc.schemeParams, vaultType: "hybrid-escape" } }, { seed64: seed1 }).ok, false);
+  expectFail(validateDescriptorSchemaV1({ ...s1Desc, stateful: false, highWaterLeafIndex: null }), "s1 stateless");
+  expectFail(validateDescriptorSchemaV1({ ...s3Desc, index: 1 }), "s3 non-zero index");
+  expectFail(verifyDescriptorImportV1({ ...stubDesc, schemeParams: { ...stubDesc.schemeParams, vaultType: "hybrid-escape" } }, { seed64: seed1 }), "s100 unsupported vaultType seed");
   const protoParams = JSON.parse('{"__proto__": {"polluted": true}}');
-  assert.equal(validateDescriptorSchemaV1({ ...stubDesc, schemeId: 101, schemeParams: protoParams }).ok, false);
+  expectFail(validateDescriptorSchemaV1({ ...stubDesc, schemeId: 101, schemeParams: protoParams }), "proto pollution schemeParams");
 
-  console.log("RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100 stub64Parity=EXACT negativeCases=25)");
+  // 8. Stateless SLH-DSA-SHA2-128s zero-compiler frozen templates & EIP-0055 Scheme 2 / Scheme 101 descriptors
+  // Independently pinned reference vectors exported by unmodified ergo-6.0.8.jar (sigma-state 6.0.7):
+  const PINNED_608_VECTORS = {
+    pure: {
+      mainnet: {
+        astHash: "185b4d8d33a92da6cbe5c4e3d41d6fe44f00e57e0eb3d0a3ba494ca52f1bbaf6",
+        stub: "1b3e020e20185b4d8d33a92da6cbe5c4e3d41d6fe44f00e57e0eb3d0a3ba494ca52f1bbaf60100d801d601e3070e95ede6720193cbe472017300d40807d17301",
+        p2s: "2o3LeikNyRC2sTFHTgCHZXQhDF6baFTdNzf8H65oeykCYyBCT2WyVm7RCpPpELQ3zMcuv6fDQvwpBsSArM3L5PSAqrukn6",
+      },
+      testnet: {
+        astHash: "90ca26424f334ecfbf3a12c641acfaa3ca06d39936a4c513be4f43b3854b4c4d",
+        stub: "1b3e020e2090ca26424f334ecfbf3a12c641acfaa3ca06d39936a4c513be4f43b3854b4c4d0100d801d601e3070e95ede6720193cbe472017300d40807d17301",
+        p2s: "C2uzqTNxBFTvsA63CrWWcyBSvUM6LJ6P36eKctEsJe19nARzzKyRMUAbRTqCY8bTC5xXE4GdHsddU95aBrvvr7e2GCcVD4",
+      },
+    },
+    hybrid: {
+      classicalPkHex: "02566cd94257933827b7835ba365d09dfb52bf11f667bcb20aa8f30678c3b72247",
+      escapePqPkHashHex: "809192460e5a434c3bf8b9828ebf1158d4b57a2a0613c0e51d4a55cca99eaea7",
+      mainnet: {
+        astHash: "315fa829bce4cc7188a44677d030e36cd762e5978ded81fb5e1cf230e2e78b1b",
+        stub: "1b3e020e20315fa829bce4cc7188a44677d030e36cd762e5978ded81fb5e1cf230e2e78b1b0100d801d601e3070e95ede6720193cbe472017300d40807d17301",
+        p2s: "2o3LeikP5zQ5q3FfmKEfnhmvE7bkz6BPjx5Lxy4aArBHfDWgXPoRTS3QLPzBn7KCjumUZYsheLWhFwwQG6wnXr7UrUvDsp",
+      },
+      testnet: {
+        astHash: "a542d6a09a0c65feefc7eade767572496368c9b4909274ef4c0f2f828409213c",
+        stub: "1b3e020e20a542d6a09a0c65feefc7eade767572496368c9b4909274ef4c0f2f828409213c0100d801d601e3070e95ede6720193cbe472017300d40807d17301",
+        p2s: "C2uzqTNxGdQc4Yq276KenLkLvxzTV9Yd1oNzmBQ5yp5xqDvGyMirPfE53cRKZrfRQy1QLBfuFzUiAJ4TLtuXQ9orn7iHBo",
+      },
+    },
+  };
+
+  // 8a. Pure Scheme 2 (single BIP39 seed, 1,660 B AST, 64 B stub, 94-char P2S, mainnet & testnet pinned vs ergo-6.0.8.jar)
+  for (const net of ["mainnet", "testnet"]) {
+    const pureDesc = buildStatelessSlhDsaPureStubDescriptor(s2.publicKeyHex, { network: net, account: 0, index: 0 });
+    assert.equal(pureDesc.schemeId, 2);
+    assert.equal(pureDesc.verifierAstBytesHex.length, 1660 * 2);
+    assert.equal(pureDesc.verifierAstHashHex, PINNED_608_VECTORS.pure[net].astHash);
+
+    // Without wallet-selected expectedNetwork, seed64 alone MUST remain section-5-stub-binding-only
+    const pureNoNetRes = verifyDescriptorImportV1(pureDesc, { seed64: seed1 });
+    assert.equal(pureNoNetRes.ok, true);
+    assert.equal(pureNoNetRes.scope, "section-5-stub-binding-only");
+    assert.equal(pureNoNetRes.seedVerified, true);
+
+    // With wallet-selected expectedNetwork + seed64, canonical Pure template achieves section-5-full-authenticated
+    const pureRes = verifyDescriptorImportV1(pureDesc, { expectedNetwork: net, seed64: seed1 });
+    assert.equal(pureRes.ok, true, pureRes.reason || "");
+    assert.equal(pureRes.scope, "section-5-full-authenticated");
+    assert.equal(pureRes.seedVerified, true);
+    assert.equal(pureRes.stubErgoTreeHex, PINNED_608_VECTORS.pure[net].stub);
+    assert.equal(pureRes.p2sAddress, PINNED_608_VECTORS.pure[net].p2s);
+  }
+  assert.notEqual(
+    buildStatelessSlhDsaPureAstHex(s2.publicKeyHex, "mainnet"),
+    buildStatelessSlhDsaPureAstHex(s2.publicKeyHex, "testnet"),
+    "Mainnet and testnet Pure ASTs must be domain-separated"
+  );
+
+  // 8b. Hybrid Scheme 101 pinned ergo-6.0.8.jar parity + isolated Rule B Scheme 101 primary key derivation
+  const generatorG = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+  assert.equal(isValidCompressedSecp256k1Hex(generatorG), true);
+  assert.equal(isValidCompressedSecp256k1Hex("00".repeat(33)), false);
+  assert.equal(isValidCompressedSecp256k1Hex("04" + "11".repeat(32)), false);
+  // Real in-range off-curve x = 5 (5^3 + 7 = 132 is a quadratic non-residue mod p) AND out-of-range x = p:
+  assert.equal(isValidCompressedSecp256k1Hex("02" + "00".repeat(31) + "05"), false);
+  assert.equal(isValidCompressedSecp256k1Hex("02fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"), false);
+
+  for (const net of ["mainnet", "testnet"]) {
+    const pinnedHybDesc = buildStatelessSlhDsaHybridStubDescriptor(
+      PINNED_608_VECTORS.hybrid.classicalPkHex,
+      s2.publicKeyHex,
+      PINNED_608_VECTORS.hybrid.escapePqPkHashHex,
+      { network: net, escapeKeyCustody: "separate-cold-seed" }
+    );
+    assert.equal(pinnedHybDesc.verifierAstHashHex, PINNED_608_VECTORS.hybrid[net].astHash);
+    const pinnedHybRes = verifyDescriptorImportV1(pinnedHybDesc, {
+      expectedNetwork: net,
+      expectedErgoTreeHex: PINNED_608_VECTORS.hybrid[net].stub,
+    });
+    assert.equal(pinnedHybRes.ok, true, pinnedHybRes.reason || "");
+    assert.equal(pinnedHybRes.scope, "section-5-full-authenticated");
+    assert.equal(pinnedHybRes.stubErgoTreeHex, PINNED_608_VECTORS.hybrid[net].stub);
+    assert.equal(pinnedHybRes.p2sAddress, PINNED_608_VECTORS.hybrid[net].p2s);
+  }
+
+  // Scheme 101 primary PQ key (use=0) & cold escape key (use=1) MUST be isolated from Scheme 2
+  const s101 = deriveScheme101SlhDsaPrimary(seed1, 0, 0);
+  assert.notEqual(s101.publicKeyHex, s2.publicKeyHex, "Scheme 101 and Scheme 2 keys must be domain-separated");
+  assert.equal(s101.publicKeyHex, "7dc4b0a573ad96e9f3fadeec7b4ab8a027c9201527f2c48366bbc4948f06dd98");
+
+  const coldSeed = bip39Seed("zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong", "");
+  const coldEscLegacy = deriveScheme2SlhDsaSha2_128s(coldSeed, 0, 0);
+  assert.equal(
+    pq.toHex(pq.blake2b256(fromHexStrict(coldEscLegacy.publicKeyHex))),
+    PINNED_608_VECTORS.hybrid.escapePqPkHashHex
+  );
+  const s101ColdEsc = deriveScheme101SlhDsaColdEscape(coldSeed, 0, 0);
+  assert.notEqual(s101ColdEsc.publicKeyHex, coldEscLegacy.publicKeyHex, "Scheme 101 escape (use=1) must be isolated from Scheme 2");
+  assert.equal(s101ColdEsc.publicKeyHex, "bb1e53d225db3d51e62e5da5c2ccf9cabf4d874bab4f111db4850756c4f1b5f9");
+  assert.equal(s101ColdEsc.publicKeyHashHex, "93986446b0f6b09511da941011109ec39e0951b1b932c36e128279ad10a102bc");
+  const coldEscHashHex = s101ColdEsc.publicKeyHashHex;
+
+  // Cross-runtime Scala <-> JS Scheme 101 derived-key parity vector (matched in StatelessSlhDsaVaultSpec Test 1 & Test 3)
+  const PINNED_SCHEME101_VECTORS = {
+    mainnet: {
+      astHash: "b79bc5b8f082e65f70ae054625e567f75cccf76b93fa08d6bdedd4d65b240317",
+      stub: "1b3e020e20b79bc5b8f082e65f70ae054625e567f75cccf76b93fa08d6bdedd4d65b2403170100d801d601e3070e95ede6720193cbe472017300d40807d17301",
+      p2s: "2o3LeikPhFrvpxawPWvRr8Lu8Je7Rtz2mJRCaqUhsUWHZNzUTuizRB2PggtWJPvL1qnnYrNiWXrSDEGEFnJeEEFgDb5mfh",
+    },
+    testnet: {
+      astHash: "f1b2c1432f60931df856eddc70731aeaf46a638811c0c41fcd5c3da8bbbbd4a4",
+      stub: "1b3e020e20f1b2c1432f60931df856eddc70731aeaf46a638811c0c41fcd5c3da8bbbbd4a40100d801d601e3070e95ede6720193cbe472017300d40807d17301",
+      p2s: "C2uzqTNxci9qfM1GNwYgPEaFqbQmbENmSkbBBZRjgSX2rGK9WfxQGkbr58qofcdgEXu8SqGasKV9TJ9CNkgRfkyUevTvtP",
+    },
+  };
+
+  for (const net of ["mainnet", "testnet"]) {
+    const hybDesc = buildStatelessSlhDsaHybridStubDescriptor(
+      PINNED_608_VECTORS.hybrid.classicalPkHex,
+      s101.publicKeyHex,
+      coldEscHashHex,
+      {
+        network: net,
+        account: 0,
+        index: 0,
+        escapeKeyCustody: "separate-cold-seed",
+      }
+    );
+    assert.equal(hybDesc.schemeId, 101);
+    assert.equal(hybDesc.verifierAstBytesHex.length, 1799 * 2);
+    assert.equal(hybDesc.verifierAstHashHex, PINNED_SCHEME101_VECTORS[net].astHash);
+
+    // seed64 alone OR missing either external key -> MUST stay section-5-stub-binding-only
+    const hybSeedOnly = verifyDescriptorImportV1(hybDesc, { expectedNetwork: net, seed64: seed1 });
+    assert.equal(hybSeedOnly.ok, true);
+    assert.equal(hybSeedOnly.seedVerified, true);
+    assert.equal(hybSeedOnly.scope, "section-5-stub-binding-only");
+
+    const hybMissingEscape = verifyDescriptorImportV1(hybDesc, {
+      expectedNetwork: net,
+      expectedClassicalPkHex: PINNED_608_VECTORS.hybrid.classicalPkHex,
+      seed64: seed1,
+    });
+    assert.equal(hybMissingEscape.ok, true);
+    assert.equal(hybMissingEscape.scope, "section-5-stub-binding-only");
+
+    const hybMissingClassical = verifyDescriptorImportV1(hybDesc, {
+      expectedNetwork: net,
+      expectedEscapePqPkHashHex: coldEscHashHex,
+      seed64: seed1,
+    });
+    assert.equal(hybMissingClassical.ok, true);
+    assert.equal(hybMissingClassical.scope, "section-5-stub-binding-only");
+
+    // Full wallet authentication requires seed64 + expectedNetwork + expectedClassicalPkHex + expectedEscapePqPkHashHex
+    const hybFull = verifyDescriptorImportV1(hybDesc, {
+      expectedNetwork: net,
+      expectedClassicalPkHex: PINNED_608_VECTORS.hybrid.classicalPkHex,
+      expectedEscapePqPkHashHex: coldEscHashHex,
+      seed64: seed1,
+    });
+    assert.equal(hybFull.ok, true, hybFull.reason || "");
+    assert.equal(hybFull.scope, "section-5-full-authenticated");
+    assert.equal(hybFull.seedVerified, true);
+    assert.equal(hybFull.stubErgoTreeHex, PINNED_SCHEME101_VECTORS[net].stub);
+    assert.equal(hybFull.p2sAddress, PINNED_SCHEME101_VECTORS[net].p2s);
+  }
+
+  // 8c. Negative guards on Scheme 2 & Scheme 101 (explicit custody, BIP-32 path, varId=7, inline rejection, swapped keys, AST smuggling)
+  const primaryHashHex = pq.toHex(pq.blake2b256(fromHexStrict(s101.publicKeyHex)));
+  expectThrows(() => buildStatelessSlhDsaHybridAstHex(generatorG, s101.publicKeyHex, primaryHashHex, "mainnet"), "hyb escape == hash(primary)");
+  expectThrows(() => buildStatelessSlhDsaHybridAstHex("00".repeat(33), s101.publicKeyHex, coldEscHashHex, "mainnet"), "hyb infinity sec1");
+  expectThrows(() => buildStatelessSlhDsaHybridStubDescriptor(generatorG, s101.publicKeyHex, coldEscHashHex, { network: "mainnet" }), "hyb missing explicit escapeKeyCustody");
+  expectThrows(() => buildStatelessSlhDsaHybridStubDescriptor(generatorG, s101.publicKeyHex, coldEscHashHex, { escapeKeyCustody: "same-seed" }), "hyb wrong escapeKeyCustody");
+  expectThrows(() => buildStatelessSlhDsaHybridStubDescriptor(generatorG, s101.publicKeyHex, coldEscHashHex, { escapeKeyCustody: "separate-cold-seed", classicalDerivationPath: "not-a-bip32-path" }), "hyb bad derivation path");
+  expectThrows(() => buildStatelessSlhDsaHybridStubDescriptor(generatorG, s101.publicKeyHex, coldEscHashHex, { escapeKeyCustody: "separate-cold-seed", classicalDerivationPath: "m/44'/429'/2147483648'/0/0" }), "hyb out-of-range bip32 index");
+  expectThrows(() => buildStatelessSlhDsaHybridStubDescriptor(generatorG, s101.publicKeyHex, coldEscHashHex, { escapeKeyCustody: "separate-cold-seed", verifierVarId: 8 }), "hyb non-7 varId");
+  expectThrows(() => buildStatelessSlhDsaPureStubDescriptor(s2.publicKeyHex, { verifierVarId: 8 }), "pure non-7 varId");
+
+  const validPure = buildStatelessSlhDsaPureStubDescriptor(s2.publicKeyHex, { network: "mainnet" });
+  const validHyb = buildStatelessSlhDsaHybridStubDescriptor(generatorG, s101.publicKeyHex, coldEscHashHex, {
+    network: "mainnet",
+    escapeKeyCustody: "separate-cold-seed",
+  });
+  expectFail(validateDescriptorSchemaV1({ ...validHyb, schemeParams: { ...validHyb.schemeParams, escapeKeyCustody: "same-seed" } }), "schema hyb same-seed");
+  expectFail(validateDescriptorSchemaV1({ ...validHyb, schemeParams: { ...validHyb.schemeParams, escapePqPkHashHex: primaryHashHex } }), "schema hyb escape == primary");
+  expectFail(validateDescriptorSchemaV1({ ...validHyb, schemeParams: { ...validHyb.schemeParams, classicalDerivationPath: "foo/bar" } }), "schema hyb bad path");
+  expectFail(validateDescriptorSchemaV1({ ...validHyb, schemeParams: { ...validHyb.schemeParams, classicalDerivationPath: "m/44'/429'/2147483648'/0/0" } }), "schema hyb out-of-range bip32 index");
+  expectFail(verifyDescriptorImportV1(validHyb, { seed64: wrongSeed }), "hyb wrong seed64");
+  expectFail(verifyDescriptorImportV1(validPure, { expectedNetwork: "testnet", seed64: seed1 }), "pure expectedNetwork mismatch");
+  expectFail(verifyDescriptorImportV1(validHyb, { expectedNetwork: "mainnet", expectedClassicalPkHex: PINNED_608_VECTORS.hybrid.classicalPkHex, seed64: seed1 }), "hyb expectedClassicalPkHex mismatch");
+  expectFail(verifyDescriptorImportV1(validHyb, { expectedNetwork: "mainnet", expectedEscapePqPkHashHex: "ff".repeat(32), seed64: seed1 }), "hyb expectedEscapePqPkHashHex mismatch");
+  expectFail(verifyDescriptorImportV1(validPure, { expectedClassicalPkHex: generatorG }), "expectedClassicalPkHex on non-101");
+  expectFail(verifyDescriptorImportV1(validPure, { expectedEscapePqPkHashHex: coldEscHashHex }), "expectedEscapePqPkHashHex on non-101");
+
+  // 8d. Smuggled AST / Probe P1b, P1c, P3, P4b: MUST fail closed even WITHOUT seed64 and WITH seed64!
+  const evilAstHex = "d10101";
+  const evilAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(evilAstHex)));
+  const evilStubTreeHex = buildStubErgoTreeHex(evilAstHashHex, 7);
+  const evilStubHashHex = pq.toHex(pq.blake2b256(fromHexStrict(evilStubTreeHex)));
+  const smuggledPure = {
+    ...validPure,
+    verifierAstBytesHex: evilAstHex,
+    verifierAstHashHex: evilAstHashHex,
+    expectedErgoTreeHashHex: evilStubHashHex,
+  };
+  expectFail(verifyDescriptorImportV1(smuggledPure, {}), "smuggled pure AST");
+  // Probe P1b/P1c: stub-wrapped Scheme 2 with null schemeParams or unknown templateId MUST fail closed even with valid seed64
+  expectFail(verifyDescriptorImportV1({ ...smuggledPure, schemeParams: null }, { seed64: seed1 }), "P1b stub Scheme 2 null schemeParams");
+  expectFail(verifyDescriptorImportV1({ ...smuggledPure, schemeParams: { vaultType: "stateless-slhdsa-pure", templateId: "evil-v1" } }, { seed64: seed1 }), "P1c stub Scheme 2 unknown templateId");
+  expectFail(verifyDescriptorImportV1({ ...smuggledPure, schemeParams: { vaultType: "other", templateId: "ergo-slhdsa-pure-v1" } }, { seed64: seed1 }), "stub Scheme 2 bad vaultType");
+  // Probe P3: non-7 verifierVarId on stub Scheme 2 or Scheme 101 MUST fail closed
+  const var8StubHex = buildStubErgoTreeHex(validPure.verifierAstHashHex, 8);
+  const var8StubHash = pq.toHex(pq.blake2b256(fromHexStrict(var8StubHex)));
+  expectFail(verifyDescriptorImportV1({ ...validPure, verifierVarId: 8, expectedErgoTreeHashHex: var8StubHash }, { expectedNetwork: "mainnet", seed64: seed1 }), "P3 pure varId=8");
+  const hybVar8StubHex = buildStubErgoTreeHex(validHyb.verifierAstHashHex, 8);
+  const hybVar8StubHash = pq.toHex(pq.blake2b256(fromHexStrict(hybVar8StubHex)));
+  expectFail(verifyDescriptorImportV1({ ...validHyb, verifierVarId: 8, expectedErgoTreeHashHex: hybVar8StubHash }, { expectedNetwork: "mainnet", seed64: seed1 }), "P3 hybrid varId=8");
+  // Probe P4b: inline Scheme 101 or inline Scheme 2 claiming stateless-slhdsa-pure template MUST fail closed
+  expectFail(
+    verifyDescriptorImportV1(
+      { ...validHyb, isStubWrapped: false, verifierVarId: null, verifierAstBytesHex: null, verifierAstHashHex: null, expectedErgoTreeHashHex: dummyInlineHashHex },
+      { expectedErgoTreeHex: dummyInlineTreeHex }
+    ),
+    "P4b inline Scheme 101"
+  );
+  expectFail(
+    validateDescriptorSchemaV1({
+      ...s2Desc,
+      schemeParams: { vaultType: "stateless-slhdsa-pure", templateId: "ergo-slhdsa-pure-v1" },
+    }),
+    "P4b inline Scheme 2 claiming pure template"
+  );
+  const smuggledHyb = {
+    ...validHyb,
+    verifierAstBytesHex: evilAstHex,
+    verifierAstHashHex: evilAstHashHex,
+    expectedErgoTreeHashHex: evilStubHashHex,
+  };
+  expectFail(verifyDescriptorImportV1(smuggledHyb, {}), "smuggled hybrid AST");
+
+  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT pinnedVectors=6/6 negativeCases=${negativeCases})`);
 }
 
 main();

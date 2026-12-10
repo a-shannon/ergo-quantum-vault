@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Compile and run all 68 deterministic Sigma v6 & PQ benchmark tests across 14 suites (v2-hardened)
+      - name: Compile and run all 72 deterministic Sigma v6 & PQ benchmark tests across 15 suites (v2-hardened + stateless SLH-DSA)
         run: sbt test
 
       - name: Run live CLI demo
@@ -58,7 +58,7 @@ jobs:
           sbt --error "run export-rule-b-vectors" > /tmp/ci-rule-b.json
           node scripts/verify-rule-b-vectors.mjs docs/rule-b-test-vectors.json /tmp/ci-rule-b.json
 
-      - name: Verify Rule B wallet import SDK
+      - name: Verify Rule B wallet import SDK (schemes 1, 2, 3, 100, 101 + frozen stateless SLH-DSA templates)
         run: node scripts/test-rule-b-sdk.mjs
 
       - name: Smoke-test community SLH-DSA-SHA2-128s node benchmark CLI (Discourse + Locale.ROOT JSON)

@@ -2,6 +2,8 @@ export const RULE_B_DOMAIN_KEY_ASCII: "ergo-pq/v1";
 export const DESCRIPTOR_FORMAT_V1: "ergo-pq-descriptor/v1";
 export const ERGO_COIN_TYPE: 429;
 export const HARDENED_BIT: 0x80000000;
+export const STATELESS_SLHDSA_PURE_TEMPLATE_ID: "ergo-slhdsa-pure-v1";
+export const STATELESS_SLHDSA_HYBRID_TEMPLATE_ID: "ergo-slhdsa-hybrid-v1";
 
 export interface Slip10Node {
   key: Buffer;
@@ -22,6 +24,10 @@ export interface Scheme2SlhDsaMaterial {
   pkSeedHex: string;
   pkRootHex: string;
   publicKeyHex: string;
+}
+
+export interface Scheme101ColdEscapeMaterial extends Scheme2SlhDsaMaterial {
+  publicKeyHashHex: string;
 }
 
 export interface Scheme3ScheduleMaterial {
@@ -62,6 +68,8 @@ export interface DescriptorSchemaResult {
 }
 
 export interface DescriptorImportOptions {
+  /** Wallet-selected Ergo network required for seed-only full authentication of frozen templates. */
+  expectedNetwork?: "mainnet" | "testnet";
   /** Wallet-derived inline ErgoTree bytes (hex) for non-stub descriptors. */
   expectedErgoTreeHex?: string;
   /** Wallet-derived 32-byte Blake2b-256 hash (hex) of the resting ErgoTree. */
@@ -70,7 +78,15 @@ export interface DescriptorImportOptions {
   expectedVerifierAstBytesHex?: string;
   /** Wallet-derived 32-byte Blake2b-256 hash (hex) of the standalone verifier AST. */
   expectedVerifierAstHashHex?: string;
-  /** Optional 64-byte BIP39 seed to re-derive and verify descriptor key material. */
+  /** Wallet-derived 33-byte compressed secp256k1 classical public key (hex) for Scheme 101 full authentication. */
+  expectedClassicalPkHex?: string;
+  /** Wallet-derived 32-byte Blake2b-256 hash (hex) of the independent cold escape PQ public key for Scheme 101. */
+  expectedEscapePqPkHashHex?: string;
+  /**
+   * Optional 64-byte BIP39 seed to re-derive and verify descriptor key material.
+   * For Scheme 101, verifies ONLY the isolated Scheme 101 primary PQ key (`pq/429'/account'/101'/0'/index'`),
+   * NOT the external classical public key or independent cold escape hash.
+   */
   seed64?: Uint8Array;
   /** Safety ceiling on Scheme 100 XMSS treeDepth during seed verification (default 12). */
   maxTreeDepth?: number;
@@ -93,10 +109,44 @@ export interface DescriptorImportResult {
 
 export function isHexOfLengths(val: unknown, allowedLengths: number[]): boolean;
 export function isEvenNonEmptyHex(val: unknown): boolean;
+export function isValidCompressedSecp256k1Hex(hex: unknown): boolean;
 export function fromHexStrict(hex: string, label?: string): Uint8Array;
 export function toHex(bytes: Uint8Array): string;
 export function encodeP2SAddress(ergoTreeHex: string, network?: "mainnet" | "testnet"): string;
 export function buildStubErgoTreeHex(verifierAstHashHex: string, verifierVarId?: number): string;
+export function buildStatelessSlhDsaPureAstHex(
+  primaryPqPkHex: string,
+  network?: "mainnet" | "testnet"
+): string;
+export function buildStatelessSlhDsaPureStubDescriptor(
+  primaryPqPkHex: string,
+  options?: {
+    network?: "mainnet" | "testnet";
+    account?: number;
+    index?: number;
+    verifierVarId?: 7;
+  }
+): ErgoPqDescriptorV1;
+export function buildStatelessSlhDsaHybridAstHex(
+  classicalPkHex: string,
+  primaryPqPkHex: string,
+  escapePqPkHashHex: string,
+  network?: "mainnet" | "testnet"
+): string;
+export function buildStatelessSlhDsaHybridStubDescriptor(
+  classicalPkHex: string,
+  primaryPqPkHex: string,
+  escapePqPkHashHex: string,
+  options: {
+    network?: "mainnet" | "testnet";
+    account?: number;
+    index?: number;
+    verifierVarId?: 7;
+    /** Unverified BIP-32/EIP-3 recovery hint (syntax/bounds checked, not committed inside the AST). */
+    classicalDerivationPath?: string;
+    escapeKeyCustody: "separate-cold-seed";
+  }
+): ErgoPqDescriptorV1;
 export function bip39Seed(mnemonic: string, passphrase?: string): Buffer;
 export function deriveRoot(seed64: Uint8Array): Slip10Node;
 export function deriveHardenedChild(parent: Slip10Node, index: number): Slip10Node;
@@ -126,6 +176,16 @@ export function deriveScheme100VaultSeed(
   account?: number,
   vaultIndex?: number
 ): Scheme100VaultSeedMaterial;
+export function deriveScheme101SlhDsaPrimary(
+  seed64: Uint8Array,
+  account?: number,
+  index?: number
+): Scheme2SlhDsaMaterial;
+export function deriveScheme101SlhDsaColdEscape(
+  coldSeed64: Uint8Array,
+  account?: number,
+  index?: number
+): Scheme101ColdEscapeMaterial;
 export function validateDescriptorSchemaV1(d: unknown): DescriptorSchemaResult;
 export function verifyDescriptorImportV1(
   d: unknown,

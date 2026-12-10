@@ -1,0 +1,253 @@
+package ergo.quantum
+
+import org.scalatest.funsuite.AnyFunSuite
+import scorex.util.encode.Base16
+import sigma.crypto.CryptoConstants
+
+import java.nio.charset.StandardCharsets
+
+/**
+  * Executable verification suite for Ergo Layer 1 Lane 3 Proof-of-Seed-Knowledge Turnstile:
+  *   1. Reproduces all 4 pinned #1627 vectors (Profile 0 canonical padded vs Profile 1 pre-#1627
+  *      shortest-unsigned width) from `DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md` Rev 5 Section 4.4,
+  *      plus exercises the Profile 1 depth-0 rule (preserving the full 32-byte master scalar even
+  *      when `k_master[0] == 0x00`).
+  *   2. Exercises provisional Profile 2 (master root `m`) algebraic equivalence and fail-closed
+  *      tuple/input validation (nulls, off-curve SEC1 pubkeys, invalid path bounds).
+  *   3. Exercises non-circular stripped `recoveryDigest` preimage construction (proof chunks excluded
+  *      from `bytesToSign`), Rev 5 authority-leaf binding (`pk || destSpecHash || pathCommit`),
+  *      front-running/replay rejection, and a negative unit test rejecting a leaked-`xpub` seed substitute.
+  *   4. Verifies exact consistent-midstate and naive SHA-512 / `secp256k1` / `Blake2b256` circuit
+  *      workloads across single-key, multi-account, mixed-profile, root-m, and `M = 32` batches,
+  *      plus Mainnet size- and cost-bounded migration projections excluding known non-seed cohorts.
+  */
+class TurnstileSeedWitnessSpec extends AnyFunSuite {
+
+  import TurnstileSeedWitness._
+
+  test("1. Reproduces all 4 exact #1627 dual-profile vectors and verifies Profile 1 preserves 32-byte master scalar") {
+    assert(CurveN == CryptoConstants.dlogGroup.order)
+
+    // Synthetic 64-byte seed S = 60 zero bytes || 000000cd (Layer 1 Rev 5 Section 4.4)
+    val seed1627 = new Array[Byte](64)
+    seed1627(63) = 0xcd.toByte
+
+    val expected = Seq(
+      (PathTagCanonicalPadded, 0.toByte, "02f532d4cf53c7429d7d09009912ce23c55fa5a4bd3e5c6a6732676c263ac7a661"),
+      (PathTagCanonicalPadded, 1.toByte, "0380cb90382945d0816f19ab240a830cba5edab133f5f34130d8c58c5f8f44a011"),
+      (PathTagPre1627Compact,  0.toByte, "024ac9f5f6f921676af6f30037257aea12b74f3af2a0664f2bcf91ce62eec45366"),
+      (PathTagPre1627Compact,  1.toByte, "02ee12c7af5fe5cc96dc14a148cb0ed99dc74c18de77a9674aa1a4c63d31b6ca1b")
+    )
+
+    // Confirm the 44' intermediate scalar has a leading zero byte (triggering the #1627 fork at 429')
+    val m   = deriveMaster(seed1627).toOption.get
+    val k44 = deriveHardenedChild(m, PurposeBip44, PathTagCanonicalPadded).toOption.get
+    assert(ser256(k44.secretKey)(0) == 0.toByte, "Expected leading zero byte on 44' scalar")
+    assert(serShortestUnsigned(k44.secretKey).length == 31, "Expected 31-byte shortest unsigned scalar")
+
+    expected.foreach { case (tag, change, expHex) =>
+      val node   = deriveLeafNode(seed1627, Lane3LeafSpec(tag, account = 0, change = change, index = 0)).toOption.get
+      val gotHex = Base16.encode(node.compressedPubKey)
+      assert(gotHex == expHex, s"Mismatch for tag=$tag change=$change: got $gotHex, expected $expHex")
+      val tree = p2pkErgoTreeBytes(node.compressedPubKey)
+      assert(Base16.encode(tree) == "0008cd" + expHex)
+      assert(p2pkMainnetAddress(node.compressedPubKey).startsWith("9"))
+    }
+
+    // Exercise Rev 5 L175 Profile 1 depth-0 rule: find a deterministic seed whose master scalar has leading 0x00,
+    // and verify Profile 0 and Profile 1 derive IDENTICAL 44' children (because depth 0 always preserves 32 B master).
+    var ctr = 0
+    var leadingZeroMasterSeed: Array[Byte] = null
+    while (leadingZeroMasterSeed == null && ctr < 10000) {
+      val cand = new Array[Byte](64)
+      cand(62) = ((ctr >> 8) & 0xff).toByte
+      cand(63) = (ctr & 0xff).toByte
+      deriveMaster(cand).foreach { dm =>
+        if (ser256(dm.secretKey)(0) == 0.toByte) leadingZeroMasterSeed = cand
+      }
+      ctr += 1
+    }
+    assert(leadingZeroMasterSeed != null, "Expected to find deterministic seed with leading-zero master scalar")
+    val mZero    = deriveMaster(leadingZeroMasterSeed).toOption.get
+    assert(serShortestUnsigned(mZero.secretKey).length <= 31)
+    val k44Prof0 = deriveHardenedChild(mZero, PurposeBip44, PathTagCanonicalPadded).toOption.get
+    val k44Prof1 = deriveHardenedChild(mZero, PurposeBip44, PathTagPre1627Compact).toOption.get
+    assert(
+      Base16.encode(k44Prof0.secretKey32) == Base16.encode(k44Prof1.secretKey32) &&
+      Base16.encode(k44Prof0.chainCode) == Base16.encode(k44Prof1.chainCode),
+      "Profile 1 must preserve full 32-byte master scalar at depth 0 (Rev 5 Section 4.4)"
+    )
+  }
+
+  test("2. Exercises provisional Profile 2 root m equivalence and fail-closed null / off-curve / malformed inputs") {
+    val seed = RuleBKeyDerivation.bip39Seed(
+      "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      ""
+    )
+    // Note: algebraic equivalence check only; admitting Profile 2 into Rev 5 requires a pinned ergoplatform/ergo vector.
+    val rootM  = deriveLeafNode(seed, Lane3LeafSpec(PathTagLegacyRootM, 0, 0, 0)).toOption.get
+    val master = deriveMaster(seed).toOption.get
+    assert(Base16.encode(rootM.compressedPubKey) == Base16.encode(master.compressedPubKey))
+    assert(p2pkMainnetAddress(rootM.compressedPubKey).startsWith("9"))
+
+    // Profile 2 rejects non-zero account/change/index
+    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagLegacyRootM, 0, 0, 1)).isLeft)
+    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagLegacyRootM, 1, 0, 0)).isLeft)
+    // Out-of-range pathTag, change, negative index, and null spec rejected without throwing
+    assert(deriveLeafNode(seed, null).isLeft)
+    assert(deriveLeafNode(seed, Lane3LeafSpec(3.toByte, 0, 0, 0)).isLeft)
+    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagCanonicalPadded, 0, 2.toByte, 0)).isLeft)
+    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagCanonicalPadded, -1, 0, 0)).isLeft)
+    assert(deriveLeafNode(seed, Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, -1)).isLeft)
+
+    // Off-curve / malformed SEC1 point returns Left cleanly (no uncaught exception)
+    val badPub = Array.fill[Byte](33)(0xff.toByte)
+    assert(derivePublicChildFromXpub(badPub, new Array[Byte](32), 0).isLeft)
+    assert(derivePublicChildFromXpub(null, new Array[Byte](32), 0).isLeft)
+    assert(verifyLane3BatchOracle(null, null).isLeft)
+  }
+
+  test("3. Non-circular stripped recoveryDigest, Rev 5 authority-leaf binding, front-running and leaked-xpub rejection") {
+    val seed = RuleBKeyDerivation.bip39Seed(
+      "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      ""
+    )
+    val leaves = Vector(
+      Lane3LeafSpec(PathTagCanonicalPadded, account = 0, change = 0, index = 0),
+      Lane3LeafSpec(PathTagCanonicalPadded, account = 0, change = 0, index = 1),
+      Lane3LeafSpec(PathTagCanonicalPadded, account = 0, change = 1, index = 0),
+      Lane3LeafSpec(PathTagLegacyRootM, account = 0, change = 0, index = 0)
+    )
+    val salts = leaves.indices.map(i => WotsPlus.randomBytes(32, 9000L + i)).toVector
+
+    // Non-circular ContextExtension stripping (proof chunks in vars 10..14 excluded from recoveryDigest)
+    val baseBody       = "ergo-unsigned-sweep-body-no-ext-v1".getBytes(StandardCharsets.UTF_8)
+    val excludedSlots  = Set(10.toByte, 11.toByte, 12.toByte, 13.toByte, 14.toByte)
+    val nonExcludedExt = ContextVarEntry(1.toByte, "app-param-v1".getBytes(StandardCharsets.UTF_8))
+
+    val extAttemptA = Vector(Vector(nonExcludedExt, ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x11.toByte))))
+    val extAttemptB = Vector(Vector(nonExcludedExt, ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x22.toByte)), ContextVarEntry(14.toByte, Array.fill[Byte](32)(0x33.toByte))))
+    val extMutated  = Vector(Vector(ContextVarEntry(1.toByte, "app-param-tampered".getBytes(StandardCharsets.UTF_8)), ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x11.toByte))))
+
+    val strippedA = encodeStrippedTxPreimage(baseBody, extAttemptA, excludedSlots).toOption.get
+    val strippedB = encodeStrippedTxPreimage(baseBody, extAttemptB, excludedSlots).toOption.get
+    val strippedM = encodeStrippedTxPreimage(baseBody, extMutated, excludedSlots).toOption.get
+    assert(java.util.Arrays.equals(strippedA, strippedB), "Excluded proof chunks must not alter stripped preimage")
+    assert(!java.util.Arrays.equals(strippedA, strippedM), "Single-fault non-excluded ContextExtension var must alter stripped preimage")
+
+    // Canonical auth record covers only destSpecHash + pathCommits (explicitly excluding proof bytes and authTag)
+    val destSpecHash = WotsPlus.randomBytes(32, 7777L)
+    val authRecord   = "canonical-auth-record-without-proof-or-tag-v1".getBytes(StandardCharsets.UTF_8) ++ destSpecHash
+    val digestA      = computeRecoveryDigest(0x00.toByte, strippedA, authRecord)
+    val digestB      = computeRecoveryDigest(0x00.toByte, strippedB, authRecord)
+    val digestM      = computeRecoveryDigest(0x00.toByte, strippedM, authRecord)
+    assert(java.security.MessageDigest.isEqual(digestA, digestB), "Excluded proof chunks must produce identical recoveryDigest")
+    assert(!java.security.MessageDigest.isEqual(digestA, digestM), "Non-excluded ContextExtension tamper must alter recoveryDigest")
+
+    val recoveryDigest = digestA
+    val (pub, wit)     = buildLane3Batch(seed, leaves, salts, recoveryDigest).toOption.get
+    assert(verifyLane3BatchOracle(pub, wit).isRight)
+    assert(pub.applicationPayload.length == 99 + 65 * leaves.size)
+    assert(verifyLane3BatchOracle(pub.copy(recoveryDigest = digestM), wit).isLeft)
+
+    // Rev 5 Lane 3 authority-leaf + covered P2PK input 1-to-1 binding check
+    val coveredProps = pub.leaves.map(l => p2pkErgoTreeBytes(l.compressedPk))
+    val authLeaves   = pub.leaves.map(l => Lane3AuthorityLeaf(l.compressedPk, destSpecHash, l.pathCommit))
+    assert(verifyAuthorityBindings(pub, coveredProps, authLeaves).isRight)
+    assert(authLeaves.head.encodeRev5Leaf.toOption.get.length == 97)
+    // Swapping two covered inputs breaks 1-to-1 binding
+    assert(verifyAuthorityBindings(pub, coveredProps.reverse, authLeaves).isLeft)
+    // Tampering a single pathCommit bit in authorityLeaves breaks binding
+    val badCommit = authLeaves.head.pathCommit.clone()
+    badCommit(0) = (badCommit(0) ^ 0x01).toByte
+    assert(verifyAuthorityBindings(pub, coveredProps, authLeaves.updated(0, authLeaves.head.copy(pathCommit = badCommit))).isLeft)
+
+    // Front-running check: changing destination output changes recoveryDigest and invalidates authTag
+    val attackerDigest = computeRecoveryDigest(0x00.toByte, strippedA, "attacker-dest".getBytes(StandardCharsets.UTF_8))
+    assert(verifyLane3BatchOracle(pub.copy(recoveryDigest = attackerDigest), wit).isLeft)
+
+    // Cross-network replay check: testnet networkPrefix (0x10) vs mainnet (0x00)
+    val testnetDigest = computeRecoveryDigest(0x10.toByte, strippedA, authRecord)
+    assert(verifyLane3BatchOracle(pub.copy(recoveryDigest = testnetDigest), wit).isLeft)
+
+    // Negative unit test for leaked depth-3 xpub + quantum dlog oracle seed substitution:
+    // Attacker knows exported depth-3 xpub (pub_acc, cc_acc) and sk_acc = dlog(pub_acc).
+    val accNode         = deriveAccountNode(seed, PathTagCanonicalPadded, account = 0).toOption.get
+    val (pubCh0, ccCh0) = derivePublicChildFromXpub(accNode.compressedPubKey, accNode.chainCode, 0).toOption.get
+    val (pubIdx0, _)    = derivePublicChildFromXpub(pubCh0, ccCh0, 0).toOption.get
+    assert(Base16.encode(pubIdx0) == Base16.encode(pub.leaves(0).compressedPk), "xpub derives identical child pubkey")
+
+    val forgedSeedFromXpub = accNode.secretKey32 ++ accNode.chainCode
+    assert(forgedSeedFromXpub.length == 64)
+    assert(verifyLane3BatchOracle(pub, wit.copy(seed64 = forgedSeedFromXpub)).isLeft)
+
+    // Duplicate key in one batch MUST be rejected
+    assert(buildLane3Batch(seed, Vector(leaves(0), leaves(0)), Vector(salts(0), salts(1)), recoveryDigest).isLeft)
+  }
+
+  test("4. Exact consistent-midstate vs naive SHA-512 / secp256k1 / Blake2b256 workloads and Mainnet projections") {
+    // M = 1 (Profile 0):
+    // Consistent midstate: master(2) + 44'(4) + 429'(4) + acc'(4) + ch(4) + idx(4) + authKey(2) + authTag(4) = 28
+    // Naive uncached: 8 HMACs * 4 = 32
+    val singleLeaf      = Vector(Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, 0))
+    val wSeed1          = estimateCircuitWorkload(singleLeaf, includePbkdf2Mnemonic = false)
+    val wMnemonic1Short = estimateCircuitWorkload(singleLeaf, includePbkdf2Mnemonic = true, mnemonicOver128Bytes = false)
+    val wMnemonic1Long  = estimateCircuitWorkload(singleLeaf, includePbkdf2Mnemonic = true, mnemonicOver128Bytes = true)
+
+    assert(wSeed1.totalMidstateSha512Comps == 28L && wSeed1.totalNaiveSha512Comps == 32L)
+    assert(wSeed1.secp256k1ScalarMuls == 3 && wSeed1.blake2b256Compressions == 3) // 1 pathCommit + ceil(164/128)=2 payload blocks
+    assert(wMnemonic1Short.pbkdf2MidstateComps == 4098L && wMnemonic1Short.totalMidstateSha512Comps == 4126L)
+    assert(wMnemonic1Long.pbkdf2MidstateComps == 4100L && wMnemonic1Long.totalMidstateSha512Comps == 4128L)
+    assert(wMnemonic1Short.pbkdf2NaiveComps == 8192L && wMnemonic1Short.totalNaiveSha512Comps == 8224L)
+    assert(wMnemonic1Short.totalNaiveSha512Comps / wSeed1.totalNaiveSha512Comps == 257L)
+
+    // M = 32 (Profile 0, 1 account, 1 change branch):
+    // Midstate: 2 + 4 + 4 + 4 + 4 + (2 + 64) + 6 = 90; Naive: 39 * 4 = 156; Blake2b: 32 + ceil(2179/128)=32+18=50
+    val batch32  = (0 until 32).map(i => Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, i)).toVector
+    val wBatch32 = estimateCircuitWorkload(batch32, includePbkdf2Mnemonic = false)
+    assert(wBatch32.distinctAccounts == 1 && wBatch32.distinctChangeBranches == 1)
+    assert(wBatch32.totalMidstateSha512Comps == 90L && wBatch32.totalNaiveSha512Comps == 156L)
+    assert(wBatch32.secp256k1ScalarMuls == 34 && wBatch32.blake2b256Compressions == 50)
+
+    // Multi-account, mixed-profile, and root-m-only workload branches
+    val wRootOnly = estimateCircuitWorkload(Vector(Lane3LeafSpec(PathTagLegacyRootM, 0, 0, 0)), includePbkdf2Mnemonic = false)
+    assert(wRootOnly.totalMidstateSha512Comps == 8L && wRootOnly.totalNaiveSha512Comps == 12L && wRootOnly.secp256k1ScalarMuls == 1)
+
+    val wMultiAcct = estimateCircuitWorkload(
+      Vector(Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, 0), Lane3LeafSpec(PathTagCanonicalPadded, 1, 0, 0)),
+      includePbkdf2Mnemonic = false
+    )
+    assert(wMultiAcct.distinctProfiles == 1 && wMultiAcct.distinctAccounts == 2 && wMultiAcct.distinctChangeBranches == 2)
+    assert(wMultiAcct.totalMidstateSha512Comps == 38L && wMultiAcct.totalNaiveSha512Comps == 44L && wMultiAcct.secp256k1ScalarMuls == 6)
+
+    val wMixedProf = estimateCircuitWorkload(
+      Vector(Lane3LeafSpec(PathTagCanonicalPadded, 0, 0, 0), Lane3LeafSpec(PathTagPre1627Compact, 0, 0, 0)),
+      includePbkdf2Mnemonic = false
+    )
+    assert(wMixedProf.distinctProfiles == 2 && wMixedProf.distinctAccounts == 2)
+    assert(wMixedProf.totalMidstateSha512Comps == 42L && wMixedProf.totalNaiveSha512Comps == 48L && wMixedProf.secp256k1ScalarMuls == 6)
+
+    // Mainnet migration projections excluding at least the largest of the 29 tracked CEX addresses (Gate.io 5.32M ERG,
+    // part of 9.50M ERG / 12.21% combined across 29 tracked CEX addresses): 9,921 non-omnibus whale upper bound;
+    // 127,375 illustrative 87.79% seed-eligible cohort. M=1 is the unclustered baseline; M>1 is conditional on seed clustering.
+    val whale1        = projectMainnetMigration(9_921, batchSize = 1,  proofBytes = ZiskStirExpectedProofBytes)
+    val whale16       = projectMainnetMigration(9_921, batchSize = 16, proofBytes = ZiskStirExpectedProofBytes)
+    val whale16AtMost = projectMainnetMigration(9_921, batchSize = 16, proofBytes = ZiskStirAtMostProofBytes)
+    val elig32AtMost  = projectMainnetMigration(127_375, batchSize = 32, proofBytes = ZiskStirAtMostProofBytes)
+    val costBoundCase = projectMainnetMigration(9_921, batchSize = 16, proofBytes = ZiskStirExpectedProofBytes, maxVerifyCostPerTx = Some(4_000_000))
+
+    assert(whale1.proofChunkCount == 4 && elig32AtMost.proofChunkCount == 5)
+    assert(!whale1.fits96KiBP2PRelay, "244 KiB STARK exceeds 96 KiB P2P relay -> requires direct miner inclusion")
+    assert(whale1.txsPerBlock == 5 && whale1.blocksRequired == 1985L)
+    assert(whale16.addressesPerBlock == 80 && whale16.blocksRequired == 125L && whale16.amortizedProofBytesPerAddr == 15616)
+    assert(whale16AtMost.addressesPerBlock == 64 && whale16AtMost.blocksRequired == 156L && whale16AtMost.amortizedProofBytesPerAddr == 18732)
+    assert(elig32AtMost.txsPerBlock == 4 && elig32AtMost.addressesPerBlock == 128 && elig32AtMost.blocksRequired == 996L)
+    assert(costBoundCase.sizeBoundTxsPerBlock == 5 && costBoundCase.costBoundTxsPerBlock.contains(2) && costBoundCase.txsPerBlock == 2)
+
+    info(
+      f"[TURNSTILE LANE 3] M=1 midstate=${wSeed1.totalMidstateSha512Comps} (naive=${wSeed1.totalNaiveSha512Comps}) vs PBKDF2=${wMnemonic1Short.totalMidstateSha512Comps} (${wMnemonic1Short.totalMidstateSha512Comps.toDouble / wSeed1.totalMidstateSha512Comps}%.1fx) | " +
+      f"M=32 midstate=${wBatch32.totalMidstateSha512Comps} (naive=${wBatch32.totalNaiveSha512Comps}), ${wBatch32.secp256k1ScalarMuls} scalar muls | " +
+      f"9,921 whales @ M=16 (244 KiB): ${whale16.blocksRequired} blks (${whale16.hoursRequired}%.1f h)"
+    )
+  }
+}

@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Compile and run all 60 deterministic Sigma v6 & PQ benchmark tests across 12 suites (v2-hardened)
+      - name: Compile and run all 68 deterministic Sigma v6 & PQ benchmark tests across 14 suites (v2-hardened)
         run: sbt test
 
       - name: Run live CLI demo

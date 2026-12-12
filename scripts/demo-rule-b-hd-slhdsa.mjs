@@ -140,9 +140,14 @@ assert.equal(run1.bip39SeedHex, run3.bip39SeedHex, "BIP-39 seed mismatch between
 
 const restoreCheck = browserHd.verifyRestoreEquivalence(run1.items, run2.items);
 const browserParityCheck = browserHd.verifyRestoreEquivalence(run1.items, run3.items);
+const initialFp = browserHd.computeBatchFingerprint(run1.items);
+const fpRestoreCheck = browserHd.verifyRestoreByFingerprint(initialFp, run2.items);
+const fpBrowserCheck = browserHd.verifyRestoreByFingerprint(initialFp, run3.items);
 
 assert.equal(restoreCheck.ok, true, `Restore verification failed: ${JSON.stringify(restoreCheck)}`);
 assert.equal(browserParityCheck.ok, true, `Browser parity failed: ${JSON.stringify(browserParityCheck)}`);
+assert.equal(fpRestoreCheck.ok, true, `Batch digest restore verification failed: ${JSON.stringify(fpRestoreCheck)}`);
+assert.equal(fpBrowserCheck.ok, true, `Batch digest browser parity failed: ${JSON.stringify(fpBrowserCheck)}`);
 
 // Cross-check index 0 against the pinned Rule B test vector fixture
 const vectors = JSON.parse(
@@ -188,6 +193,8 @@ const summary = {
     distinctAddresses: restoreCheck.distinctAddresses,
     restoredMatched: restoreCheck.matchedCount,
     browserParityMatched: browserParityCheck.matchedCount,
+    batchDigestHex: initialFp.digestHex,
+    batchDigestMatched: fpRestoreCheck.ok && fpBrowserCheck.ok,
     ellipticCurveOps: 0,
     signatureCounterRequired: false,
     pinnedIndex0VectorMatch: true,
@@ -228,6 +235,7 @@ if (jsonMode) {
   console.log(`  [OK] ${restoreCheck.distinctAddresses} distinct Ergo addresses`);
   console.log(`  [OK] ${restoreCheck.matchedCount}/${COUNT} addresses restored identically across two independent processes`);
   console.log(`  [OK] ${browserParityCheck.matchedCount}/${COUNT} bit-exact parity with pure-JS browser engine (docs/ergo-pq-rule-b-hd.js)`);
+  console.log(`  [OK] Blake2b-256 batch digest verified: ${initialFp.digestHex}`);
   console.log("  [OK] No elliptic curve operations");
   console.log("  [OK] No signature counter required (stateless FIPS 205 SLH-DSA-SHA2-128s)");
   console.log("  [OK] One mnemonic backup (restoration assumes identical derivation parameters)");

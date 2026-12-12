@@ -19,6 +19,7 @@
   const HARDENED_BIT = 0x80000000;
   const SLHDSA_EXPAND_LABEL = "slh-dsa-sha2-128s";
   const STATELESS_SLHDSA_PURE_TEMPLATE_ID = "ergo-slhdsa-pure-v1";
+  const BATCH_FINGERPRINT_VERSION = "ergo-pq-hd-batch-fingerprint/v1";
   const PUBLIC_TEST_MNEMONIC =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
@@ -659,11 +660,81 @@
     };
   }
 
+  function computeBatchFingerprint(items) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error("Expected non-empty derived address batch");
+    }
+    const pq = resolveBlake2b();
+    const lines = [BATCH_FINGERPRINT_VERSION];
+    for (let i = 0; i < items.length; i++) {
+      const x = items[i];
+      if (
+        !x ||
+        !Number.isInteger(x.index) ||
+        typeof x.path !== "string" ||
+        typeof x.publicKeyHex !== "string" ||
+        typeof x.ergoTreeHashHex !== "string" ||
+        typeof x.address !== "string"
+      ) {
+        throw new Error(`Invalid batch item at position ${i}`);
+      }
+      lines.push(`${x.index}|${x.path}|${x.publicKeyHex}|${x.ergoTreeHashHex}|${x.address}`);
+    }
+    const canonical = lines.join("\n") + "\n";
+    const digestHex = toHex(pq.blake2b256(utf8Bytes(canonical)));
+    return Object.freeze({
+      version: BATCH_FINGERPRINT_VERSION,
+      count: items.length,
+      digestHex
+    });
+  }
+
+  function verifyRestoreByFingerprint(expectedFingerprint, restoredItems) {
+    const validExpected = Boolean(
+      expectedFingerprint &&
+      expectedFingerprint.version === BATCH_FINGERPRINT_VERSION &&
+      Number.isInteger(expectedFingerprint.count) &&
+      expectedFingerprint.count > 0 &&
+      typeof expectedFingerprint.digestHex === "string" &&
+      /^[0-9a-f]{64}$/.test(expectedFingerprint.digestHex)
+    );
+    const expectedCount = validExpected ? expectedFingerprint.count : 0;
+    const items = Array.isArray(restoredItems) ? restoredItems : [];
+    const distinctPublicKeys = new Set(items.map(x => x && x.publicKeyHex).filter(Boolean)).size;
+    const distinctAddresses = new Set(items.map(x => x && x.address).filter(Boolean)).size;
+    let restoredDigestHex = null;
+    let digestMatched = false;
+    if (validExpected && items.length === expectedCount) {
+      try {
+        const fp = computeBatchFingerprint(items);
+        restoredDigestHex = fp.digestHex;
+        digestMatched = fp.count === expectedFingerprint.count && fp.digestHex === expectedFingerprint.digestHex;
+      } catch (_) {
+        digestMatched = false;
+      }
+    }
+    const ok =
+      validExpected &&
+      digestMatched &&
+      distinctPublicKeys === expectedCount &&
+      distinctAddresses === expectedCount;
+    return {
+      ok,
+      expectedCount,
+      distinctPublicKeys,
+      distinctAddresses,
+      matchedCount: ok ? expectedCount : 0,
+      expectedDigestHex: validExpected ? expectedFingerprint.digestHex : null,
+      restoredDigestHex
+    };
+  }
+
   const api = Object.freeze({
     RULE_B_DOMAIN_KEY_ASCII,
     ERGO_COIN_TYPE,
     SLHDSA_EXPAND_LABEL,
     STATELESS_SLHDSA_PURE_TEMPLATE_ID,
+    BATCH_FINGERPRINT_VERSION,
     PUBLIC_TEST_MNEMONIC,
     bip39Seed,
     deriveRoot,
@@ -677,6 +748,8 @@
     encodeP2SAddress,
     deriveScheme2SlhDsaAddressAt,
     deriveScheme2SlhDsaBatch,
+    computeBatchFingerprint,
+    verifyRestoreByFingerprint,
     verifyRestoreEquivalence,
     toHex,
     fromHex

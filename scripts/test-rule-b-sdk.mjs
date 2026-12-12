@@ -546,7 +546,7 @@ async function main() {
     assert.equal(br0.stubErgoTreeHex, PINNED_608_VECTORS.pure[net].stub);
     assert.equal(br0.address, PINNED_608_VECTORS.pure[net].p2s);
   }
-  // 9d. Full 10-address generate/restore equivalence + fail-closed tamper probes
+  // 9d. Full 10-address generate/restore equivalence + deterministic Blake2b-256 batch fingerprint + fail-closed tamper probes
   const genBatch = browserHd.deriveScheme2SlhDsaBatch(browserHd.PUBLIC_TEST_MNEMONIC, { count: 10, network: "mainnet" });
   const rstBatch = browserHd.deriveScheme2SlhDsaBatch(browserHd.PUBLIC_TEST_MNEMONIC, { count: 10, network: "mainnet" });
   const eqOk = browserHd.verifyRestoreEquivalence(genBatch.items, rstBatch.items);
@@ -555,14 +555,34 @@ async function main() {
   assert.equal(eqOk.distinctAddresses, 10);
   assert.equal(eqOk.matchedCount, 10);
 
+  const fpInit = browserHd.computeBatchFingerprint(genBatch.items);
+  assert.deepEqual(Object.keys(fpInit).sort(), ["count", "digestHex", "version"]);
+  assert.equal(fpInit.count, 10);
+  assert.match(fpInit.digestHex, /^[0-9a-f]{64}$/);
+  const fpOk = browserHd.verifyRestoreByFingerprint(fpInit, rstBatch.items);
+  assert.equal(fpOk.ok, true);
+  assert.equal(fpOk.matchedCount, 10);
+  assert.equal(fpOk.restoredDigestHex, fpInit.digestHex);
+
   const tamperedAddr = rstBatch.items.map((x, idx) => (idx === 5 ? { ...x, address: x.address.slice(0, -1) + (x.address.endsWith("1") ? "2" : "1") } : x));
   expectFail(browserHd.verifyRestoreEquivalence(genBatch.items, tamperedAddr), "browser HD tampered address");
+  expectFail(browserHd.verifyRestoreByFingerprint(fpInit, tamperedAddr), "browser HD digest tampered address");
   const tamperedPk = rstBatch.items.map((x, idx) => (idx === 2 ? { ...x, publicKeyHex: "00".repeat(32) } : x));
   expectFail(browserHd.verifyRestoreEquivalence(genBatch.items, tamperedPk), "browser HD tampered public key");
+  expectFail(browserHd.verifyRestoreByFingerprint(fpInit, tamperedPk), "browser HD digest tampered public key");
   const truncated = rstBatch.items.slice(0, 9);
   expectFail(browserHd.verifyRestoreEquivalence(genBatch.items, truncated), "browser HD truncated restore");
+  expectFail(browserHd.verifyRestoreByFingerprint(fpInit, truncated), "browser HD digest truncated restore");
+  expectFail(
+    browserHd.verifyRestoreByFingerprint({ ...fpInit, digestHex: "00".repeat(32) }, rstBatch.items),
+    "browser HD wrong expected digest"
+  );
+  expectFail(
+    browserHd.verifyRestoreByFingerprint({ ...fpInit, version: "wrong/v0" }, rstBatch.items),
+    "browser HD wrong digest version"
+  );
 
-  // 9e. Execute actual `docs/index.html` Tab 8 UI workflow (Generate -> Reset -> Restore) with zero network calls
+  // 9e. Execute actual `docs/index.html` Tab 8 UI workflow (Generate -> Reset -> Restore) + hash auto-scroll with zero network calls
   const indexHtml = fs.readFileSync(path.join(repoRoot, "docs/index.html"), "utf8");
   const inlineJs = [...indexHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).join("\n");
   assert.ok(!inlineJs.includes(".innerHTML"), "docs/index.html must not use .innerHTML");
@@ -570,7 +590,8 @@ async function main() {
   assert.ok(indexHtml.includes("One mnemonic. Ten post-quantum addresses. No elliptic curves."));
   const tab8Start = inlineJs.indexOf("// --- TAB 8:");
   const tab8End = inlineJs.indexOf("renderLiveInspector(", tab8Start);
-  assert.ok(tab8Start > 0 && tab8End > tab8Start, "Tab 8 script block must exist in docs/index.html");
+  const hashRouteStart = inlineJs.indexOf("function applyHashRoute(");
+  assert.ok(tab8Start > 0 && tab8End > tab8Start && hashRouteStart > tab8End, "Tab 8 and hash-route blocks must exist in docs/index.html");
 
   function makeNode(tag) {
     const node = {
@@ -581,6 +602,7 @@ async function main() {
       textContent: "",
       children: [],
       listeners: {},
+      scrollCalls: [],
       get firstChild() { return this.children[0] || null; },
       append(...kids) {
         for (const k of kids) this.children.push(typeof k === "string" ? { textContent: k } : k);
@@ -590,6 +612,7 @@ async function main() {
         this.append(...kids);
       },
       addEventListener(ev, fn) { this.listeners[ev] = fn; },
+      scrollIntoView(opts) { this.scrollCalls.push(opts); },
     };
     return node;
   }
@@ -599,12 +622,27 @@ async function main() {
     return domNodes.get(id);
   };
   let fetchCalls = 0;
+  let activatedTab = null;
+  let testnetSyncCalls = 0;
+  const windowListeners = {};
   const tab8Ctx = vm.createContext({
-    window: { ErgoPqRuleBHd: browserHd },
+    window: {
+      ErgoPqRuleBHd: browserHd,
+      addEventListener(ev, fn) { windowListeners[ev] = fn; },
+    },
+    location: { hash: "#hd-slhdsa" },
+    requestAnimationFrame(fn) { fn(); },
     performance,
     setTimeout,
     fetch: () => { fetchCalls++; throw new Error("Network calls forbidden in Tab 8 HD demo"); },
     document: { getElementById: getNode, createElement: makeNode },
+    qvTestnetAutoSynced: false,
+    syncQvTestnet() { testnetSyncCalls++; },
+    activateTab(tabId) { activatedTab = tabId; return true; },
+    scrollToTabPanel(tabId, behavior) {
+      const panel = getNode("tab-" + tabId);
+      panel.scrollIntoView({ behavior: behavior || "auto", block: "start" });
+    },
     element(tag, className, style, ...children) {
       const n = makeNode(tag);
       if (className) n.className = className;
@@ -613,7 +651,11 @@ async function main() {
       return n;
     },
   });
-  vm.runInContext(inlineJs.slice(tab8Start, tab8End), tab8Ctx);
+  vm.runInContext(inlineJs.slice(tab8Start, tab8End) + "\n" + inlineJs.slice(hashRouteStart), tab8Ctx);
+  assert.equal(activatedTab, "hd-slhdsa", "Direct #hd-slhdsa load must activate Tab 8");
+  assert.ok(getNode("tab-hd-slhdsa").scrollCalls.length >= 1, "Direct #hd-slhdsa load must auto-scroll to Tab 8 panel");
+  assert.equal(testnetSyncCalls, 0, "Direct #hd-slhdsa load must not auto-sync Testnet");
+
   await tab8Ctx.hdGenerateAddresses();
   assert.equal(getNode("hdAddrTableBody").children.length, 10, "Generate must render 10 address rows");
   assert.equal(getNode("hdResetBtn").disabled, false);
@@ -623,6 +665,15 @@ async function main() {
   assert.equal(getNode("hdAddrTableBody").children.length, 1, "Reset must clear all 10 address rows");
   assert.equal(getNode("hdResetBtn").disabled, true);
   assert.equal(getNode("hdRestoreBtn").disabled, false);
+  // Verify ZERO keys or addresses remain in JS state after reset (only the 32-byte Blake2b-256 batch digest)
+  const postResetSnapshot = vm.runInContext("({ items: hdWalletItems, digest: hdWipedBatchDigest })", tab8Ctx);
+  assert.equal(postResetSnapshot.items, null, "hdWalletItems must be null after reset");
+  assert.deepEqual(Object.keys(postResetSnapshot.digest).sort(), ["count", "digestHex", "version"]);
+  assert.equal(postResetSnapshot.digest.digestHex, fpInit.digestHex);
+  assert.ok(
+    getNode("hdStatusText").textContent.includes("Blake2b-256 batch digest"),
+    "Reset status must disclose that only the Blake2b-256 batch digest is retained"
+  );
 
   await tab8Ctx.hdRestoreWallet();
   assert.equal(getNode("hdAddrTableBody").children.length, 10, "Restore must re-render 10 address rows");
@@ -635,9 +686,10 @@ async function main() {
     "\u2713 No signature counter required",
     "\u2713 One mnemonic backup",
   ]);
+  assert.ok(getNode("hdDigestInfo").textContent.includes(fpInit.digestHex));
   assert.equal(fetchCalls, 0, "Tab 8 HD demo must make 0 network calls");
 
-  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8UiFlow=PASS pinnedVectors=6/6 negativeCases=${negativeCases})`);
+  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8DigestAndScroll=PASS pinnedVectors=6/6 negativeCases=${negativeCases})`);
 }
 
 main();

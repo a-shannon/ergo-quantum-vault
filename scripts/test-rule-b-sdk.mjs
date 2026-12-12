@@ -582,7 +582,7 @@ async function main() {
     "browser HD wrong digest version"
   );
 
-  // 9e. Execute actual `docs/index.html` Tab 8 UI workflow (Generate -> Reset -> Restore) + hash auto-scroll with zero network calls
+  // 9e. Execute actual `docs/index.html` Tab 8 UI workflow (Generate -> Reset -> Restore) + hash-route wiring with zero network calls (real layout/scroll validated separately in Chrome)
   const indexHtml = fs.readFileSync(path.join(repoRoot, "docs/index.html"), "utf8");
   const inlineJs = [...indexHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).join("\n");
   assert.ok(!inlineJs.includes(".innerHTML"), "docs/index.html must not use .innerHTML");
@@ -652,9 +652,18 @@ async function main() {
     },
   });
   vm.runInContext(inlineJs.slice(tab8Start, tab8End) + "\n" + inlineJs.slice(hashRouteStart), tab8Ctx);
-  assert.equal(activatedTab, "hd-slhdsa", "Direct #hd-slhdsa load must activate Tab 8");
-  assert.ok(getNode("tab-hd-slhdsa").scrollCalls.length >= 1, "Direct #hd-slhdsa load must auto-scroll to Tab 8 panel");
-  assert.equal(testnetSyncCalls, 0, "Direct #hd-slhdsa load must not auto-sync Testnet");
+  assert.equal(activatedTab, "hd-slhdsa", "Hash-route wiring: direct #hd-slhdsa load must activate Tab 8");
+  assert.ok(getNode("tab-hd-slhdsa").scrollCalls.length >= 1, "Hash-route wiring: direct #hd-slhdsa load must invoke scrollIntoView");
+  assert.equal(testnetSyncCalls, 0, "Hash-route wiring: direct #hd-slhdsa load must not auto-sync Testnet");
+  assert.equal(getNode("qvLiveBadge").textContent, "Offline Local Mode (0 Network Calls)");
+  // If a Testnet sync has already run from another tab, hash-route navigation to #hd-slhdsa must NOT claim offline zero-network mode
+  getNode("qvLiveBadge").textContent = "LIVE Testnet: #691,233";
+  vm.runInContext("qvTestnetAutoSynced = true; applyHashRoute('smooth');", tab8Ctx);
+  assert.equal(
+    getNode("qvLiveBadge").textContent,
+    "LIVE Testnet: #691,233",
+    "Must not overwrite badge with Offline Local Mode after a Testnet sync has already started"
+  );
 
   await tab8Ctx.hdGenerateAddresses();
   assert.equal(getNode("hdAddrTableBody").children.length, 10, "Generate must render 10 address rows");
@@ -665,14 +674,20 @@ async function main() {
   assert.equal(getNode("hdAddrTableBody").children.length, 1, "Reset must clear all 10 address rows");
   assert.equal(getNode("hdResetBtn").disabled, true);
   assert.equal(getNode("hdRestoreBtn").disabled, false);
-  // Verify ZERO keys or addresses remain in JS state after reset (only the 32-byte Blake2b-256 batch digest)
+  // Verify no derived keys or addresses are retained in demo state after reset (only the 32-byte Blake2b-256 batch digest)
   const postResetSnapshot = vm.runInContext("({ items: hdWalletItems, digest: hdWipedBatchDigest })", tab8Ctx);
   assert.equal(postResetSnapshot.items, null, "hdWalletItems must be null after reset");
   assert.deepEqual(Object.keys(postResetSnapshot.digest).sort(), ["count", "digestHex", "version"]);
   assert.equal(postResetSnapshot.digest.digestHex, fpInit.digestHex);
   assert.ok(
-    getNode("hdStatusText").textContent.includes("Blake2b-256 batch digest"),
-    "Reset status must disclose that only the Blake2b-256 batch digest is retained"
+    getNode("hdStatusText").textContent.includes("No derived keys or addresses retained in demo state") &&
+      getNode("hdStatusText").textContent.includes("Blake2b-256 batch digest"),
+    "Reset status must disclose demo-state wording and retained Blake2b-256 batch digest"
+  );
+  assert.ok(
+    getNode("hdDigestInfo").textContent.includes("No derived keys or addresses retained in demo state") &&
+      getNode("hdDigestInfo").textContent.includes(fpInit.digestHex),
+    "hdDigestInfo immediately after reset must display demo-state wording and exact Blake2b-256 batch digest"
   );
 
   await tab8Ctx.hdRestoreWallet();
@@ -689,7 +704,7 @@ async function main() {
   assert.ok(getNode("hdDigestInfo").textContent.includes(fpInit.digestHex));
   assert.equal(fetchCalls, 0, "Tab 8 HD demo must make 0 network calls");
 
-  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8DigestAndScroll=PASS pinnedVectors=6/6 negativeCases=${negativeCases})`);
+  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8DigestAndHashRouteWiring=PASS pinnedVectors=6/6 negativeCases=${negativeCases})`);
 }
 
 main();

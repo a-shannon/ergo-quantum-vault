@@ -1830,7 +1830,7 @@
           digestEl.textContent = `Blake2b-256 batch digest verified (initial == restored): ${hdRestoreResult.restoredDigestHex}`;
         } else if (hdPhase === "wiped" && hdWipedBatchDigest) {
           digestEl.style.color = "#fde68a";
-          digestEl.textContent = `Retained Blake2b-256 batch digest only (0 keys, 0 addresses in memory): ${hdWipedBatchDigest.digestHex}`;
+          digestEl.textContent = `Retained Blake2b-256 batch digest only (No derived keys or addresses retained in demo state): ${hdWipedBatchDigest.digestHex}`;
         } else if (hdPhase === "generated" && hdWalletItems && hdWalletItems.length === HD_COUNT) {
           const fp = HD_ENGINE.computeBatchFingerprint(hdWalletItems);
           digestEl.style.color = "var(--muted)";
@@ -1847,7 +1847,7 @@
       if (!tbody) return;
       if (!items || items.length === 0) {
         const msg = hdPhase === "wiped" && hdWipedBatchDigest
-          ? `Wallet reset (0 keys and 0 addresses in memory). Only the deterministic Blake2b-256 batch digest (${hdWipedBatchDigest.digestHex.slice(0, 16)}...) is retained to verify restoration. Click "Restore from mnemonic" to re-derive all 10 addresses from scratch.`
+          ? `Wallet reset (No derived keys or addresses retained in demo state). Only the deterministic Blake2b-256 batch digest (${hdWipedBatchDigest.digestHex.slice(0, 16)}...) is retained to verify restoration. Click "Restore from mnemonic" to re-derive all 10 addresses from scratch.`
           : "No addresses generated yet. Click \"Generate 10 addresses\".";
         tbody.replaceChildren(
           element("tr", "", "", element("td", "", "color:var(--muted);text-align:center;", msg))
@@ -1904,7 +1904,7 @@
 
     function hdResetWallet() {
       if (!hdWalletItems || hdWalletItems.length !== HD_COUNT) return;
-      // Retain ONLY the 32-byte deterministic Blake2b-256 batch digest (zero keys or addresses kept in memory)
+      // Retain ONLY the 32-byte deterministic Blake2b-256 batch digest (no derived keys or addresses retained in demo state)
       hdWipedBatchDigest = HD_ENGINE.computeBatchFingerprint(hdWalletItems);
       hdWalletItems = null;
       hdRestoreResult = null;
@@ -1913,7 +1913,7 @@
       hdRenderChecklist();
       hdSetButtons(true, false, true);
       document.getElementById("hdStatusText").textContent =
-        `Wallet reset (0 keys and 0 addresses in memory). Only the deterministic Blake2b-256 batch digest (${hdWipedBatchDigest.digestHex.slice(0, 16)}...) is retained to verify restoration. All 10 addresses will be derived again from the mnemonic.`;
+        `Wallet reset (No derived keys or addresses retained in demo state). Only the deterministic Blake2b-256 batch digest (${hdWipedBatchDigest.digestHex.slice(0, 16)}...) is retained to verify restoration. All 10 addresses will be derived again from the mnemonic.`;
     }
 
     async function hdRestoreWallet() {
@@ -1934,7 +1934,7 @@
       hdSetButtons(true, true, false);
       document.getElementById("hdStatusText").textContent = ok
         ? `Restored ${hdRestoreResult.matchedCount}/${HD_COUNT} addresses identically from one mnemonic in ${elapsedMs} ms (Blake2b-256 digest match, 0 ECC ops, 0 counters, 0 network calls).`
-        : `Restore verification failed (Blake2b-256 batch digest mismatch).`;
+        : "Restore verification failed";
     }
 
     document.getElementById("hdGenerateBtn").addEventListener("click", hdGenerateAddresses);
@@ -1953,7 +1953,7 @@
       if (h === "hd-slhdsa" || h === "eip-0055" || h === "rule-b-hd") {
         activateTab("hd-slhdsa", false);
         const badge = document.getElementById("qvLiveBadge");
-        if (badge) badge.textContent = "Offline Local Mode (0 Network Calls)";
+        if (badge && !qvTestnetAutoSynced) badge.textContent = "Offline Local Mode (0 Network Calls)";
         scrollToTabPanel("hd-slhdsa", behavior || "auto");
         return true;
       }

@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
@@ -42,7 +43,7 @@ const require = createRequire(import.meta.url);
 const pq = require(path.join(repoRoot, "docs/ergo-pq-blake2b.js"));
 const txSdk = require(path.join(repoRoot, "docs/ergo-pq-tx-sdk.js"));
 
-function main() {
+async function main() {
   const vectors = JSON.parse(
     fs.readFileSync(path.join(repoRoot, "docs/rule-b-test-vectors.json"), "utf8")
   );
@@ -523,7 +524,120 @@ function main() {
   };
   expectFail(verifyDescriptorImportV1(smuggledHyb, {}), "smuggled hybrid AST");
 
-  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT pinnedVectors=6/6 negativeCases=${negativeCases})`);
+  // 9. Pure-JS browser HD engine (`docs/ergo-pq-rule-b-hd.js`) parity & negative tamper probes
+  const browserHd = require(path.join(repoRoot, "docs/ergo-pq-rule-b-hd.js"));
+  const hdSet2 = vectors.vectorSets.find((s) => s.id === "bip39-abandon-trezor");
+  const hdSet3 = vectors.vectorSets.find((s) => s.id === "bip39-abandon-nfkd-passphrase");
+  // 9a. Exact BIP-39 PBKDF2-HMAC-SHA512 + Unicode NFKD parity across all vector sets
+  assert.equal(browserHd.toHex(browserHd.bip39Seed(set1.mnemonic, set1.passphrase)), set1.bip39SeedHex);
+  assert.equal(browserHd.toHex(browserHd.bip39Seed(hdSet2.mnemonic, hdSet2.passphrase)), hdSet2.bip39SeedHex);
+  assert.equal(browserHd.toHex(browserHd.bip39Seed(hdSet3.mnemonic, hdSet3.passphraseNfc)), hdSet3.bip39SeedHex);
+  assert.equal(browserHd.toHex(browserHd.bip39Seed(hdSet3.mnemonic, hdSet3.passphraseNfd)), hdSet3.bip39SeedHex);
+  // 9b. Exact Rule B root + leaf parity
+  const brRoot = browserHd.deriveRoot(browserHd.bip39Seed(set1.mnemonic, set1.passphrase));
+  assert.equal(browserHd.toHex(brRoot.key), set1.rootKeyHex);
+  assert.equal(browserHd.toHex(brRoot.chainCode), set1.rootChainCodeHex);
+  // 9c. Exact pinned ergo-6.0.8.jar Pure Scheme 2 mainnet & testnet stub/P2S parity
+  const brSeed1 = browserHd.bip39Seed(set1.mnemonic, set1.passphrase);
+  for (const net of ["mainnet", "testnet"]) {
+    const br0 = browserHd.deriveScheme2SlhDsaAddressAt(brSeed1, 0, { network: net, account: 0 });
+    assert.equal(br0.publicKeyHex, set1.scheme2.slhDsaSha2_128sPkHex);
+    assert.equal(br0.verifierAstHashHex, PINNED_608_VECTORS.pure[net].astHash);
+    assert.equal(br0.stubErgoTreeHex, PINNED_608_VECTORS.pure[net].stub);
+    assert.equal(br0.address, PINNED_608_VECTORS.pure[net].p2s);
+  }
+  // 9d. Full 10-address generate/restore equivalence + fail-closed tamper probes
+  const genBatch = browserHd.deriveScheme2SlhDsaBatch(browserHd.PUBLIC_TEST_MNEMONIC, { count: 10, network: "mainnet" });
+  const rstBatch = browserHd.deriveScheme2SlhDsaBatch(browserHd.PUBLIC_TEST_MNEMONIC, { count: 10, network: "mainnet" });
+  const eqOk = browserHd.verifyRestoreEquivalence(genBatch.items, rstBatch.items);
+  assert.equal(eqOk.ok, true);
+  assert.equal(eqOk.distinctPublicKeys, 10);
+  assert.equal(eqOk.distinctAddresses, 10);
+  assert.equal(eqOk.matchedCount, 10);
+
+  const tamperedAddr = rstBatch.items.map((x, idx) => (idx === 5 ? { ...x, address: x.address.slice(0, -1) + (x.address.endsWith("1") ? "2" : "1") } : x));
+  expectFail(browserHd.verifyRestoreEquivalence(genBatch.items, tamperedAddr), "browser HD tampered address");
+  const tamperedPk = rstBatch.items.map((x, idx) => (idx === 2 ? { ...x, publicKeyHex: "00".repeat(32) } : x));
+  expectFail(browserHd.verifyRestoreEquivalence(genBatch.items, tamperedPk), "browser HD tampered public key");
+  const truncated = rstBatch.items.slice(0, 9);
+  expectFail(browserHd.verifyRestoreEquivalence(genBatch.items, truncated), "browser HD truncated restore");
+
+  // 9e. Execute actual `docs/index.html` Tab 8 UI workflow (Generate -> Reset -> Restore) with zero network calls
+  const indexHtml = fs.readFileSync(path.join(repoRoot, "docs/index.html"), "utf8");
+  const inlineJs = [...indexHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).join("\n");
+  assert.ok(!inlineJs.includes(".innerHTML"), "docs/index.html must not use .innerHTML");
+  assert.ok(!inlineJs.includes("Math.random"), "docs/index.html must not use Math.random");
+  assert.ok(indexHtml.includes("One mnemonic. Ten post-quantum addresses. No elliptic curves."));
+  const tab8Start = inlineJs.indexOf("// --- TAB 8:");
+  const tab8End = inlineJs.indexOf("renderLiveInspector(", tab8Start);
+  assert.ok(tab8Start > 0 && tab8End > tab8Start, "Tab 8 script block must exist in docs/index.html");
+
+  function makeNode(tag) {
+    const node = {
+      tag,
+      className: "",
+      style: { cssText: "" },
+      disabled: false,
+      textContent: "",
+      children: [],
+      listeners: {},
+      get firstChild() { return this.children[0] || null; },
+      append(...kids) {
+        for (const k of kids) this.children.push(typeof k === "string" ? { textContent: k } : k);
+      },
+      replaceChildren(...kids) {
+        this.children = [];
+        this.append(...kids);
+      },
+      addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    };
+    return node;
+  }
+  const domNodes = new Map();
+  const getNode = id => {
+    if (!domNodes.has(id)) domNodes.set(id, makeNode("div"));
+    return domNodes.get(id);
+  };
+  let fetchCalls = 0;
+  const tab8Ctx = vm.createContext({
+    window: { ErgoPqRuleBHd: browserHd },
+    performance,
+    setTimeout,
+    fetch: () => { fetchCalls++; throw new Error("Network calls forbidden in Tab 8 HD demo"); },
+    document: { getElementById: getNode, createElement: makeNode },
+    element(tag, className, style, ...children) {
+      const n = makeNode(tag);
+      if (className) n.className = className;
+      if (style) n.style.cssText = style;
+      n.append(...children);
+      return n;
+    },
+  });
+  vm.runInContext(inlineJs.slice(tab8Start, tab8End), tab8Ctx);
+  await tab8Ctx.hdGenerateAddresses();
+  assert.equal(getNode("hdAddrTableBody").children.length, 10, "Generate must render 10 address rows");
+  assert.equal(getNode("hdResetBtn").disabled, false);
+  assert.equal(getNode("hdRestoreBtn").disabled, true);
+
+  tab8Ctx.hdResetWallet();
+  assert.equal(getNode("hdAddrTableBody").children.length, 1, "Reset must clear all 10 address rows");
+  assert.equal(getNode("hdResetBtn").disabled, true);
+  assert.equal(getNode("hdRestoreBtn").disabled, false);
+
+  await tab8Ctx.hdRestoreWallet();
+  assert.equal(getNode("hdAddrTableBody").children.length, 10, "Restore must re-render 10 address rows");
+  const checklistLines = getNode("hdChecklist").children.map(c => c.children[0].textContent);
+  assert.deepEqual(checklistLines, [
+    "\u2713 10 distinct public keys",
+    "\u2713 10 distinct Ergo addresses",
+    "\u2713 10/10 addresses restored",
+    "\u2713 No elliptic curve operations",
+    "\u2713 No signature counter required",
+    "\u2713 One mnemonic backup",
+  ]);
+  assert.equal(fetchCalls, 0, "Tab 8 HD demo must make 0 network calls");
+
+  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8UiFlow=PASS pinnedVectors=6/6 negativeCases=${negativeCases})`);
 }
 
 main();

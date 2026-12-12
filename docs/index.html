@@ -164,6 +164,7 @@
         <a class="btn" href="https://github.com/a-shannon/ergo-quantum-vault/releases/tag/v2.0.0-hardened" target="_blank" rel="noopener">v2.0.0-hardened Release</a>
         <a class="btn" href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/DESIGN.md" target="_blank" rel="noopener">Technical Spec (DESIGN.md)</a>
         <a class="btn" href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/docs/DRAFT-EIP-RULE-B-KEY-DERIVATION.md" target="_blank" rel="noopener">Draft EIPs (Rule B / L1 / L2)</a>
+        <a class="btn info" href="#hd-slhdsa" id="heroHdDemoLink">Try EIP-0055 HD Demo (10 PQ Addresses)</a>
         <a class="btn success" href="https://ergexplorer.com/transactions/faab3ad1644aa75cc7566b94ff833c81304a53237d8b777a83d41fa1d977d448" target="_blank" rel="noopener">Live Mainnet 0-Schnorr #1,931,687 (link)</a>
       </div>
       <div class="stage-box safe" style="margin-top:14px;font-size:0.84rem;">
@@ -194,6 +195,7 @@
       <button class="tab" data-tab="eltoo">5. Eltoo Payment Channel</button>
       <button class="tab" data-tab="bridge">6. Factoring-Free Bridge (FROST)</button>
       <button class="tab" data-tab="txsdk">7. Live Browser Ergo v6 Tx Builder</button>
+      <button class="tab" data-tab="hd-slhdsa">8. EIP-0055 HD PQ Wallet (SLH-DSA)</button>
     </nav>
 
     <!-- TAB 1: BENCHMARKS -->
@@ -619,6 +621,89 @@
       </div>
     </section>
 
+    <!-- TAB 8: EIP-0055 / RULE B STATELESS SLH-DSA HD WALLET DEMO -->
+    <section class="panel" id="tab-hd-slhdsa">
+      <div class="card">
+        <div class="pill-row">
+          <span class="pill green">Draft EIP-0055 (Rule B)</span>
+          <span class="pill purple">FIPS 205 SLH-DSA-SHA2-128s (Stateless)</span>
+          <span class="pill orange">Zero Elliptic Curves</span>
+          <span class="pill">100% Local Browser Execution</span>
+        </div>
+        <h2>One mnemonic. Ten post-quantum addresses. No elliptic curves.</h2>
+        <p class="sub">
+          Hash-based signatures do not support BIP-32 non-hardened public (<code>xpub</code>) derivation,
+          but a single BIP-39 master mnemonic still deterministically derives multiple independent post-quantum
+          keypairs and Ergo P2S addresses via hardened <code>HMAC-SHA512</code> derivation
+          (<code>HMAC-SHA512("ergo-pq/v1", seed)</code> -&gt; <code>pq / 429' / 0' / 2' / 0' / 0'..9'</code>).
+          Using stateless <code>SLH-DSA-SHA2-128s</code> (Scheme 2, <code>64 B</code> Sigma v6 stub) isolates HD key
+          derivation from stateful signature counters.
+        </p>
+
+        <div class="stage-box info" style="margin-bottom:14px;font-size:0.84rem;">
+          <div><strong>Fixed Public Test Mnemonic (read-only, no personal seed entry):</strong></div>
+          <div id="hdTestMnemonicBox" class="mono" style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#090e19;border:1px solid var(--border);color:#fde68a;">abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about</div>
+          <div style="margin-top:8px;color:var(--muted);">
+            <strong>Fixed Derivation Parameters:</strong> passphrase <code>""</code> |
+            path <code>pq/429'/0'/2'/0'/0'..9'</code> | expand label <code>"slh-dsa-sha2-128s"</code> (48 B) |
+            template <code>ergo-slhdsa-pure-v1</code> (<code>64 B</code> stub, <code>verifierVarId = 7</code>) |
+            network <code>mainnet</code> (<code>94</code>-char Base58 P2S).
+          </div>
+          <div style="margin-top:6px;color:#fca5a5;">
+            <strong>Safety &amp; Scope Notice:</strong> Public test vector only. Never send real funds to these addresses.
+            Runs 100% locally in your browser with zero network transmission. Exact restoration requires identical
+            derivation parameters (mnemonic, passphrase, network, account, scheme, use, index range, and script template).
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px;">
+          <button class="btn primary" id="hdGenerateBtn">Generate 10 addresses</button>
+          <button class="btn danger" id="hdResetBtn" disabled>Reset wallet</button>
+          <button class="btn success" id="hdRestoreBtn" disabled>Restore from mnemonic</button>
+          <span id="hdStatusText" class="mono" style="font-size:0.83rem;color:var(--blue);">Ready. Click "Generate 10 addresses" to derive 10 stateless SLH-DSA addresses locally.</span>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="stage-box" id="hdChecklistCard">
+            <h3 style="margin-bottom:8px;">Verification Checklist</h3>
+            <div id="hdChecklist" class="mono" style="font-size:0.84rem;line-height:1.75;"></div>
+          </div>
+          <div class="stage-box">
+            <h3 style="margin-bottom:8px;">Reproduce Independently &amp; Read Spec</h3>
+            <div style="font-size:0.84rem;color:var(--muted);line-height:1.6;">
+              <div><strong>Draft EIP-0055 PR:</strong> <a href="https://github.com/ergoplatform/eips/pull/112" target="_blank" rel="noopener" style="color:var(--blue);">ergoplatform/eips#112</a></div>
+              <div style="margin-top:6px;"><strong>CLI Reproduction (two independent OS processes, zero shared state):</strong></div>
+              <div class="mono" style="margin-top:4px;padding:7px 9px;border-radius:8px;background:#090e19;border:1px solid var(--border);color:#bbf7d0;">node scripts/demo-rule-b-hd-slhdsa.mjs</div>
+              <div style="margin-top:6px;">
+                <strong>What is and is not claimed:</strong> This proves deterministic single-backup HD derivation
+                for stateless hash-based signatures without elliptic curves. Watch-only public derivation (BIP-32
+                <code>xpub</code>) and stateful counter management (WOTS+/XMSS/SHRINCS) remain separate design layers.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Rule B Path</th>
+                <th>SLH-DSA-SHA2-128s Public Key (32 B)</th>
+                <th>Ergo Mainnet P2S Address (64 B Stub, 94 chars)</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody id="hdAddrTableBody">
+              <tr>
+                <td colspan="5" style="color:var(--muted);text-align:center;">No addresses generated yet. Click "Generate 10 addresses".</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <footer>
       <strong>Scope &amp; Verification:</strong> Benchmarks measured on <code>org.scorexfoundation:sigma-state:6.0.3</code>
       (<code>treeVersion = 3</code>) across the Scala test suite and Pure-JS SDK parity harness (see <code>README.md</code> and
@@ -629,6 +714,7 @@
   </div>
 
   <script src="./ergo-pq-blake2b.js"></script>
+  <script src="./ergo-pq-rule-b-hd.js"></script>
   <script src="./ergo-pq-tx-sdk.js"></script>
   <script src="./ergo-testnet-kit.js"></script>
   <script>
@@ -707,14 +793,36 @@
     renderChart();
 
     // --- TABS ---
+    let qvTestnetAutoSynced = false;
+    function activateTab(tabId, updateHash) {
+      const btn = document.querySelector(`.tab[data-tab="${tabId}"]`);
+      const panel = document.getElementById("tab-" + tabId);
+      if (!btn || !panel) return false;
+      document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(x => x.classList.remove("active"));
+      btn.classList.add("active");
+      panel.classList.add("active");
+      if (updateHash && typeof history !== "undefined" && history.replaceState) {
+        history.replaceState(null, "", "#" + tabId);
+      }
+      if (tabId === "txsdk" && !qvTestnetAutoSynced) {
+        qvTestnetAutoSynced = true;
+        syncQvTestnet();
+      }
+      return true;
+    }
     document.querySelectorAll(".tab").forEach(t => {
-      t.addEventListener("click", () => {
-        document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
-        document.querySelectorAll(".panel").forEach(x => x.classList.remove("active"));
-        t.classList.add("active");
-        document.getElementById("tab-" + t.dataset.tab).classList.add("active");
-      });
+      t.addEventListener("click", () => activateTab(t.dataset.tab, true));
     });
+    const heroHdLink = document.getElementById("heroHdDemoLink");
+    if (heroHdLink) {
+      heroHdLink.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        activateTab("hd-slhdsa", true);
+        const panel = document.getElementById("tab-hd-slhdsa");
+        if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
 
     // --- TAB 2: REAL RFC 7693 BLAKE2B-256 WOTS+ FORGERY LAB & BROWSER KEYGEN ---
     function renderWotsLab() {
@@ -1681,12 +1789,165 @@
       if (navigator.clipboard && lastBuiltTxStr) navigator.clipboard.writeText(lastBuiltTxStr);
       document.getElementById("txMetaInfo").textContent = "Copied Ergo Node v6 Signed Transaction JSON to clipboard!";
     });
+    // --- TAB 8: EIP-0055 / RULE B STATELESS SLH-DSA HD WALLET DEMO ---
+    const HD_ENGINE = window.ErgoPqRuleBHd;
+    const HD_COUNT = 10;
+    let hdWalletItems = null;
+    let hdWipedReference = null;
+    let hdPhase = "idle"; // "idle" | "busy" | "generated" | "wiped" | "restored"
+    let hdRestoreResult = null;
+
+    function hdRenderChecklist() {
+      const box = document.getElementById("hdChecklist");
+      const card = document.getElementById("hdChecklistCard");
+      if (!box || !card) return;
+      const genItems = hdWalletItems || [];
+      const distinctPk = new Set(genItems.map(x => x.publicKeyHex)).size;
+      const distinctAddr = new Set(genItems.map(x => x.address)).size;
+      const restoredOk = hdPhase === "restored" && hdRestoreResult && hdRestoreResult.ok;
+      const matched = restoredOk ? hdRestoreResult.matchedCount : 0;
+
+      const rows = [
+        { ok: distinctPk === HD_COUNT, text: `${distinctPk === HD_COUNT ? HD_COUNT : distinctPk} distinct public keys` },
+        { ok: distinctAddr === HD_COUNT, text: `${distinctAddr === HD_COUNT ? HD_COUNT : distinctAddr} distinct Ergo addresses` },
+        { ok: restoredOk, text: `${matched}/${HD_COUNT} addresses restored` },
+        { ok: hdPhase === "generated" || restoredOk, text: "No elliptic curve operations" },
+        { ok: hdPhase === "generated" || restoredOk, text: "No signature counter required" },
+        { ok: hdPhase === "generated" || restoredOk, text: "One mnemonic backup" }
+      ];
+
+      card.className = restoredOk ? "stage-box safe" : (hdPhase === "wiped" ? "stage-box alert" : "stage-box");
+      box.replaceChildren(...rows.map(r => {
+        const mark = r.ok ? "\u2713 " : "\u25cb ";
+        const color = r.ok ? "var(--green)" : "var(--muted)";
+        return element("div", "", `color:${color};`, mark + r.text);
+      }));
+    }
+
+    function hdRenderTable(items, stateLabel, stateColor) {
+      const tbody = document.getElementById("hdAddrTableBody");
+      if (!tbody) return;
+      if (!items || items.length === 0) {
+        const msg = hdPhase === "wiped"
+          ? "Wallet state reset (0 keys and 0 addresses in memory). Click \"Restore from mnemonic\" to re-derive all 10 addresses from the mnemonic alone."
+          : "No addresses generated yet. Click \"Generate 10 addresses\".";
+        tbody.replaceChildren(
+          element("tr", "", "", element("td", "", "color:var(--muted);text-align:center;", msg))
+        );
+        tbody.firstChild.firstChild.colSpan = 5;
+        return;
+      }
+      tbody.replaceChildren(...items.map(it =>
+        element("tr", "", "",
+          element("td", "mono", "", String(it.index)),
+          element("td", "mono", "color:var(--blue);white-space:nowrap;", it.path),
+          element("td", "mono", "font-size:0.78rem;", it.publicKeyHex),
+          element("td", "mono", "font-size:0.78rem;color:#e2e8f0;", it.address),
+          element("td", "mono", `white-space:nowrap;color:${stateColor};`, stateLabel)
+        )
+      ));
+    }
+
+    function hdSetButtons(genEnabled, resetEnabled, restoreEnabled) {
+      document.getElementById("hdGenerateBtn").disabled = !genEnabled;
+      document.getElementById("hdResetBtn").disabled = !resetEnabled;
+      document.getElementById("hdRestoreBtn").disabled = !restoreEnabled;
+    }
+
+    async function hdDeriveFreshBatch(labelPrefix) {
+      const statusEl = document.getElementById("hdStatusText");
+      const t0 = performance.now();
+      const seed64 = HD_ENGINE.bip39Seed(HD_ENGINE.PUBLIC_TEST_MNEMONIC, "");
+      const derived = [];
+      for (let i = 0; i < HD_COUNT; i++) {
+        statusEl.textContent = `${labelPrefix} ${i + 1}/${HD_COUNT} locally (HMAC-SHA512 + FIPS 205 SLH-DSA-SHA2-128s)...`;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        derived.push(HD_ENGINE.deriveScheme2SlhDsaAddressAt(seed64, i, { account: 0, network: "mainnet" }));
+      }
+      return { items: derived, elapsedMs: (performance.now() - t0).toFixed(0) };
+    }
+
+    async function hdGenerateAddresses() {
+      if (!HD_ENGINE) return;
+      hdPhase = "busy";
+      hdRestoreResult = null;
+      hdWipedReference = null;
+      hdWalletItems = null;
+      hdSetButtons(false, false, false);
+      const { items, elapsedMs } = await hdDeriveFreshBatch("Deriving address");
+      hdWalletItems = items;
+      hdPhase = "generated";
+      hdRenderTable(items, "Generated", "var(--blue)");
+      hdRenderChecklist();
+      hdSetButtons(true, true, false);
+      document.getElementById("hdStatusText").textContent =
+        `Generated 10 distinct SLH-DSA addresses locally in ${elapsedMs} ms (0 network calls). Click "Reset wallet" next.`;
+    }
+
+    function hdResetWallet() {
+      if (!hdWalletItems || hdWalletItems.length !== HD_COUNT) return;
+      // Keep only public verification fingerprints of the wiped session so restore can prove exact match
+      hdWipedReference = hdWalletItems.map(x => ({
+        index: x.index,
+        path: x.path,
+        publicKeyHex: x.publicKeyHex,
+        ergoTreeHashHex: x.ergoTreeHashHex,
+        address: x.address
+      }));
+      hdWalletItems = null;
+      hdRestoreResult = null;
+      hdPhase = "wiped";
+      hdRenderTable([], "", "");
+      hdRenderChecklist();
+      hdSetButtons(true, false, true);
+      document.getElementById("hdStatusText").textContent =
+        "Wallet wiped (0 keys in memory). Click \"Restore from mnemonic\" to re-derive all 10 addresses from scratch.";
+    }
+
+    async function hdRestoreWallet() {
+      if (!HD_ENGINE || !hdWipedReference) return;
+      hdPhase = "busy";
+      hdSetButtons(false, false, false);
+      const { items, elapsedMs } = await hdDeriveFreshBatch("Restoring address");
+      hdWalletItems = items;
+      hdRestoreResult = HD_ENGINE.verifyRestoreEquivalence(hdWipedReference, items);
+      hdPhase = "restored";
+      const ok = hdRestoreResult.ok;
+      hdRenderTable(
+        items,
+        ok ? "\u2713 Restored (exact)" : "Mismatch",
+        ok ? "var(--green)" : "var(--red)"
+      );
+      hdRenderChecklist();
+      hdSetButtons(true, true, false);
+      document.getElementById("hdStatusText").textContent = ok
+        ? `Restored ${hdRestoreResult.matchedCount}/${HD_COUNT} addresses identically from one mnemonic in ${elapsedMs} ms (0 ECC ops, 0 counters, 0 network calls).`
+        : `Restore verification failed (${hdRestoreResult.matchedCount}/${HD_COUNT} matched).`;
+    }
+
+    document.getElementById("hdGenerateBtn").addEventListener("click", hdGenerateAddresses);
+    document.getElementById("hdResetBtn").addEventListener("click", hdResetWallet);
+    document.getElementById("hdRestoreBtn").addEventListener("click", hdRestoreWallet);
+    hdRenderChecklist();
+
     renderLiveInspector(null, "670037", "baseline");
     renderCanaryVerification();
     updatePersonalSummary();
     renderQvP2S();
     buildBrowserTx();
-    syncQvTestnet();
+
+    const initialHash = (typeof location !== "undefined" ? location.hash : "").replace(/^#/, "").toLowerCase();
+    if (initialHash === "hd-slhdsa" || initialHash === "eip-0055" || initialHash === "rule-b-hd") {
+      activateTab("hd-slhdsa", false);
+      const badge = document.getElementById("qvLiveBadge");
+      if (badge) badge.textContent = "Offline Local Mode (0 Network Calls)";
+    } else {
+      if (initialHash && activateTab(initialHash, false)) {
+        // Activated requested hash tab
+      }
+      qvTestnetAutoSynced = true;
+      syncQvTestnet();
+    }
   </script>
 </body>
 </html>

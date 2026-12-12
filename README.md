@@ -174,6 +174,9 @@ sbt --error "run export-rule-b-vectors" > rule-b-live.json
 node scripts/verify-rule-b-vectors.mjs docs/rule-b-test-vectors.json rule-b-live.json
 node scripts/test-rule-b-sdk.mjs
 
+# Run EIP-0055 (Rule B) 10-address stateless SLH-DSA HD wallet demo (two independent OS processes + browser engine parity)
+node scripts/demo-rule-b-hd-slhdsa.mjs
+
 # Run anonymous ARM64 / non-SHA-NI SLH-DSA-SHA2-128s node hardware calibration (prints Discourse report for ErgoForum #5447)
 sbt --error "run bench-slhdsa-node"
 

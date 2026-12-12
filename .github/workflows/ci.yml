@@ -58,8 +58,11 @@ jobs:
           sbt --error "run export-rule-b-vectors" > /tmp/ci-rule-b.json
           node scripts/verify-rule-b-vectors.mjs docs/rule-b-test-vectors.json /tmp/ci-rule-b.json
 
-      - name: Verify Rule B wallet import SDK (schemes 1, 2, 3, 100, 101 + frozen stateless SLH-DSA templates)
+      - name: Verify Rule B wallet import SDK (schemes 1, 2, 3, 100, 101 + frozen stateless SLH-DSA templates + browser HD parity)
         run: node scripts/test-rule-b-sdk.mjs
+
+      - name: Run Rule B / EIP-0055 10-address stateless SLH-DSA HD CLI demo (two independent processes + browser parity)
+        run: node scripts/demo-rule-b-hd-slhdsa.mjs
 
       - name: Smoke-test community SLH-DSA-SHA2-128s node benchmark CLI (Discourse + Locale.ROOT JSON)
         run: |

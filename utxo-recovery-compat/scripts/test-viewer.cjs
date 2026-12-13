@@ -40,21 +40,25 @@ const boundary = JSON.parse(readFileSync(resolve(suiteRoot, 'vectors', 'hardened
         assert.equal(overflow, false, `Horizontal overflow at ${width}px on ${label}`);
       };
 
-      // Exhibit 1: Wallet history (8 vectors: 3 preserved strict, 5 stranded)
       await checkFits('Exhibit 1');
-      assert.equal(await page.locator('#histPreserved').textContent(), '3');
+      const keys = await page.locator('#threeKeys code').allTextContents();
+      assert.deepEqual(keys.map(key => key.slice(0, 10)), ['032edaf9e5', '0209bbe588', '030c57e5dd']);
+      assert.equal(await page.locator('#histPreserved').textContent(), '4');
+      assert.equal(await page.locator('#histStranded').textContent(), '7');
+      await page.locator('input[data-dialect="btcutil-issue172"]').check();
+      assert.equal(await page.locator('#histPreserved').textContent(), '6');
       assert.equal(await page.locator('#histStranded').textContent(), '5');
 
       await page.locator('input[data-dialect="bitcore-noncompliant-bip32"]').check();
-      assert.equal(await page.locator('#histPreserved').textContent(), '5');
+      assert.equal(await page.locator('#histPreserved').textContent(), '8');
       assert.equal(await page.locator('#histStranded').textContent(), '3');
 
       await page.locator('input[data-dialect="ergo-pre1627-compact"]').check();
-      assert.equal(await page.locator('#histPreserved').textContent(), '7');
+      assert.equal(await page.locator('#histPreserved').textContent(), '10');
       assert.equal(await page.locator('#histStranded').textContent(), '1');
 
       await page.locator('input[data-dialect="ergo-pre-eip3-path"]').check();
-      assert.equal(await page.locator('#histPreserved').textContent(), '8');
+      assert.equal(await page.locator('#histPreserved').textContent(), '11');
       assert.equal(await page.locator('#histStranded').textContent(), '0');
 
       // Exhibit 2: Below the hardened line

@@ -36,7 +36,7 @@
         },
         "dialects": {
           "type": "array",
-          "minItems": 3,
+          "minItems": 4,
           "items": {
             "type": "object",
             "required": [
@@ -66,7 +66,7 @@
         },
         "vectors": {
           "type": "array",
-          "minItems": 8,
+          "minItems": 11,
           "items": {
             "type": "object",
             "required": [
@@ -101,7 +101,7 @@
                   "source_modeled_from_upstream"
                 ]
               },
-              "seedKind": { "enum": ["synthetic_32b", "synthetic_64b", "public_bip39_mnemonic"] },
+              "seedKind": { "enum": ["synthetic_32b", "synthetic_64b", "public_bip39_mnemonic", "public_bip32_vector"] },
               "mnemonic": { "type": "string" },
               "seedHex": { "$ref": "#/$defs/hex" },
               "canonicalPath": { "type": "string" },

@@ -1,6 +1,18 @@
 # UTXO Seed-Proof Compatibility Test Suite (v1)
 
-An open, versioned, proof-system-agnostic test suite for evaluating which historical wallets and backup topologies a specified UTXO seed-proof recovery rule preserves or strands.
+[Open the interactive viewer](https://a-shannon.github.io/ergo-quantum-vault/utxo-recovery-compat/) or open `viewer/index.html` offline for this exact revision.
+
+**One parent, one hardened step, three public keys.** Take [BIP32 test vector 4](https://github.com/bitcoin/bips/blob/c1adae92e056679a24d0849d46a9909e5f3cbf93/bip-0032.mediawiki#test-vector-4) at `m/0'`. The parent scalar starts with `00`. Keep the parent and index fixed and derive `m/0'/1'`:
+
+| Rule | Parent scalar field in this example | Compressed public key prefix |
+| --- | --- | --- |
+| Strict BIP32 | 32 bytes including the leading zero | `032edaf9e5` |
+| Bitcore `deriveNonCompliantChild` | 31 bytes | `0209bbe588` |
+| btcutil `DeriveNonStandard` | 31 bytes followed by a zero | `030c57e5dd` |
+
+The field excludes the common hardened marker and child index. A verifier checking only this last step under strict BIP32 would not reproduce either historical key from that parent. A design that proves a different relation needs its own test. No proof circuit or wallet prevalence is inferred here.
+
+On [vector 3](https://github.com/bitcoin/bips/blob/c1adae92e056679a24d0849d46a9909e5f3cbf93/bip-0032.mediawiki#test-vector-3), the zero occurs at the master instead: btcutil matches strict, legacy Bitcore differs. The Go oracle checks both expected strict extended public keys. A third case follows [btcd TestLeadingZero](https://github.com/btcsuite/btcd/blob/6097befacb9de3e10d25aa53bc5a3ddf5af2ead3/btcutil/hdkeychain/extendedkey_test.go#L1253) at `m/0'/0'` (counter 399). These are regression cases, not newly discovered bugs. [btcwallet's DeriveChild](https://github.com/btcsuite/btcwallet/blob/52244d5d1ced795d3589cf5c836d416764b7a2e0/wallet/internal/keyvault/derive.go#L130-L170) includes a conditional compatibility fallback. We test the underlying method, not a particular wallet release.
 
 All seeds, mnemonics, keys, and Bitcoin transactions in this suite are public, disposable test fixtures. Never fund any derived address. Never paste private keys or seed phrases into the viewer.
 
@@ -10,10 +22,11 @@ The primary deliverable is the machine-readable corpus in `vectors/` plus its JS
 
 ### Exhibit 1: Historical wallet derivation dialects (`vectors/derivation-dialects.json`)
 
-Tests whether a specified recovery rule recognizes historical derivation behavior where the same seed and path produce different keys, with both divergent and convergent control vectors for every dialect:
+Eleven fixtures cover four historical rules. Each row counts its named rule once. The Bitcore cross-checks on the three btcutil rows are comparisons, not additional rows.
 
 | Dialect ID | Ecosystem | Class | Depth-0 master preserved? | Verification basis & pins | Expected incidence denominator |
 | --- | --- | --- | --- | --- | --- |
+| `btcutil-issue172` | Bitcoin | `serialization_bug` | Yes | Go [hdkeychain](https://github.com/btcsuite/btcd/blob/6097befacb9de3e10d25aa53bc5a3ddf5af2ead3/btcutil/hdkeychain/extendedkey.go) | Hardened step from a short derived parent |
 | `bitcore-noncompliant-bip32` | Bitcoin | `serialization_bug` | No (drops leading zero at depth >= 0) | Executed directly in npm `bitcore-lib@10.10.7` (`gitHead` [bitpay/bitcore@5cf987ea](https://github.com/bitpay/bitcore/commit/5cf987eae0b62332ee995c6dbb1aa6be673f4038)); documented in [bitpay/bitcore@4c4fc8e5](https://github.com/bitpay/bitcore/blob/4c4fc8e5813608c27d4657c8f5c0da38545fe32b/packages/bitcore-lib/docs/hierarchical.md) (v11.11.10). | 1 in 256 per hardened private-parent edge (stated in `hierarchical.md`). Over 3 hardened edges on `m/44'/0'/0'` (depths 0, 1, 2): `1 - (255/256)^3 = 1.167%` of random seeds conditional on legacy Bitcore derivation. Not a real-wallet prevalence estimate. |
 | `ergo-pre1627-compact` | Ergo | `serialization_bug` | Yes (32 bytes kept at depth 0; drops leading zero at depth >= 1) | Depth-2 mnemonic pinned from [ergoplatform/ergo@c1a69f65](https://github.com/ergoplatform/ergo/blob/c1a69f65df2228ce26b7d1c2360b472ef79fc55c/ergo-wallet/src/test/scala/org/ergoplatform/wallet/secrets/ExtendedSecretKeySpec.scala); depth-0 and synthetic depth-1 cases are source-modeled from [sigmastate-interpreter@23dd29f6](https://github.com/ergoplatform/sigmastate-interpreter/blob/23dd29f612249c169d09fae9bca76d7cc02e144c/sdk/shared/src/main/scala/org/ergoplatform/sdk/wallet/secrets/ExtendedSecretKey.scala) (`ExtendedSecretKey.scala` L68-77, L93-98; no Ergo binary runs inside this suite). | Derived arithmetic assuming uniform 256-bit scalars (not stated in the linked test file): 1 in 256 per hardened edge at depth >= 1. Over 2 vulnerable edges on `m/44'/429'/0'`: `1 - (255/256)^2 = 0.780%` of random seeds conditional on pre-#1627 derivation. Not a real-wallet prevalence estimate. |
 | `ergo-pre-eip3-path` | Ergo | `path_convention` | Yes (non-hardened `m/k`) | Divergent mnemonic pinned from [ergoplatform/ergo@c1a69f65](https://github.com/ergoplatform/ergo/blob/c1a69f65df2228ce26b7d1c2360b472ef79fc55c/ergo-wallet/src/test/scala/org/ergoplatform/wallet/secrets/DerivationPathSpec.scala); convergent `m/1` control is source-modeled (no Ergo binary runs inside this suite) with a `crossDialectCheck` executed in `bitcore-lib@10.10.7`. | Path-convention mismatch whenever a recovery rule scans EIP-3 `m/44'/429'/0'/0/i` while a legacy wallet used `m/1`. Non-hardened `m/k` hashes compressed public keys and is immune to leading-zero hardened serialization bugs. |
@@ -53,10 +66,11 @@ Fails closed if `vectors/receipt.json` is missing, malformed, or disagrees with 
 
 ### 2. Full upstream oracle regeneration and Bitcoin Core 26.0 script check
 
-Requires Node.js (tested on v26.3.0), Rust (tested on 1.97.1), and a C++ toolchain for `libbitcoinconsensus`:
+Requires Node.js (tested on v26.3.0), Go (tested on 1.26.12), Rust (tested on 1.97.1), and a C++ toolchain for `libbitcoinconsensus`. To replay only the derivation oracles, run the first two commands, then `node scripts/generate-suite.mjs --dialects-only` and `node scripts/verify-suite.mjs`. CI compares the regenerated fixtures and both viewer copies with Git. The Bitcoin receipt binds the fixture bytes; Bitcoin Core does not check HD derivation.
 
 ```text
 npm ci --prefix oracles --ignore-scripts --no-audit --no-fund
+go -C oracles/btcutil test -mod=readonly github.com/btcsuite/btcd/btcutil/v2/hdkeychain -run TestLeadingZero -v
 node scripts/generate-suite.mjs
 cargo run --locked --manifest-path oracles/consensus-check/Cargo.toml
 node scripts/verify-suite.mjs

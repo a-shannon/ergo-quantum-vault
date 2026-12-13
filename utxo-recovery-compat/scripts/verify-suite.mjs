@@ -34,6 +34,9 @@ const EXPECTED_RECEIPT_FILES = [
 const EXPECTED_VERIFICATION_SCOPE =
   'Single-input SegWit v0 script evaluation via libbitcoinconsensus (pre-Taproot flags); not full transaction or block validation.';
 const EXPECTED_VECTOR_BASIS = {
+  'bip32-3': 'executed_upstream_oracle',
+  'bip32-4': 'executed_upstream_oracle',
+  'btcd-399': 'executed_upstream_oracle',
   'bitcore-depth0-diverge': 'executed_upstream_oracle',
   'bitcore-depth1-diverge': 'executed_upstream_oracle',
   'bitcore-control-match': 'executed_upstream_oracle',
@@ -208,6 +211,10 @@ function deriveStep(node, index, isHardened, mode) {
       mode === 'bitcore-noncompliant-bip32' ||
       (mode === 'ergo-pre1627-compact' && node.depth >= 1);
     const keyBytes = strip ? serShortestUnsigned(node.k) : ser256(node.k);
+    if (mode === 'btcutil-issue172' && node.depth > 0) {
+      keyBytes.fill(0);
+      serShortestUnsigned(node.k).copy(keyBytes);
+    }
     data = Buffer.concat([Buffer.of(0x00), keyBytes, ser32(index + HARDENED)]);
   } else {
     data = Buffer.concat([compressedPubkey(node.k), ser32(index)]);
@@ -244,11 +251,12 @@ assert.equal(dialects.schema, 'utxo-seed-proof-compat.derivation-dialects.v1');
 assert.deepEqual(dialects.taxonomy, ['serialization_bug', 'path_convention', 'seed_to_master']);
 
 const expectedDepth0 = {
+  'btcutil-issue172': true,
   'bitcore-noncompliant-bip32': false,
   'ergo-pre1627-compact': true,
   'ergo-pre-eip3-path': true,
 };
-assert.equal(dialects.dialects.length, 3);
+assert.deepEqual(dialects.dialects.map(item => item.id).sort(), Object.keys(expectedDepth0).sort());
 for (const d of dialects.dialects) {
   assertExactKeys(
     d,
@@ -259,11 +267,32 @@ for (const d of dialects.dialects) {
   assert.equal(d.depth0Preserved, expectedDepth0[d.id], `depth0Preserved mismatch on ${d.id}`);
 }
 
-assert.equal(dialects.vectors.length, 8);
+assert.deepEqual(dialects.vectors.map(item => item.id).sort(), Object.keys(EXPECTED_VECTOR_BASIS).sort());
+const goFixtures = new Map([
+  ['bip32-3', ["m/0'", '026557fdda1d5d43d79611f784780471f086d58e8126b8c40acb82272a7712e7f2']],
+  ['bip32-4', ["m/0'/1'", '030c57e5dd443e93615e479326a754fe1fb19290091785742f6a7f96d5b6143cb6']],
+  ['btcd-399', ["m/0'/0'", '02d5ba43e857215ab590bdd47b061a89dcb3aac269e4c2f8f99df7313ea939a5b1']],
+]);
 const dialectHasDivergent = new Set();
 const dialectHasControl = new Set();
 
 for (const v of dialects.vectors) {
+  if (goFixtures.has(v.id)) {
+    const [path, key] = goFixtures.get(v.id);
+    const control = v.id === 'bip32-3';
+    assert.equal(v.dialectId, 'btcutil-issue172');
+    assert.equal(v.ecosystem, 'bitcoin');
+    assert.equal(v.class, 'serialization_bug');
+    assert.equal(v.canonicalPath, path);
+    assert.equal(v.dialectPath, path);
+    assert.equal(v.leadingZeroDepth, control ? 0 : 1);
+    assert.equal(v.dialectResult.compressedPubkey, key);
+    assert.equal(v.diverges, !control);
+    assert.equal(v.crossDialectCheck.otherDialectId, 'bitcore-noncompliant-bip32');
+    assert.equal(v.crossDialectCheck.basis, 'executed_upstream_oracle');
+    assert.equal(v.crossDialectCheck.matchesStrict, false);
+    assert.notEqual(v.crossDialectCheck.compressedPubkey, key);
+  }
   const allowedVectorKeys = [...VECTOR_REQUIRED_KEYS];
   if ('mnemonic' in v) allowedVectorKeys.push('mnemonic');
   if ('crossDialectCheck' in v) allowedVectorKeys.push('crossDialectCheck');

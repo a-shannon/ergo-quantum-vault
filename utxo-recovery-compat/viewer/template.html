@@ -91,21 +91,27 @@ footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--edge);font-si
 
 <!-- EXHIBIT 1: WALLET DERIVATION HISTORY -->
 <div id="tab-history">
-  <small>EXHIBIT 1 · DERIVATION DIALECTS · BITCORE + ERGO</small>
-  <h1>Same seed. Same path. <span>Different key.</span></h1>
-  <p>A seed-proof escape hatch must specify which historical wallet derivations consensus will accept. Toggle which dialects a specified recovery rule recognizes below to see which test vectors it preserves or strands.</p>
+  <small>EXHIBIT 1 · DERIVATION DIALECTS · BITCORE + BTCUTIL + ERGO</small>
+  <h1>Same seed. Same path. <span>Three public keys.</span></h1>
+  <section class="box">
+    <h2>BIP32 test vector 4 · <code>m/0'/1'</code></h2>
+    <p>Start from the same parent at <code>m/0'</code>. Its 32-byte scalar starts with zero. Change only how the final hardened step encodes that scalar.</p>
+    <div class="kv" id="threeKeys"></div>
+    <p>Control: on BIP32 vector 3 the zero is in the master key. Here btcutil agrees with strict BIP32 and legacy Bitcore does not.</p>
+  </section>
 
   <section class="box">
     <h2>Test a specified recovery rule</h2>
     <div class="checks" id="ruleToggles" role="group" aria-label="Recognized derivation dialects">
       <label><input type="checkbox" checked disabled> Strict BIP32 (baseline)</label>
+      <label><input type="checkbox" data-dialect="btcutil-issue172"> btcutil legacy (issue 172)</label>
       <label><input type="checkbox" data-dialect="bitcore-noncompliant-bip32"> Bitcore legacy (depth >= 0)</label>
       <label><input type="checkbox" data-dialect="ergo-pre1627-compact"> Ergo pre-#1627 (depth >= 1)</label>
       <label><input type="checkbox" data-dialect="ergo-pre-eip3-path"> Ergo pre-EIP-3 (m/1)</label>
     </div>
     <div class="grid3" aria-live="polite">
       <div class="metric"><small>PRESERVED VECTORS</small><strong class="mint" id="histPreserved">0</strong><small id="histTotalLabel"></small></div>
-      <div class="metric"><small>STRANDED VECTORS</small><strong class="gold" id="histStranded">0</strong><small>divergent keys excluded</small></div>
+      <div class="metric"><small>UNMATCHED VECTORS</small><strong class="gold" id="histStranded">0</strong><small>under the selected rules</small></div>
       <div class="metric"><small>DEPTH-0 SPLIT</small><strong class="sky" id="histSplit">2</strong><small>Bitcore strips depth 0; Ergo #1627 preserves it (source-modeled)</small></div>
     </div>
     <p id="histNote"></p>
@@ -113,7 +119,7 @@ footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--edge);font-si
 
   <div class="row">
     <h2>Vectors (public disposable fixtures)</h2>
-    <small id="histOracleNote">Bitcore executed in bitcore-lib 10.10.7; Ergo pinned from upstream specs or source-modeled</small>
+    <small id="histOracleNote">Bitcore and btcutil ran during generation. Ergo results use pinned examples or a source model. Each row counts its named dialect only, not the cross-check.</small>
   </div>
   <div class="vlist" id="vectorList"></div>
 
@@ -283,6 +289,16 @@ const basisLabel = {
   source_modeled_from_upstream: 'source-modeled',
 };
 $('#histTotalLabel').textContent = `of ${dialects.vectors.length} test vectors`;
+const example = dialects.vectors.find(item => item.id === 'bip32-4');
+for (const [label, result] of [
+  ['Strict BIP32: 32 bytes, leading zero retained', example.strictBip32],
+  ['Legacy Bitcore: 31 bytes, leading zero omitted', example.crossDialectCheck],
+  ['Legacy btcutil: 32 bytes, zero on the right', example.dialectResult],
+]) {
+  const row = el($('#threeKeys'), 'div');
+  el(row, 'span', label);
+  el(row, 'code', result.compressedPubkey);
+}
 
 const vectorCards = dialects.vectors.map(v => {
   const card = el($('#vectorList'), 'details', undefined, 'vcard');
@@ -325,15 +341,15 @@ function renderHistory() {
     const ok = !v.diverges || recognized.has(v.dialectId);
     if (ok) preserved++;
     else stranded++;
-    statusPill.textContent = ok ? (v.diverges ? 'Preserved (legacy rule)' : 'Preserved (strict)') : 'Stranded';
+    statusPill.textContent = ok ? (v.diverges ? 'Matched (legacy rule)' : 'Matched (strict)') : 'Unmatched';
     statusPill.className = 'pill ' + (ok ? 'ok' : 'warn');
   }
   $('#histPreserved').textContent = String(preserved);
   $('#histStranded').textContent = String(stranded);
   $('#histNote').textContent =
     stranded === 0
-      ? `All ${dialects.vectors.length} test vectors are recognized under this rule set. Adding each legacy dialect expands consensus circuit complexity.`
-      : `${stranded} of ${dialects.vectors.length} test vectors would be stranded unless consensus explicitly encodes their historical derivation dialect.`;
+      ? `All ${dialects.vectors.length} test vectors match. This does not establish coverage of other wallets.`
+      : `${stranded} of ${dialects.vectors.length} fixtures do not match the selected rules. This is not a count of lost wallets or coins.`;
 }
 $$('#ruleToggles input[data-dialect]').forEach(i => { i.onchange = renderHistory; });
 renderHistory();

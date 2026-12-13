@@ -52,8 +52,23 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Compile and run all 72 deterministic Sigma v6 & PQ benchmark tests across 15 suites (v2-hardened + stateless SLH-DSA)
+      - name: Run Scala tests and regenerate SLH-DSA observations
         run: sbt test
+
+      - name: Check the SLH-DSA core and vault policy proofs and replay the Sigma projections
+        working-directory: formal
+        run: |
+          test "$(cat lean-toolchain)" = 'leanprover/lean4:v4.24.0'
+          archive="$RUNNER_TEMP/lean-4.24.0-linux.tar.zst"
+          curl --retry 3 -fsSL https://github.com/leanprover/lean4/releases/download/v4.24.0/lean-4.24.0-linux.tar.zst -o "$archive"
+          echo "b14f5e5159219dd1a1956c3b806813319f5e94ccd5bdfd56f54520609a5bb5ec  $archive" | sha256sum --check
+          tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/lean-4.24.0-linux/bin:$PATH"
+          lake build Proof
+          lake env lean Audit.lean
+          lake env lean --run Replay.lean ../target/slh-index-vectors.txt ../target/slh-layout-vectors.txt ../target/slh-wots-vectors.txt ../target/slh-chain-vectors.txt
+          lake exe CoreReplay ../target/slh-core-vectors.txt ../target/slh-acvp-vectors.txt
+          lake exe PolicyReplay ../target/slh-policy-vectors.txt ../target/slh-policy-full.txt ../target/slh-stub-guard.txt ../target/slh-stub-full.txt
 
       - name: Run live CLI demo
         run: sbt "run demo"

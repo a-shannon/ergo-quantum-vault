@@ -1,0 +1,2 @@
+src/test/scala/ergo/quantum/StatelessSlhDsaVaultSpec.scala text eol=lf
+scripts/slh-replay/* text eol=lf

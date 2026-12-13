@@ -1,0 +1,21 @@
+name = "vault_indices"
+defaultTargets = ["Proof"]
+
+[[lean_lib]]
+name = "Proof"
+roots = ["Prim", "Gen", "Proof", "Layout", "Wots", "Chain", "CoreGen", "Assembly", "Paths", "Verifier",
+         "Vault", "PolicyGen", "Policy", "StubGen", "Stub"]
+
+[[lean_lib]]
+name = "ReplayHash"
+
+[[lean_lib]]
+name = "ReplayBlake"
+
+[[lean_exe]]
+name = "CoreReplay"
+root = "CoreReplay"
+
+[[lean_exe]]
+name = "PolicyReplay"
+root = "PolicyReplay"

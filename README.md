@@ -4,6 +4,10 @@
 
 [CI workflow](.github/workflows/ci.yml) | [Browser playground source](docs/index.html) | [MIT license](LICENSE)
 
+**Hybrid on Ergo mainnet:** Block **1,937,559** includes two spends from separate boxes with the same contract. The ordinary spend used SLH-DSA and Schnorr. Recovery used a separate SLH-DSA key without Schnorr. [Trace both spends on mainnet and testnet](formal/NETWORK.md).
+
+**Independent review:** [Check the Pure and Hybrid models in Lean and replay seven synthetic transactions](formal/REVIEW.md). The network examples are separate from the offline replay. Neither replaces an external audit.
+
 > **Interactive Browser Lab (Real RFC 7693 Blake2b-256 + Live Ergo Testnet / Nautilus Bridge + Node v6 Tx Builder):** Sync live Ergo Testnet block height and connect **Nautilus (Testnet Only)** to target a Testnet address inside the Scala-verified WOTS+ Tx Builder, generate bit-exact Ergo XMSS keys, simulate *"The Day `secp256k1` Broke"* on the **Hybrid Escape Vault**, test the **Inheritance Vault**, manage a **Dynamic Unlimited DAO**, and exercise an **Eltoo Payment Channel** in the **[browser playground](docs/index.html)**.
 
 ---

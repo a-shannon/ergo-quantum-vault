@@ -7,7 +7,7 @@
     "bitcoin-controls.tsv": "afe1e3763b6e497543128339309a0c2a3158506ce49847f6afc2ff3b210426e1",
     "bitcoin-inventory.tsv": "a5886b73274acbf810b0df825ae8bc1243737aaec1fb3d1cdede41337f5383f1",
     "capacity-defaults.json": "fae1759041cb6599fb8fb0462bbedb0ca0961f76a49d8991c73b408fd2ac5e6d",
-    "derivation-dialects.json": "b87f94b98c9dab6f2516a1a262bb62eefa384d1ed488c1026c6c2750ec49d27f",
+    "derivation-dialects.json": "421a1d5dc887df77fb18ca20cc62174efa8950d5c773d453ce2cf122e282feaa",
     "hardened-boundary.json": "04d4b1ec5b7365768101adea51074456709c696feac40edb82171551745e7823"
   },
   "inventoryVerified": {

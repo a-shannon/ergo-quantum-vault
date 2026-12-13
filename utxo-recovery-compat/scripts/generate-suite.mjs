@@ -12,6 +12,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createECDH, createHash, createHmac, pbkdf2Sync } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -365,11 +366,54 @@ assert.equal(
   ergoPreEip3CtrlBitcore.compressedPubkey
 );
 
+const btcdPin = '6097befacb9de3e10d25aa53bc5a3ddf5af2ead3';
+const goResults = JSON.parse(execFileSync('go', ['run', '-mod=readonly', '.'], {
+  cwd: resolve(suiteRoot, 'oracles/btcutil'), encoding: 'utf8', env: { ...process.env, GOWORK: 'off' },
+}));
+
+function btcutilVector(id, path, depth, notes) {
+  const [seedHex, strictKey, legacyKey] = goResults[id];
+  const seed = Buffer.from(seedHex, 'hex');
+  const strictBip32 = bitcoreOracleDerive(seed, path, 'deriveChild');
+  const bitcoreLegacy = bitcoreOracleDerive(seed, path, 'deriveNonCompliantChild');
+  const master = HDPrivateKey.fromSeed(seed, Networks.livenet);
+  const parent = depth === 0 ? master : master.deriveChild(0, true);
+  const [lastIndex] = parsePath(path).at(-1);
+  assert.equal(parent.deriveNonCompliantChild(lastIndex, true).publicKey.toString(), bitcoreLegacy.compressedPubkey);
+  const walk = derivePath(seed, parsePath(path));
+  assert.equal(strictBip32.compressedPubkey, strictKey);
+  assert.equal(compressedPubkey(walk.leaf.k).toString('hex'), strictKey);
+  assert.equal(new Set([strictKey, legacyKey, bitcoreLegacy.compressedPubkey]).size, depth === 0 ? 2 : 3);
+  return {
+    id, dialectId: 'btcutil-issue172', ecosystem: 'bitcoin', class: 'serialization_bug',
+    role: depth === 0 ? 'control_match' : 'divergent', verificationBasis: 'executed_upstream_oracle',
+    seedKind: id === 'btcd-399' ? 'synthetic_32b' : 'public_bip32_vector', seedHex,
+    canonicalPath: path, dialectPath: path, leadingZeroDepth: depth,
+    leadingZeroScalarHex: ser256(walk.trace[depth].k).toString('hex'), strictBip32,
+    dialectResult: { compressedPubkey: legacyKey, address: btcP2pkhAddress(Buffer.from(legacyKey, 'hex')) },
+    diverges: strictKey !== legacyKey,
+    crossDialectCheck: {
+      otherDialectId: 'bitcore-noncompliant-bip32', basis: 'executed_upstream_oracle',
+      ...bitcoreLegacy, matchesStrict: bitcoreLegacy.compressedPubkey === strictKey,
+    },
+    notes,
+  };
+}
+
 const derivationDialects = {
   schema: 'utxo-seed-proof-compat.derivation-dialects.v1',
   notice: 'All seeds and mnemonics are public, disposable test fixtures. Never fund any derived address.',
   taxonomy: ['serialization_bug', 'path_convention', 'seed_to_master'],
   dialects: [
+    {
+      id: 'btcutil-issue172', ecosystem: 'bitcoin', class: 'serialization_bug',
+      summary: 'DeriveNonStandard copies a short derived parent into the left of a fixed 32-byte field. Unfilled bytes on the right stay zero. NewMaster keeps all 32 bytes.',
+      sourcePin: `btcsuite/btcd@${btcdPin}`,
+      sourceUrl: `https://github.com/btcsuite/btcd/blob/${btcdPin}/btcutil/hdkeychain/extendedkey.go`,
+      oraclePin: `btcutil/v2@v2.0.3-0.20261209061747-6097befacb9d (Derive vs DeriveNonStandard)`,
+      depth0Preserved: true,
+      incidenceDenominator: 'Only hardened steps with a short derived parent in this experiment. No estimate of wallet prevalence.',
+    },
     {
       id: 'bitcore-noncompliant-bip32',
       ecosystem: 'bitcoin',
@@ -405,6 +449,9 @@ const derivationDialects = {
     },
   ],
   vectors: [
+    btcutilVector('bip32-4', "m/0'/1'", 1, 'BIP32 vector 4: three distinct public keys. Only the final hardened step uses the historical btcutil method.'),
+    btcutilVector('bip32-3', "m/0'", 0, 'BIP32 vector 3: btcutil matches strict at the master; legacy Bitcore differs.'),
+    btcutilVector('btcd-399', "m/0'/0'", 1, 'btcd TestLeadingZero: seed counter 399. Strict first step, then compare both btcutil methods.'),
     buildBitcoreVector(
       'bitcore-depth0-diverge',
       505,
@@ -584,6 +631,11 @@ const derivationDialects = {
 };
 
 // ---------------------------------------------------------------------------
+if (process.argv.includes('--dialects-only')) {
+  writeFileSync(resolve(vectorsDir, 'derivation-dialects.json'), JSON.stringify(derivationDialects, null, 2) + '\n');
+  process.exit(0);
+}
+
 // EXHIBIT 2: Below the hardened line (64-case BIP48 2-of-3 + explicit adversary)
 // ---------------------------------------------------------------------------
 const bip48Path = "m/48'/0'/0'/2'/0/0";

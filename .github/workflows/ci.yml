@@ -7,6 +7,30 @@ on:
     branches: [ main ]
 
 jobs:
+  recovery-compat:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: utxo-recovery-compat
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/verify-suite.mjs
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: utxo-recovery-compat/oracles/btcutil/go.sum
+      - run: go -C oracles/btcutil test -mod=readonly github.com/btcsuite/btcd/btcutil/v2/hdkeychain -run '^TestLeadingZero$' -v
+      - run: npm ci --prefix oracles --ignore-scripts --no-audit --no-fund
+      - run: node scripts/generate-suite.mjs --dialects-only
+      - run: node scripts/verify-suite.mjs
+      - run: node scripts/build-viewer.mjs --sync-docs
+      - run: git diff --exit-code -- vectors/derivation-dialects.json viewer/index.html ../docs/utxo-recovery-compat/index.html
+
   test-and-demo:
     runs-on: ubuntu-latest
     steps:

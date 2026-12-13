@@ -8,6 +8,17 @@
   ],
   "dialects": [
     {
+      "id": "btcutil-issue172",
+      "ecosystem": "bitcoin",
+      "class": "serialization_bug",
+      "summary": "DeriveNonStandard copies a short derived parent into the left of a fixed 32-byte field. Unfilled bytes on the right stay zero. NewMaster keeps all 32 bytes.",
+      "sourcePin": "btcsuite/btcd@6097befacb9de3e10d25aa53bc5a3ddf5af2ead3",
+      "sourceUrl": "https://github.com/btcsuite/btcd/blob/6097befacb9de3e10d25aa53bc5a3ddf5af2ead3/btcutil/hdkeychain/extendedkey.go",
+      "oraclePin": "btcutil/v2@v2.0.3-0.20261209061747-6097befacb9d (Derive vs DeriveNonStandard)",
+      "depth0Preserved": true,
+      "incidenceDenominator": "Only hardened steps with a short derived parent in this experiment. No estimate of wallet prevalence."
+    },
+    {
       "id": "bitcore-noncompliant-bip32",
       "ecosystem": "bitcoin",
       "class": "serialization_bug",
@@ -42,6 +53,99 @@
     }
   ],
   "vectors": [
+    {
+      "id": "bip32-4",
+      "dialectId": "btcutil-issue172",
+      "ecosystem": "bitcoin",
+      "class": "serialization_bug",
+      "role": "divergent",
+      "verificationBasis": "executed_upstream_oracle",
+      "seedKind": "public_bip32_vector",
+      "seedHex": "3ddd5602285899a946114506157c7997e5444528f3003f6134712147db19b678",
+      "canonicalPath": "m/0'/1'",
+      "dialectPath": "m/0'/1'",
+      "leadingZeroDepth": 1,
+      "leadingZeroScalarHex": "00d948e9261e41362a688b916f297121ba6bfb2274a3575ac0e456551dfd7f7e",
+      "strictBip32": {
+        "compressedPubkey": "032edaf9e591ee27f3c69c36221e3c54c38088ef34e93fbb9bb2d4d9b92364cbbd",
+        "address": "17dPfZg9P2zjrdkhsSAYt5YU7TwFpU6Acd"
+      },
+      "dialectResult": {
+        "compressedPubkey": "030c57e5dd443e93615e479326a754fe1fb19290091785742f6a7f96d5b6143cb6",
+        "address": "16SePh5Jez85DjCVmMJPtnVHhtKpuyC8y4"
+      },
+      "diverges": true,
+      "crossDialectCheck": {
+        "otherDialectId": "bitcore-noncompliant-bip32",
+        "basis": "executed_upstream_oracle",
+        "compressedPubkey": "0209bbe588aa18f5093c8ba2db96d78afa149eeedfdf1140470b075372dfabe3b0",
+        "address": "1BoBgJP7CifXRKGPaFfNtXZLzVFxQpnRkr",
+        "matchesStrict": false
+      },
+      "notes": "BIP32 vector 4: three distinct public keys. Only the final hardened step uses the historical btcutil method."
+    },
+    {
+      "id": "bip32-3",
+      "dialectId": "btcutil-issue172",
+      "ecosystem": "bitcoin",
+      "class": "serialization_bug",
+      "role": "control_match",
+      "verificationBasis": "executed_upstream_oracle",
+      "seedKind": "public_bip32_vector",
+      "seedHex": "4b381541583be4423346c643850da4b320e46a87ae3d2a4e6da11eba819cd4acba45d239319ac14f863b8d5ab5a0d0c64d2e8a1e7d1457df2e5a3c51c73235be",
+      "canonicalPath": "m/0'",
+      "dialectPath": "m/0'",
+      "leadingZeroDepth": 0,
+      "leadingZeroScalarHex": "00ddb80b067e0d4993197fe10f2657a844a384589847602d56f0c629c81aae32",
+      "strictBip32": {
+        "compressedPubkey": "026557fdda1d5d43d79611f784780471f086d58e8126b8c40acb82272a7712e7f2",
+        "address": "1K4L3YxEwg8HkSEapM4iSiGuR6HeQ53KPX"
+      },
+      "dialectResult": {
+        "compressedPubkey": "026557fdda1d5d43d79611f784780471f086d58e8126b8c40acb82272a7712e7f2",
+        "address": "1K4L3YxEwg8HkSEapM4iSiGuR6HeQ53KPX"
+      },
+      "diverges": false,
+      "crossDialectCheck": {
+        "otherDialectId": "bitcore-noncompliant-bip32",
+        "basis": "executed_upstream_oracle",
+        "compressedPubkey": "03051ed19cb2672c3c5ae362096939b4f69ca26db10dd077962d304dd0f812e8e0",
+        "address": "19ZLVB4LcLpfAdt93cg9q6jA1sD4FQusAw",
+        "matchesStrict": false
+      },
+      "notes": "BIP32 vector 3: btcutil matches strict at the master; legacy Bitcore differs."
+    },
+    {
+      "id": "btcd-399",
+      "dialectId": "btcutil-issue172",
+      "ecosystem": "bitcoin",
+      "class": "serialization_bug",
+      "role": "divergent",
+      "verificationBasis": "executed_upstream_oracle",
+      "seedKind": "synthetic_32b",
+      "seedHex": "000000000000000000000000000000000000000000000000000000000000018f",
+      "canonicalPath": "m/0'/0'",
+      "dialectPath": "m/0'/0'",
+      "leadingZeroDepth": 1,
+      "leadingZeroScalarHex": "00c3beb06100e505004d9476dff88c065127860a0a76dc68ce4187cfa8844673",
+      "strictBip32": {
+        "compressedPubkey": "03acf869783294f242759dfd02ef97d4106a877b29670322ed235685798c7a7cdb",
+        "address": "1KZ9f1emJQjjMGXpMFjupCvU8ci6G21hHZ"
+      },
+      "dialectResult": {
+        "compressedPubkey": "02d5ba43e857215ab590bdd47b061a89dcb3aac269e4c2f8f99df7313ea939a5b1",
+        "address": "1ARxJaUhsM4D88ibZ2Pg6SdgSqhXx8xHd3"
+      },
+      "diverges": true,
+      "crossDialectCheck": {
+        "otherDialectId": "bitcore-noncompliant-bip32",
+        "basis": "executed_upstream_oracle",
+        "compressedPubkey": "02da111f3ef0434019eb62d27940c7787f0514417ecf72024b7e1cb0bc2b70300d",
+        "address": "1QAbW7J4cMMf4nkeZuQ5PrzbKSYQ39xNh7",
+        "matchesStrict": false
+      },
+      "notes": "btcd TestLeadingZero: seed counter 399. Strict first step, then compare both btcutil methods."
+    },
     {
       "id": "bitcore-depth0-diverge",
       "dialectId": "bitcore-noncompliant-bip32",

@@ -1,0 +1,60 @@
+{
+  "schema": "utxo-seed-proof-compat.capacity-defaults.v1",
+  "kind": "parameterized_model_not_measured",
+  "notice": "All capacity figures are deterministic arithmetic over user-editable assumptions, NOT measured Bitcoin throughput or empirical prevalence of vulnerable UTXOs.",
+  "bitcoinWeightModel": {
+    "maxBlockWeightUnits": 4000000,
+    "witnessWuPerByte": 1,
+    "nonWitnessWuPerByte": 4,
+    "blocksPerDayNominal": 144
+  },
+  "references": [
+    {
+      "label": "ethereum/soundcalc reports (831c0842, 2026-11-08)",
+      "note": "Published 128-bit zkVM proof sizes span roughly 200 to 292 KiB across reported systems. Used strictly as an example range for the proof-size slider, not a benchmark of a Bitcoin seed-proof circuit.",
+      "url": "https://github.com/ethereum/soundcalc/tree/831c0842e601362bcb16b78b9e0b78abf16b9e17/reports"
+    },
+    {
+      "label": "bitpay/bitcore hierarchical.md (4c4fc8e5, v11.11.10)",
+      "note": "Documents legacy hardened private-key derivation dropping leading zero bytes (1 in 256 per hardened private-parent edge).",
+      "url": "https://github.com/bitpay/bitcore/blob/4c4fc8e5813608c27d4657c8f5c0da38545fe32b/packages/bitcore-lib/docs/hierarchical.md"
+    },
+    {
+      "label": "Ergo Turnstile design dossier (d10173e7)",
+      "note": "Documents Ergo #1627 and pre-EIP-3 derivation vectors and single-seed multi-UTXO batching sensitivity on Ergo.",
+      "url": "https://github.com/a-shannon/ergo-quantum-vault/blob/d10173e7bbe7a9125ebce80c3f90ec65006803d6/docs/TURNSTILE-PROOF-OF-SEED-STARK-DESIGN.md"
+    }
+  ],
+  "presets": [
+    {
+      "id": "single-utxo-250kib",
+      "label": "1 UTXO / proof · 250 KiB",
+      "proofKiB": 250,
+      "baseTxNonWitnessBytes": 150,
+      "utxosPerProof": 1,
+      "blockSharePct": 50,
+      "targetUtxos": 100000,
+      "note": "Illustrative unbatched scenario: one 250 KiB witness proof per UTXO at 50% of a 4M WU block."
+    },
+    {
+      "id": "batched-16-250kib",
+      "label": "16 UTXOs / seed · 250 KiB",
+      "proofKiB": 250,
+      "baseTxNonWitnessBytes": 750,
+      "utxosPerProof": 16,
+      "blockSharePct": 50,
+      "targetUtxos": 100000,
+      "note": "Illustrative single-seed batching scenario: 16 UTXOs under one seed sharing one 250 KiB proof."
+    },
+    {
+      "id": "compact-proof-50kib",
+      "label": "16 UTXOs / seed · 50 KiB",
+      "proofKiB": 50,
+      "baseTxNonWitnessBytes": 750,
+      "utxosPerProof": 16,
+      "blockSharePct": 50,
+      "targetUtxos": 100000,
+      "note": "Sensitivity check with a hypothetical 50 KiB proof system under the same weight model."
+    }
+  ]
+}

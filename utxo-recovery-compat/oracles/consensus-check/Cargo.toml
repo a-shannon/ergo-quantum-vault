@@ -1,0 +1,10 @@
+[package]
+name = "utxo-recovery-consensus-check"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+bitcoinconsensus = "=0.106.0"
+serde_json = "1"
+sha2 = "0.10"

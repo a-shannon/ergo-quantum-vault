@@ -1,0 +1,3 @@
+oracles/node_modules/
+oracles/consensus-check/target/
+*.local.*

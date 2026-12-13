@@ -1,0 +1,2 @@
+# Preserve LF endings across Windows, macOS, and Linux so vector SHA-256 digests stay byte-identical.
+* text=auto eol=lf

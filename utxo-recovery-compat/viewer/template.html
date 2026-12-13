@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>UTXO Seed-Proof Compatibility Test Suite (v1)</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1413;--panel:#15201e;--card:#1a2725;--ink:#f1f5f0;--sub:#a9bab6;--edge:#2e3e3b;--mint:#6ee7b7;--gold:#fbbf6a;--rose:#f87171;--sky:#93c5fd}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,sans-serif}
+main{max-width:1040px;margin:auto;padding:26px clamp(14px,4vw,44px) 64px}
+header,.row,.tabs,.actions,.checks,.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+header,.row{justify-content:space-between}
+header{padding-bottom:16px;border-bottom:1px solid var(--edge)}
+header b{font-size:17px;letter-spacing:-.01em}
+.badge,small,code,.mono{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.badge{color:var(--mint);letter-spacing:.05em}
+small,p,label,details{color:var(--sub)}
+code{overflow-wrap:anywhere;color:var(--ink)}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.06;letter-spacing:-.04em;margin:22px 0 12px}
+h1 span{color:var(--mint)}
+h2{font-size:18px;margin:0 0 8px;color:var(--ink)}
+h3{font-size:15px;margin:14px 0 6px;color:var(--ink)}
+p{margin:8px 0 16px;max-width:74ch}
+.tabs{margin:18px 0 10px;border-bottom:1px solid var(--edge);gap:6px}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 10px 12px;color:var(--sub);font-weight:500}
+.tabs button[aria-pressed=true]{color:var(--mint);border-bottom-color:var(--mint)}
+button,select,a.btn{font:inherit;font-size:14px;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:9px 12px;cursor:pointer;text-decoration:none;min-height:40px}
+button:hover,select:hover,a.btn:hover{border-color:var(--mint);color:var(--mint)}
+button[aria-pressed=true]{border-color:var(--mint);background:#1f3832;color:var(--mint)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+section.box{margin:18px 0;padding:clamp(14px,3vw,22px);border:1px solid var(--edge);border-radius:14px;background:var(--panel)}
+.banner{padding:10px 14px;border-radius:10px;border:1px solid #6b4e22;background:#261d10;color:var(--gold);font-size:13px;font-family:ui-monospace,monospace;margin:12px 0 18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.metric{padding:14px;border:1px solid var(--edge);border-radius:12px;background:var(--card);min-width:0}
+.metric strong{display:block;font:650 clamp(22px,3.6vw,34px)/1.2 system-ui;letter-spacing:-.03em;margin:4px 0;font-variant-numeric:tabular-nums}
+.mint{color:var(--mint)}.gold{color:var(--gold)}.rose{color:var(--rose)}.sky{color:var(--sky)}
+.checks label{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--edge);border-radius:999px;background:var(--card);color:var(--ink);font-size:14px;cursor:pointer}
+.checks input{accent-color:var(--mint)}
+.checks label:has(:checked){border-color:var(--mint);background:#1b332d}
+.vlist{display:grid;gap:10px;margin:14px 0}
+details.vcard{border:1px solid var(--edge);border-radius:12px;background:var(--card);padding:12px 14px}
+details.vcard summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:1.5fr .95fr .95fr auto;gap:8px;align-items:center;font-size:14px;color:var(--ink)}
+details.vcard summary::-webkit-details-marker{display:none}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font:12px/1.4 ui-monospace,monospace;border:1px solid var(--edge);white-space:nowrap}
+.pill.ok{color:var(--mint);border-color:#2c5d4c;background:#163028}
+.pill.warn{color:var(--gold);border-color:#6b4e22;background:#2a1f10}
+.pill.bad{color:var(--rose);border-color:#6b2c2c;background:#2b1515}
+.pill.info{color:var(--sky);border-color:#2b4c73;background:#152334}
+.kv{display:grid;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--edge);font-size:13px}
+.kv div{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.kv span{color:var(--sub);font-size:12px}
+.controls label{flex:1 1 160px;font-size:14px;min-width:0}
+.controls select,.controls input[type=range]{display:block;width:100%;margin-top:6px}
+.advcard{border:1px solid #6b2c2c;background:#211415;border-radius:12px;padding:14px;margin:14px 0}
+.advcard h3{margin-top:0;color:var(--rose)}
+#invGrid{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;margin:12px 0}
+#invGrid button{min-height:30px;padding:0;font:11px ui-monospace,monospace;border-radius:4px}
+#invGrid button[aria-pressed=true]{outline:2px solid #fff;outline-offset:1px}
+.c-both{background:#1d4b3c;border-color:#2f745e}
+.c-only{background:#523718;border-color:#845927}
+.c-none{background:#293331;border-color:#3d4c49}
+.formula{padding:12px;border-radius:10px;background:#0d1413;border:1px solid var(--edge);font:13px/1.6 ui-monospace,monospace;color:var(--ink);overflow-x:auto}
+a.link{color:var(--sky);text-decoration:underline;overflow-wrap:anywhere}
+footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--edge);font-size:13px}
+.downloads{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+[hidden]{display:none !important}
+@media(max-width:720px){
+  .grid2,.grid3,.grid4{grid-template-columns:1fr}
+  details.vcard summary{grid-template-columns:1fr auto}
+  details.vcard summary .hide-sm{display:none}
+  #invGrid{grid-template-columns:repeat(8,1fr)}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <b>UTXO Seed-Proof Compatibility Test Suite · v1</b>
+  <span class="badge">CLIENT-ONLY · NO NETWORK</span>
+</header>
+
+<div class="tabs" role="tablist" aria-label="Compatibility exhibits">
+  <button role="tab" aria-controls="tab-history" aria-pressed="true">1. Wallet history</button>
+  <button role="tab" aria-controls="tab-hardened" aria-pressed="false">2. Below the hardened line</button>
+  <button role="tab" aria-controls="tab-capacity" aria-pressed="false">3. Migration capacity</button>
+</div>
+
+<!-- EXHIBIT 1: WALLET DERIVATION HISTORY -->
+<div id="tab-history">
+  <small>EXHIBIT 1 · DERIVATION DIALECTS · BITCORE + ERGO</small>
+  <h1>Same seed. Same path. <span>Different key.</span></h1>
+  <p>A seed-proof escape hatch must specify which historical wallet derivations consensus will accept. Toggle which dialects a specified recovery rule recognizes below to see which test vectors it preserves or strands.</p>
+
+  <section class="box">
+    <h2>Test a specified recovery rule</h2>
+    <div class="checks" id="ruleToggles" role="group" aria-label="Recognized derivation dialects">
+      <label><input type="checkbox" checked disabled> Strict BIP32 (baseline)</label>
+      <label><input type="checkbox" data-dialect="bitcore-noncompliant-bip32"> Bitcore legacy (depth >= 0)</label>
+      <label><input type="checkbox" data-dialect="ergo-pre1627-compact"> Ergo pre-#1627 (depth >= 1)</label>
+      <label><input type="checkbox" data-dialect="ergo-pre-eip3-path"> Ergo pre-EIP-3 (m/1)</label>
+    </div>
+    <div class="grid3" aria-live="polite">
+      <div class="metric"><small>PRESERVED VECTORS</small><strong class="mint" id="histPreserved">0</strong><small id="histTotalLabel"></small></div>
+      <div class="metric"><small>STRANDED VECTORS</small><strong class="gold" id="histStranded">0</strong><small>divergent keys excluded</small></div>
+      <div class="metric"><small>DEPTH-0 SPLIT</small><strong class="sky" id="histSplit">2</strong><small>Bitcore strips depth 0; Ergo #1627 preserves it (source-modeled)</small></div>
+    </div>
+    <p id="histNote"></p>
+  </section>
+
+  <div class="row">
+    <h2>Vectors (public disposable fixtures)</h2>
+    <small id="histOracleNote">Bitcore executed in bitcore-lib 10.10.7; Ergo pinned from upstream specs or source-modeled</small>
+  </div>
+  <div class="vlist" id="vectorList"></div>
+
+  <section class="box">
+    <h2>Dialect definitions, pins, and incidence denominators</h2>
+    <div id="dialectDefs"></div>
+  </section>
+
+  <section class="box">
+    <h2>Unimplemented candidates (not shipped as vectors)</h2>
+    <p>Each candidate below is listed without expected keys until reproduced against a pinned upstream implementation.</p>
+    <div id="candidateList"></div>
+  </section>
+</div>
+
+<!-- EXHIBIT 2: BELOW THE HARDENED LINE -->
+<div id="tab-hardened" hidden>
+  <small>EXHIBIT 2 · BITCOIN P2WSH BIP48 2-OF-3 · HARDENED BOUNDARY</small>
+  <h1>Same spend. <span>Different backups.</span></h1>
+  <p>Carol lost her backup. Alice holds her HD seed. Compare three backup states for Bob against an explicit adversary holding Alice's and Bob's exported depth-4 xpubs from the shared BIP48 multisig descriptor under a hypothetical elliptic-curve break.</p>
+
+  <div class="actions" id="hardenedPresets">
+    <button data-mode="case" data-code="60">Case 60: Two seeds</button>
+    <button data-mode="case" data-code="52">Case 52: Bob leaf key</button>
+    <button data-mode="case" data-code="56">Case 56: Bob branch xprv</button>
+    <button data-mode="adversary">Adversary: exported xpubs + curve break</button>
+  </div>
+
+  <div class="controls" id="signerSelectors"></div>
+
+  <div class="grid2" aria-live="polite">
+    <div class="metric">
+      <small id="coreEngineLabel">BITCOIN CORE 26.0 · SINGLE-INPUT SCRIPT CHECK</small>
+      <strong id="spendVerdict"></strong>
+      <small id="spendDetail"></small>
+    </div>
+    <div class="metric">
+      <small>HYPOTHETICAL TWO-SEED RECOVERY RULE</small>
+      <strong id="seedVerdict"></strong>
+      <small id="seedDetail"></small>
+    </div>
+  </div>
+
+  <section class="box" aria-live="polite">
+    <div class="row">
+      <small id="wtxidStatus"></small>
+      <small id="txSizeLabel"></small>
+    </div>
+    <code id="wtxidValue"></code>
+    <p id="caseExplain"></p>
+  </section>
+
+  <div class="advcard" id="adversaryPanel">
+    <h3>Why a sound seed-proof rule cannot accept a leaf key or depth-4 branch xprv</h3>
+    <p id="advSummary"></p>
+    <div class="kv" id="advDetails"></div>
+  </div>
+
+  <details open>
+    <summary>All 64 backup combinations (BIP48 fixture) · <span id="invCounts"></span></summary>
+    <div id="invGrid"></div>
+    <p>States per signer: 0 Missing, 1 Leaf key, 2 Branch xprv, 3 HD seed. Counts (10 rejected, 44 spend-only, 10 both) follow from the four synthetic states per signer, not real-wallet prevalence. Serialized transaction lengths span <span id="txRangeSpan"></span> bytes depending on DER signature encoding; all 54 accepted cases map to 3 distinct transactions across signer masks.</p>
+    <a class="btn" id="csvDownload" download="bitcoin-backup-cases.csv">Download 64-case CSV</a>
+  </details>
+</div>
+
+<!-- EXHIBIT 3: PARAMETERIZED MIGRATION CAPACITY -->
+<div id="tab-capacity" hidden>
+  <small>EXHIBIT 3 · BLOCK SPACE AND BATCHING · SCENARIO MODEL</small>
+  <h1>Can the network <span>actually migrate?</span></h1>
+  <div class="banner">PARAMETERIZED SCENARIO MODEL ONLY: arithmetic over user-selected assumptions, NOT measured Bitcoin throughput or empirical prevalence of vulnerable UTXOs.</div>
+
+  <div class="actions" id="capPresets"></div>
+
+  <section class="box">
+    <div class="controls">
+      <label>Proof witness size: <b id="lblProofKiB"></b> KiB
+        <input type="range" id="inProofKiB" min="10" max="500" step="5" value="250">
+      </label>
+      <label>UTXOs batched per seed proof: <b id="lblBatch"></b>
+        <input type="range" id="inBatch" min="1" max="64" step="1" value="1">
+      </label>
+      <label>Non-witness base tx bytes: <b id="lblBaseBytes"></b> B
+        <input type="range" id="inBaseBytes" min="100" max="2000" step="50" value="150">
+      </label>
+      <label>Block weight share used: <b id="lblShare"></b>%
+        <input type="range" id="inShare" min="10" max="100" step="5" value="50">
+      </label>
+      <label>Hypothetical target UTXOs: <b id="lblTarget"></b>
+        <input type="range" id="inTarget" min="10000" max="5000000" step="10000" value="100000">
+      </label>
+    </div>
+
+    <div class="grid4" aria-live="polite">
+      <div class="metric"><small>PROOFS / BLOCK</small><strong class="mint" id="outProofsBlock">0</strong><small>within usable WU</small></div>
+      <div class="metric"><small>UTXOS / BLOCK</small><strong class="sky" id="outUtxosBlock">0</strong><small>batched throughput</small></div>
+      <div class="metric"><small>BLOCKS NEEDED</small><strong class="gold" id="outBlocks">0</strong><small>at stated share</small></div>
+      <div class="metric"><small>NOMINAL DAYS</small><strong id="outDays">0</strong><small>at 144 blocks / day</small></div>
+    </div>
+
+    <div class="formula" id="capFormula"></div>
+    <p id="capPresetNote"></p>
+  </section>
+
+  <section class="box">
+    <h2>External references for parameter ranges</h2>
+    <div id="capRefs"></div>
+  </section>
+</div>
+
+<footer>
+  <div class="row">
+    <small id="footerReceipt"></small>
+    <small>Zero-dependency check: <code>node scripts/verify-suite.mjs</code> · <a class="link" href="https://github.com/a-shannon/ergo-quantum-vault" target="_blank" rel="noopener noreferrer">Source repo (utxo-recovery-compat/)</a></small>
+  </div>
+  <div class="downloads">
+    <a class="btn" id="dlDialects" download="derivation-dialects.json">derivation-dialects.json</a>
+    <a class="btn" id="dlBoundary" download="hardened-boundary.json">hardened-boundary.json</a>
+    <a class="btn" id="dlCapacity" download="capacity-defaults.json">capacity-defaults.json</a>
+    <a class="btn" id="dlReceipt" download="receipt.json">receipt.json</a>
+  </div>
+</footer>
+</main>
+
+<script type="application/json" id="suite-data">__SUITE_DATA__</script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const el = (parent, tag, text, cls) => {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  if (cls) n.className = cls;
+  parent.append(n);
+  return n;
+};
+const safeLink = (parent, label, url) => {
+  if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('Blocked non-https URL');
+  const a = el(parent, 'a', label, 'link');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+};
+
+const SUITE = JSON.parse($('#suite-data').textContent);
+const { dialects, boundary, capacity, receipt } = SUITE;
+
+function openTab(id) {
+  $$('.tabs button').forEach(btn => {
+    const target = btn.getAttribute('aria-controls');
+    const active = target === id;
+    $('#' + target).hidden = !active;
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+$$('.tabs button').forEach(btn => {
+  btn.onclick = () => openTab(btn.getAttribute('aria-controls'));
+});
+
+// ---------------------------------------------------------------------------
+// EXHIBIT 1: Wallet history
+// ---------------------------------------------------------------------------
+const basisLabel = {
+  executed_upstream_oracle: 'executed upstream oracle',
+  pinned_upstream_test_vector: 'pinned upstream vector',
+  source_modeled_from_upstream: 'source-modeled',
+};
+$('#histTotalLabel').textContent = `of ${dialects.vectors.length} test vectors`;
+
+const vectorCards = dialects.vectors.map(v => {
+  const card = el($('#vectorList'), 'details', undefined, 'vcard');
+  const sum = el(card, 'summary');
+  el(sum, 'b', v.id);
+  el(sum, 'span', `${v.ecosystem} · ${v.class}`, 'mono hide-sm');
+  el(sum, 'span', basisLabel[v.verificationBasis] || v.verificationBasis, 'mono hide-sm');
+  const statusPill = el(sum, 'span', '', 'pill');
+
+  const kv = el(card, 'div', undefined, 'kv');
+  const addKv = (label, value, isCode = true) => {
+    const row = el(kv, 'div');
+    el(row, 'span', label);
+    el(row, isCode ? 'code' : 'div', value);
+  };
+  addKv('Verification basis', basisLabel[v.verificationBasis] || v.verificationBasis, false);
+  addKv('Role / notes', v.notes, false);
+  if (v.mnemonic) addKv('Public test mnemonic (disposable, never fund)', v.mnemonic);
+  addKv('Seed hex (public disposable fixture)', v.seedHex);
+  addKv('Canonical path vs dialect path', `${v.canonicalPath}  vs  ${v.dialectPath}`);
+  if (v.leadingZeroScalarHex) addKv(`Parent scalar at depth ${v.leadingZeroDepth} (leading 0x00)`, v.leadingZeroScalarHex);
+  addKv('Strict BIP32 (pubkey / address)', `${v.strictBip32.compressedPubkey}  |  ${v.strictBip32.address}`);
+  addKv(`Dialect ${v.dialectId} (pubkey / address)`, `${v.dialectResult.compressedPubkey}  |  ${v.dialectResult.address}`);
+  if (v.crossDialectCheck) {
+    addKv(
+      `Cross-dialect contrast (${v.crossDialectCheck.otherDialectId}, ${basisLabel[v.crossDialectCheck.basis]})`,
+      `${v.crossDialectCheck.compressedPubkey}  |  ${v.crossDialectCheck.address}  (matches strict: ${v.crossDialectCheck.matchesStrict})`
+    );
+  }
+  return { vector: v, statusPill };
+});
+
+function renderHistory() {
+  const recognized = new Set(
+    $$('#ruleToggles input[data-dialect]:checked').map(i => i.dataset.dialect)
+  );
+  let preserved = 0;
+  let stranded = 0;
+  for (const { vector: v, statusPill } of vectorCards) {
+    const ok = !v.diverges || recognized.has(v.dialectId);
+    if (ok) preserved++;
+    else stranded++;
+    statusPill.textContent = ok ? (v.diverges ? 'Preserved (legacy rule)' : 'Preserved (strict)') : 'Stranded';
+    statusPill.className = 'pill ' + (ok ? 'ok' : 'warn');
+  }
+  $('#histPreserved').textContent = String(preserved);
+  $('#histStranded').textContent = String(stranded);
+  $('#histNote').textContent =
+    stranded === 0
+      ? `All ${dialects.vectors.length} test vectors are recognized under this rule set. Adding each legacy dialect expands consensus circuit complexity.`
+      : `${stranded} of ${dialects.vectors.length} test vectors would be stranded unless consensus explicitly encodes their historical derivation dialect.`;
+}
+$$('#ruleToggles input[data-dialect]').forEach(i => { i.onchange = renderHistory; });
+renderHistory();
+
+for (const d of dialects.dialects) {
+  const wrap = el($('#dialectDefs'), 'div', undefined, 'kv');
+  el(wrap, 'b', `${d.id} (${d.ecosystem}, ${d.class})`);
+  el(wrap, 'div', d.summary);
+  el(wrap, 'div', `Depth-0 master preserved: ${d.depth0Preserved ? 'YES (32 bytes kept at depth 0)' : 'NO (leading zero stripped at depth 0)'}`);
+  el(wrap, 'div', `Oracle / replay basis: ${d.oraclePin}`);
+  el(wrap, 'div', `Incidence denominator: ${d.incidenceDenominator}`);
+  const linkWrap = el(wrap, 'div');
+  safeLink(linkWrap, d.sourcePin, d.sourceUrl);
+}
+
+for (const c of dialects.candidates) {
+  const wrap = el($('#candidateList'), 'div', undefined, 'kv');
+  const top = el(wrap, 'div', undefined, 'row');
+  el(top, 'b', `${c.id} (${c.ecosystem}, ${c.class})`);
+  el(top, 'span', 'CANDIDATE · UNIMPLEMENTED', 'pill info');
+  el(wrap, 'div', c.summary);
+  el(wrap, 'div', `Required upstream oracle: ${c.requiredOracle}`);
+}
+
+// ---------------------------------------------------------------------------
+// EXHIBIT 2: Below the hardened line
+// ---------------------------------------------------------------------------
+const signerNames = ['Alice', 'Bob', 'Carol'];
+const stateLabels = ['Missing', 'Leaf key', 'Branch xprv', 'HD seed'];
+const selectors = signerNames.map(name => {
+  const lbl = el($('#signerSelectors'), 'label', name);
+  const sel = el(lbl, 'select');
+  stateLabels.forEach(t => sel.add(new Option(t)));
+  sel.onchange = () => {
+    const code = selectors.reduce((acc, s) => acc * 4 + s.selectedIndex, 0);
+    renderCase(code, false);
+  };
+  return sel;
+});
+
+const adv = boundary.adversaryBelowHardenedLine;
+$('#advSummary').textContent = adv.hardenedBarrierNote;
+const advDetails = $('#advDetails');
+for (let i = 0; i < adv.knownPublicInputs.exportedDepth4Xpubs.length; i++) {
+  const pubIn = adv.knownPublicInputs.exportedDepth4Xpubs[i];
+  const out = adv.curveBreakOutputs[i];
+  const row1 = el(advDetails, 'div');
+  el(row1, 'span', `${pubIn.signer} exported depth-4 xpub (public descriptor input)`);
+  el(row1, 'code', `pk: ${pubIn.depth4PublicKey}  |  chainCode: ${pubIn.depth4ChainCode}`);
+  const row2 = el(advDetails, 'div');
+  el(row2, 'span', `${out.signer} recovered depth-4 scalar -> derived leaf key at /0/0`);
+  el(row2, 'code', `depth4 sk: ${out.recoveredDepth4ScalarHex}  |  leaf sk: ${out.derivedLeafScalarHex}`);
+}
+const rowW = el(advDetails, 'div');
+el(rowW, 'span', `Forged ${adv.forgedTxBytes}-byte serialized transaction wtxid (identical to Cases 60, 52, and 56)`);
+el(rowW, 'code', adv.forgedWtxid);
+
+$('#coreEngineLabel').textContent = `BITCOIN CORE ${receipt.bitcoinCoreVersion} · SINGLE-INPUT SCRIPT CHECK`;
+$('#invCounts').textContent = `${boundary.inventorySummary.rejected} rejected · ${boundary.inventorySummary.spendOnly} spend-only · ${boundary.inventorySummary.bothSpendAndTwoSeed} both`;
+$('#txRangeSpan').textContent = `${boundary.inventorySummary.txByteSizeRange.minBytes} to ${boundary.inventorySummary.txByteSizeRange.maxBytes}`;
+
+const invTiles = boundary.inventory.map(row => {
+  const cls = !row.spendAccepted ? 'c-none' : row.twoSeedModel ? 'c-both' : 'c-only';
+  const btn = el($('#invGrid'), 'button', String(row.code).padStart(2, '0'), cls);
+  btn.title = `Case ${row.code}: ${row.states.map((s, i) => `${signerNames[i]}=${stateLabels[s]}`).join(', ')} (${row.txBytes} B)`;
+  btn.setAttribute('aria-label', btn.title);
+  btn.onclick = () => renderCase(row.code, false);
+  return btn;
+});
+
+const csvRows = [
+  'case,alice,bob,carol,signer_mask,matching_seeds,spend_accepted,two_seed_model,tx_bytes,wtxid',
+  ...boundary.inventory.map(r =>
+    [r.code, ...r.states.map(s => stateLabels[s]), r.signerMask, r.matchingSeeds, r.spendAccepted, r.twoSeedModel, r.txBytes, r.wtxid].join(',')
+  ),
+];
+$('#csvDownload').href = URL.createObjectURL(new Blob([csvRows.join('\n') + '\n'], { type: 'text/csv' }));
+
+function renderCase(code, isAdversary) {
+  const row = boundary.inventory[code];
+  row.states.forEach((st, idx) => { selectors[idx].selectedIndex = st; });
+  invTiles.forEach((t, idx) => t.setAttribute('aria-pressed', String(!isAdversary && idx === code)));
+  $$('#hardenedPresets button').forEach(btn => {
+    const active = isAdversary
+      ? btn.dataset.mode === 'adversary'
+      : btn.dataset.mode === 'case' && Number(btn.dataset.code) === code;
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  if (isAdversary) {
+    $('#spendVerdict').textContent = 'PASS (Forged)';
+    $('#spendVerdict').className = 'rose';
+    $('#spendDetail').textContent = 'Both Alice and Bob leaves reconstructed from exported depth-4 xpubs';
+    $('#seedVerdict').textContent = 'FAIL (Blocked)';
+    $('#seedVerdict').className = 'mint';
+    $('#seedDetail').textContent = '0 seeds held; HMAC-SHA512 blocks climbing above depth 4 (assuming no ancestor xpub leaked)';
+    $('#wtxidStatus').textContent = `WTXID OF FORGED SERIALIZED TRANSACTION (BYTE-IDENTICAL TO CASES 60, 52, 56)`;
+    $('#txSizeLabel').textContent = `Serialized transaction: ${adv.forgedTxBytes} bytes`;
+    $('#wtxidValue').textContent = adv.forgedWtxid;
+    $('#caseExplain').textContent = `Under a hypothetical elliptic-curve break, an adversary holding Alice's and Bob's exported depth-4 xpubs from the shared BIP48 descriptor derives both Branch xprvs and both leaf keys, forging the exact ${adv.forgedTxBytes}-byte serialized transaction accepted by libbitcoinconsensus with zero seeds and zero signer cooperation.`;
+    return;
+  }
+
+  $('#spendVerdict').textContent = row.spendAccepted ? 'PASS' : 'FAIL';
+  $('#spendVerdict').className = row.spendAccepted ? 'mint' : 'gold';
+  $('#spendDetail').textContent = `${row.states.filter(Boolean).length} of 3 leaf keys available`;
+
+  $('#seedVerdict').textContent = row.twoSeedModel ? 'PASS' : 'FAIL';
+  $('#seedVerdict').className = row.twoSeedModel ? 'mint' : 'gold';
+  $('#seedDetail').textContent = `${row.matchingSeeds} matching HD seed(s) · 2 required`;
+
+  const matchesRef = row.wtxid === adv.forgedWtxid;
+  $('#wtxidStatus').textContent = matchesRef
+    ? 'WTXID MATCHES CASE 60 (TWO SEEDS) AND XPUB ADVERSARY FORGERY'
+    : row.spendAccepted ? 'ACCEPTED SCRIPT · DIFFERENT SIGNER PAIR WTXID' : 'BELOW THRESHOLD · REJECTED BY LIBBITCOINCONSENSUS';
+  $('#txSizeLabel').textContent = `Serialized transaction: ${row.txBytes} bytes`;
+  $('#wtxidValue').textContent = row.wtxid;
+  $('#caseExplain').textContent = !row.spendAccepted
+    ? 'Fewer than two signing keys survived; Bitcoin Core 26.0 single-input script evaluation rejects the spend.'
+    : row.twoSeedModel
+      ? 'Two or more independent HD seeds survived above the hardened boundary.'
+      : `Valid script evaluation today, but only ${row.matchingSeeds} surviving HD seed(s). Because deterministic signing (RFC 6979) depends only on the leaf key, a signing drill cannot distinguish a seed from a leaf key or depth-4 branch xprv.`;
+}
+
+$$('#hardenedPresets button').forEach(btn => {
+  btn.onclick = () => {
+    if (btn.dataset.mode === 'adversary') renderCase(56, true);
+    else renderCase(Number(btn.dataset.code), false);
+  };
+});
+renderCase(52, false);
+
+// ---------------------------------------------------------------------------
+// EXHIBIT 3: Parameterized Migration Capacity
+// ---------------------------------------------------------------------------
+const wm = capacity.bitcoinWeightModel;
+function renderCapacity(noteText) {
+  const proofKiB = Number($('#inProofKiB').value);
+  const batch = Number($('#inBatch').value);
+  const baseBytes = Number($('#inBaseBytes').value);
+  const sharePct = Number($('#inShare').value);
+  const targetUtxos = Number($('#inTarget').value);
+
+  $('#lblProofKiB').textContent = String(proofKiB);
+  $('#lblBatch').textContent = String(batch);
+  $('#lblBaseBytes').textContent = String(baseBytes);
+  $('#lblShare').textContent = String(sharePct);
+  $('#lblTarget').textContent = targetUtxos.toLocaleString('en-US');
+
+  const proofBytes = Math.round(proofKiB * 1024);
+  const txWu = baseBytes * wm.nonWitnessWuPerByte + proofBytes * wm.witnessWuPerByte;
+  const usableWu = Math.floor((wm.maxBlockWeightUnits * sharePct) / 100);
+  const proofsPerBlock = Math.floor(usableWu / txWu);
+  const utxosPerBlock = proofsPerBlock * batch;
+  const blocksNeeded = utxosPerBlock > 0 ? Math.ceil(targetUtxos / utxosPerBlock) : 0;
+  const daysNeeded = utxosPerBlock > 0 ? (blocksNeeded / wm.blocksPerDayNominal) : 0;
+
+  $('#outProofsBlock').textContent = proofsPerBlock.toLocaleString('en-US');
+  $('#outUtxosBlock').textContent = utxosPerBlock.toLocaleString('en-US');
+  $('#outBlocks').textContent = utxosPerBlock > 0 ? blocksNeeded.toLocaleString('en-US') : 'N/A';
+  $('#outDays').textContent = utxosPerBlock > 0 ? daysNeeded.toFixed(1) : 'N/A';
+  $('#capFormula').textContent =
+    `tx_wu = ${wm.nonWitnessWuPerByte} * ${baseBytes} + ${wm.witnessWuPerByte} * ${proofBytes} = ${txWu.toLocaleString('en-US')} WU\n` +
+    `usable_wu = floor(${wm.maxBlockWeightUnits.toLocaleString('en-US')} * ${sharePct}%) = ${usableWu.toLocaleString('en-US')} WU\n` +
+    `proofs_per_block = floor(${usableWu.toLocaleString('en-US')} / ${txWu.toLocaleString('en-US')}) = ${proofsPerBlock}\n` +
+    `utxos_per_block = ${proofsPerBlock} * ${batch} = ${utxosPerBlock}`;
+
+  if (noteText !== undefined) $('#capPresetNote').textContent = noteText;
+}
+
+const presetButtons = capacity.presets.map(p => {
+  const btn = el($('#capPresets'), 'button', p.label);
+  btn.onclick = () => {
+    $('#inProofKiB').value = String(p.proofKiB);
+    $('#inBatch').value = String(p.utxosPerProof);
+    $('#inBaseBytes').value = String(p.baseTxNonWitnessBytes);
+    $('#inShare').value = String(p.blockSharePct);
+    $('#inTarget').value = String(p.targetUtxos);
+    presetButtons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    renderCapacity(p.note);
+  };
+  return btn;
+});
+
+['inProofKiB', 'inBatch', 'inBaseBytes', 'inShare', 'inTarget'].forEach(id => {
+  $('#' + id).oninput = () => {
+    presetButtons.forEach(b => b.setAttribute('aria-pressed', 'false'));
+    renderCapacity('Custom scenario parameters (arithmetic model only, not measured throughput).');
+  };
+});
+presetButtons[0].click();
+
+for (const ref of capacity.references) {
+  const wrap = el($('#capRefs'), 'div', undefined, 'kv');
+  safeLink(wrap, ref.label, ref.url);
+  el(wrap, 'div', ref.note);
+}
+
+// Footer & JSON downloads
+$('#footerReceipt').textContent =
+  `Bitcoin Core ${receipt.bitcoinCoreVersion} single-input script receipt: ${receipt.inventoryVerified.accepted}/${receipt.inventoryVerified.total} accepted, ${receipt.distinctControlsRejected} distinct negative controls (${receipt.totalControlExecutions} executions) rejected.`;
+const makeDl = (id, obj) => {
+  $('#' + id).href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2) + '\n'], { type: 'application/json' }));
+};
+makeDl('dlDialects', dialects);
+makeDl('dlBoundary', boundary);
+makeDl('dlCapacity', capacity);
+makeDl('dlReceipt', receipt);
+</script>
+</body>
+</html>

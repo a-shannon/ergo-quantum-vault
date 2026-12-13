@@ -1,0 +1,433 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "suite.schema.json",
+  "title": "UTXO Seed-Proof Compatibility Test Suite Schema (v1)",
+  "description": "Proof-system-agnostic test vector schema for evaluating historical wallet derivation dialects, hardened-boundary recovery eligibility, and parameterized migration capacity assumptions.",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/derivationDialects" },
+    { "$ref": "#/$defs/hardenedBoundary" },
+    { "$ref": "#/$defs/capacityDefaults" },
+    { "$ref": "#/$defs/consensusReceipt" }
+  ],
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]+$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "compressedPubkey": {
+      "type": "string",
+      "pattern": "^0[23][0-9a-f]{64}$"
+    },
+    "derivationDialects": {
+      "type": "object",
+      "required": ["schema", "notice", "taxonomy", "dialects", "vectors", "candidates"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "utxo-seed-proof-compat.derivation-dialects.v1" },
+        "notice": { "type": "string" },
+        "taxonomy": {
+          "type": "array",
+          "items": { "enum": ["serialization_bug", "path_convention", "seed_to_master"] }
+        },
+        "dialects": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "ecosystem",
+              "class",
+              "summary",
+              "sourcePin",
+              "sourceUrl",
+              "oraclePin",
+              "depth0Preserved",
+              "incidenceDenominator"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "ecosystem": { "enum": ["bitcoin", "ergo"] },
+              "class": { "enum": ["serialization_bug", "path_convention", "seed_to_master"] },
+              "summary": { "type": "string" },
+              "sourcePin": { "type": "string" },
+              "sourceUrl": { "type": "string", "pattern": "^https://" },
+              "oraclePin": { "type": "string" },
+              "depth0Preserved": { "type": "boolean" },
+              "incidenceDenominator": { "type": "string" }
+            }
+          }
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "dialectId",
+              "ecosystem",
+              "class",
+              "role",
+              "verificationBasis",
+              "seedKind",
+              "seedHex",
+              "canonicalPath",
+              "dialectPath",
+              "leadingZeroDepth",
+              "leadingZeroScalarHex",
+              "strictBip32",
+              "dialectResult",
+              "diverges",
+              "notes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "dialectId": { "type": "string" },
+              "ecosystem": { "enum": ["bitcoin", "ergo"] },
+              "class": { "enum": ["serialization_bug", "path_convention", "seed_to_master"] },
+              "role": { "enum": ["divergent", "control_match", "depth0_split"] },
+              "verificationBasis": {
+                "enum": [
+                  "executed_upstream_oracle",
+                  "pinned_upstream_test_vector",
+                  "source_modeled_from_upstream"
+                ]
+              },
+              "seedKind": { "enum": ["synthetic_32b", "synthetic_64b", "public_bip39_mnemonic"] },
+              "mnemonic": { "type": "string" },
+              "seedHex": { "$ref": "#/$defs/hex" },
+              "canonicalPath": { "type": "string" },
+              "dialectPath": { "type": "string" },
+              "leadingZeroDepth": { "type": ["integer", "null"] },
+              "leadingZeroScalarHex": { "type": ["string", "null"] },
+              "strictBip32": {
+                "type": "object",
+                "required": ["compressedPubkey", "address"],
+                "additionalProperties": false,
+                "properties": {
+                  "compressedPubkey": { "$ref": "#/$defs/compressedPubkey" },
+                  "address": { "type": "string" }
+                }
+              },
+              "dialectResult": {
+                "type": "object",
+                "required": ["compressedPubkey", "address"],
+                "additionalProperties": false,
+                "properties": {
+                  "compressedPubkey": { "$ref": "#/$defs/compressedPubkey" },
+                  "address": { "type": "string" }
+                }
+              },
+              "crossDialectCheck": {
+                "type": "object",
+                "required": ["otherDialectId", "basis", "compressedPubkey", "address", "matchesStrict"],
+                "additionalProperties": false,
+                "properties": {
+                  "otherDialectId": { "type": "string" },
+                  "basis": { "enum": ["executed_upstream_oracle", "source_modeled_from_upstream"] },
+                  "compressedPubkey": { "$ref": "#/$defs/compressedPubkey" },
+                  "address": { "type": "string" },
+                  "matchesStrict": { "type": "boolean" }
+                }
+              },
+              "diverges": { "type": "boolean" },
+              "notes": { "type": "string" }
+            }
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "ecosystem", "class", "status", "summary", "requiredOracle"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "ecosystem": { "enum": ["bitcoin", "ergo"] },
+              "class": { "enum": ["serialization_bug", "path_convention", "seed_to_master"] },
+              "status": { "const": "candidate_unimplemented" },
+              "summary": { "type": "string" },
+              "requiredOracle": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "hardenedBoundary": {
+      "type": "object",
+      "required": ["schema", "notice", "fixture", "adversaryBelowHardenedLine", "inventorySummary", "inventory"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "utxo-seed-proof-compat.hardened-boundary.v1" },
+        "notice": { "type": "string" },
+        "fixture": {
+          "type": "object",
+          "required": ["path", "threshold", "totalSigners", "prevoutSats", "outputSats", "scriptPubKey", "witnessScript", "signers"],
+          "additionalProperties": false,
+          "properties": {
+            "path": { "type": "string" },
+            "threshold": { "const": 2 },
+            "totalSigners": { "const": 3 },
+            "prevoutSats": { "const": 100000 },
+            "outputSats": { "const": 99000 },
+            "scriptPubKey": { "$ref": "#/$defs/hex" },
+            "witnessScript": { "$ref": "#/$defs/hex" },
+            "signers": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "required": ["owner", "name", "seedHex", "depth4PublicKey", "depth4ChainCode", "leafPublicKey"],
+                "additionalProperties": false,
+                "properties": {
+                  "owner": { "type": "integer" },
+                  "name": { "type": "string" },
+                  "seedHex": { "$ref": "#/$defs/hex" },
+                  "depth4PublicKey": { "$ref": "#/$defs/compressedPubkey" },
+                  "depth4ChainCode": { "$ref": "#/$defs/sha256Hex" },
+                  "leafPublicKey": { "$ref": "#/$defs/compressedPubkey" }
+                }
+              }
+            }
+          }
+        },
+        "adversaryBelowHardenedLine": {
+          "type": "object",
+          "required": [
+            "targetSigners",
+            "knownPublicInputs",
+            "curveBreakOutputs",
+            "reconstructedBranchesMatchSigners",
+            "reconstructedLeavesMatchSigners",
+            "forgedCaseEquivalence",
+            "forgedWtxid",
+            "forgedTxBytes",
+            "hardenedBarrierNote"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "targetSigners": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "string" }
+            },
+            "knownPublicInputs": {
+              "type": "object",
+              "required": ["exportedDepth4Xpubs", "nonHardenedSuffix"],
+              "additionalProperties": false,
+              "properties": {
+                "exportedDepth4Xpubs": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object",
+                    "required": ["signer", "depth4PublicKey", "depth4ChainCode"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "signer": { "type": "string" },
+                      "depth4PublicKey": { "$ref": "#/$defs/compressedPubkey" },
+                      "depth4ChainCode": { "$ref": "#/$defs/sha256Hex" }
+                    }
+                  }
+                },
+                "nonHardenedSuffix": { "const": "/0/0" }
+              }
+            },
+            "curveBreakOutputs": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "object",
+                "required": ["signer", "recoveredDepth4ScalarHex", "derivedLeafScalarHex", "derivedLeafPublicKey"],
+                "additionalProperties": false,
+                "properties": {
+                  "signer": { "type": "string" },
+                  "recoveredDepth4ScalarHex": { "$ref": "#/$defs/sha256Hex" },
+                  "derivedLeafScalarHex": { "$ref": "#/$defs/sha256Hex" },
+                  "derivedLeafPublicKey": { "$ref": "#/$defs/compressedPubkey" }
+                }
+              }
+            },
+            "reconstructedBranchesMatchSigners": { "const": true },
+            "reconstructedLeavesMatchSigners": { "const": true },
+            "forgedCaseEquivalence": {
+              "type": "array",
+              "items": { "type": "integer" }
+            },
+            "forgedWtxid": { "$ref": "#/$defs/sha256Hex" },
+            "forgedTxBytes": { "type": "integer" },
+            "hardenedBarrierNote": { "type": "string" }
+          }
+        },
+        "inventorySummary": {
+          "type": "object",
+          "required": ["totalCases", "rejected", "spendOnly", "bothSpendAndTwoSeed", "txByteSizeRange", "identicalWtxidPresets"],
+          "additionalProperties": false,
+          "properties": {
+            "totalCases": { "const": 64 },
+            "rejected": { "const": 10 },
+            "spendOnly": { "const": 44 },
+            "bothSpendAndTwoSeed": { "const": 10 },
+            "txByteSizeRange": {
+              "type": "object",
+              "required": ["minBytes", "maxBytes"],
+              "additionalProperties": false,
+              "properties": {
+                "minBytes": { "type": "integer" },
+                "maxBytes": { "type": "integer" }
+              }
+            },
+            "identicalWtxidPresets": {
+              "type": "object",
+              "required": ["codes", "txBytes", "wtxid"],
+              "additionalProperties": false,
+              "properties": {
+                "codes": { "type": "array", "items": { "type": "integer" } },
+                "txBytes": { "type": "integer" },
+                "wtxid": { "$ref": "#/$defs/sha256Hex" }
+              }
+            }
+          }
+        },
+        "inventory": {
+          "type": "array",
+          "minItems": 64,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": ["code", "states", "signerMask", "matchingSeeds", "spendAccepted", "twoSeedModel", "txBytes", "wtxid"],
+            "additionalProperties": false,
+            "properties": {
+              "code": { "type": "integer" },
+              "states": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer" } },
+              "signerMask": { "type": "integer" },
+              "matchingSeeds": { "type": "integer" },
+              "spendAccepted": { "type": "boolean" },
+              "twoSeedModel": { "type": "boolean" },
+              "txBytes": { "type": "integer" },
+              "wtxid": { "$ref": "#/$defs/sha256Hex" }
+            }
+          }
+        }
+      }
+    },
+    "capacityDefaults": {
+      "type": "object",
+      "required": ["schema", "kind", "notice", "bitcoinWeightModel", "references", "presets"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "utxo-seed-proof-compat.capacity-defaults.v1" },
+        "kind": { "const": "parameterized_model_not_measured" },
+        "notice": { "type": "string" },
+        "bitcoinWeightModel": {
+          "type": "object",
+          "required": ["maxBlockWeightUnits", "witnessWuPerByte", "nonWitnessWuPerByte", "blocksPerDayNominal"],
+          "additionalProperties": false,
+          "properties": {
+            "maxBlockWeightUnits": { "type": "integer" },
+            "witnessWuPerByte": { "type": "integer" },
+            "nonWitnessWuPerByte": { "type": "integer" },
+            "blocksPerDayNominal": { "type": "integer" }
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "note", "url"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string" },
+              "note": { "type": "string" },
+              "url": { "type": "string", "pattern": "^https://" }
+            }
+          }
+        },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "proofKiB", "baseTxNonWitnessBytes", "utxosPerProof", "blockSharePct", "targetUtxos", "note"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "proofKiB": { "type": "number" },
+              "baseTxNonWitnessBytes": { "type": "integer" },
+              "utxosPerProof": { "type": "integer" },
+              "blockSharePct": { "type": "number" },
+              "targetUtxos": { "type": "integer" },
+              "note": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "consensusReceipt": {
+      "type": "object",
+      "required": [
+        "schema",
+        "bitcoinCoreVersion",
+        "verificationScope",
+        "fileSha256",
+        "inventoryVerified",
+        "distinctControlsRejected",
+        "totalControlExecutions",
+        "adversaryForgedAccepted",
+        "adversaryForgedWtxid"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "utxo-seed-proof-compat.receipt.v1" },
+        "bitcoinCoreVersion": { "const": "26.0" },
+        "verificationScope": {
+          "const": "Single-input SegWit v0 script evaluation via libbitcoinconsensus (pre-Taproot flags); not full transaction or block validation."
+        },
+        "fileSha256": {
+          "type": "object",
+          "required": [
+            "bitcoin-controls.tsv",
+            "bitcoin-inventory.tsv",
+            "capacity-defaults.json",
+            "derivation-dialects.json",
+            "hardened-boundary.json"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "bitcoin-controls.tsv": { "$ref": "#/$defs/sha256Hex" },
+            "bitcoin-inventory.tsv": { "$ref": "#/$defs/sha256Hex" },
+            "capacity-defaults.json": { "$ref": "#/$defs/sha256Hex" },
+            "derivation-dialects.json": { "$ref": "#/$defs/sha256Hex" },
+            "hardened-boundary.json": { "$ref": "#/$defs/sha256Hex" }
+          }
+        },
+        "inventoryVerified": {
+          "type": "object",
+          "required": ["total", "accepted", "rejected"],
+          "additionalProperties": false,
+          "properties": {
+            "total": { "const": 64 },
+            "accepted": { "const": 54 },
+            "rejected": { "const": 10 }
+          }
+        },
+        "distinctControlsRejected": { "type": "integer", "minimum": 1 },
+        "totalControlExecutions": { "type": "integer", "minimum": 1 },
+        "adversaryForgedAccepted": { "const": true },
+        "adversaryForgedWtxid": { "$ref": "#/$defs/sha256Hex" }
+      }
+    }
+  }
+}

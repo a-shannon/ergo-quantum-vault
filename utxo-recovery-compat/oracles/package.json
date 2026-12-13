@@ -1,0 +1,11 @@
+{
+  "name": "utxo-recovery-compat-oracles",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned upstream oracle libraries for cross-checking UTXO Seed-Proof Compatibility Test Suite vectors.",
+  "dependencies": {
+    "bitcore-lib": "10.10.7",
+    "bitcoinjs-lib": "7.0.5",
+    "tiny-secp256k1": "2.2.5"
+  }
+}

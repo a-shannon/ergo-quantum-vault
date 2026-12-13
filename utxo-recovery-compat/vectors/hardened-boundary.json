@@ -1,0 +1,1001 @@
+{
+  "schema": "utxo-seed-proof-compat.hardened-boundary.v1",
+  "notice": "Synthetic disposable BIP48 keys and fictional 100,000-satoshi prevout. Evaluates single-input SegWit v0 script execution offline (pre-Taproot flags); no live Bitcoin UTXO is referenced or broadcast.",
+  "fixture": {
+    "path": "m/48'/0'/0'/2'/0/0",
+    "threshold": 2,
+    "totalSigners": 3,
+    "prevoutSats": 100000,
+    "outputSats": 99000,
+    "scriptPubKey": "0020cbbbb96677d6a20944cb95b11a8f5f560368d29d93c69f809a509f9c11572620",
+    "witnessScript": "5221023204cbf9e0bf2ff88c98d87b6a3899de2c501dec758e11087cdaff00b7f3430721023dcd5bc1fedcf73de9106d1c8a13cd11102fd18ceee636e35a9376223b8c8444210333d5f059dca7135b2967b95cc0487dbaca4addbb521d287d13c9c9b8104f655553ae",
+    "signers": [
+      {
+        "owner": 0,
+        "name": "Alice",
+        "seedHex": "0c0095c5cccb389ccc5a7feede50a738643fccdd55631c9fb89b908758190552e99b2b395eb13ee0052998ebbc15d6a6c8e0a49b3e31ab58039969174a2898a8",
+        "depth4PublicKey": "03cb4fcd6d3db9930abec9e0faea991936702a6f7cd55618aea42ae477d1714c81",
+        "depth4ChainCode": "b96b058c8dd18e3710c846e5fe4a701f4d658533a4164468fee418aa3060bc2d",
+        "leafPublicKey": "023204cbf9e0bf2ff88c98d87b6a3899de2c501dec758e11087cdaff00b7f34307"
+      },
+      {
+        "owner": 1,
+        "name": "Bob",
+        "seedHex": "e25a4f52786a75d2d25062be15727e004a3766a98c3a01bcef5561e08f218bf81cc6f7e3b186eae97e6876e5b353c94881a51e2252150fb83dcf5ebe5ef0e694",
+        "depth4PublicKey": "039e8466ddacfbd5d978e549ace468f0124845ba6e86e70fd3cd77fde3120230db",
+        "depth4ChainCode": "f3efb17617cfddd2f22dce17ec308910122dae9262a6930ef60eb741c7064a51",
+        "leafPublicKey": "0333d5f059dca7135b2967b95cc0487dbaca4addbb521d287d13c9c9b8104f6555"
+      },
+      {
+        "owner": 2,
+        "name": "Carol",
+        "seedHex": "70c75ab4b2559ad888cf3d7f1a08d82a3a2f16c653c0d86afd0e23e9a09bfdada03fc2f9ed2071826ab0b511080861ed3c923ea0b6711cb6a07938238dca965a",
+        "depth4PublicKey": "02479305cf6ddf2777d6b672807d71f3c2641353f12cd92ae849ae138b39c17f83",
+        "depth4ChainCode": "bf19e7a6975aac74f671c0f170c800642eaf894973c71d739438bd56b3e519ac",
+        "leafPublicKey": "023dcd5bc1fedcf73de9106d1c8a13cd11102fd18ceee636e35a9376223b8c8444"
+      }
+    ]
+  },
+  "adversaryBelowHardenedLine": {
+    "targetSigners": [
+      "Alice",
+      "Bob"
+    ],
+    "knownPublicInputs": {
+      "exportedDepth4Xpubs": [
+        {
+          "signer": "Alice",
+          "depth4PublicKey": "03cb4fcd6d3db9930abec9e0faea991936702a6f7cd55618aea42ae477d1714c81",
+          "depth4ChainCode": "b96b058c8dd18e3710c846e5fe4a701f4d658533a4164468fee418aa3060bc2d"
+        },
+        {
+          "signer": "Bob",
+          "depth4PublicKey": "039e8466ddacfbd5d978e549ace468f0124845ba6e86e70fd3cd77fde3120230db",
+          "depth4ChainCode": "f3efb17617cfddd2f22dce17ec308910122dae9262a6930ef60eb741c7064a51"
+        }
+      ],
+      "nonHardenedSuffix": "/0/0"
+    },
+    "curveBreakOutputs": [
+      {
+        "signer": "Alice",
+        "recoveredDepth4ScalarHex": "e8818453bd92cfbabf4ffd66a49285c568e29a941a0d051fc067b09d47926461",
+        "derivedLeafScalarHex": "bebd3503cc2d8bc72a46b8206c88c634551bd435b8fb6de1fce260f9123b7a8f",
+        "derivedLeafPublicKey": "023204cbf9e0bf2ff88c98d87b6a3899de2c501dec758e11087cdaff00b7f34307"
+      },
+      {
+        "signer": "Bob",
+        "recoveredDepth4ScalarHex": "b646e5372498bae5b34b55e6416d36fa28d0f022ea3ccf9a9cc497c123f16493",
+        "derivedLeafScalarHex": "175a667df699ab9bdfccd72c98fb39cd950d0556121944477abc0d744fbc1cd9",
+        "derivedLeafPublicKey": "0333d5f059dca7135b2967b95cc0487dbaca4addbb521d287d13c9c9b8104f6555"
+      }
+    ],
+    "reconstructedBranchesMatchSigners": true,
+    "reconstructedLeavesMatchSigners": true,
+    "forgedCaseEquivalence": [
+      60,
+      52,
+      56
+    ],
+    "forgedWtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88",
+    "forgedTxBytes": 349,
+    "hardenedBarrierNote": "Under a hypothetical elliptic-curve break (modeled here as inverting depth-4 public keys to scalars), an adversary holding Alice's and Bob's exported depth-4 xpubs from the shared BIP48 multisig descriptor reconstructs both depth-4 Branch xprvs and both leaf keys at /0/0, forging the exact 349-byte serialized transaction of Cases 60, 52, and 56 without any seed or signer cooperation. Assuming no ancestor xpub above depth 4 was ever exported, climbing above the hardened edge m/48'/0'/0' -> m/48'/0'/0'/2' requires inverting HMAC-SHA512."
+  },
+  "inventorySummary": {
+    "totalCases": 64,
+    "rejected": 10,
+    "spendOnly": 44,
+    "bothSpendAndTwoSeed": 10,
+    "txByteSizeRange": {
+      "minBytes": 348,
+      "maxBytes": 350
+    },
+    "identicalWtxidPresets": {
+      "codes": [
+        60,
+        52,
+        56
+      ],
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    }
+  },
+  "inventory": [
+    {
+      "code": 0,
+      "states": [
+        0,
+        0,
+        0
+      ],
+      "signerMask": 0,
+      "matchingSeeds": 0,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 348,
+      "wtxid": "dec7757d08a940c15ef9ca8f725ca59ebc5e8c15439f1186a93e36251fd70919"
+    },
+    {
+      "code": 1,
+      "states": [
+        0,
+        0,
+        1
+      ],
+      "signerMask": 4,
+      "matchingSeeds": 0,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "e0536b330f45c091ae844ffb0879441baa26bcbd6cebcaf6381c91f4833ff7cd"
+    },
+    {
+      "code": 2,
+      "states": [
+        0,
+        0,
+        2
+      ],
+      "signerMask": 4,
+      "matchingSeeds": 0,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "e0536b330f45c091ae844ffb0879441baa26bcbd6cebcaf6381c91f4833ff7cd"
+    },
+    {
+      "code": 3,
+      "states": [
+        0,
+        0,
+        3
+      ],
+      "signerMask": 4,
+      "matchingSeeds": 1,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "e0536b330f45c091ae844ffb0879441baa26bcbd6cebcaf6381c91f4833ff7cd"
+    },
+    {
+      "code": 4,
+      "states": [
+        0,
+        1,
+        0
+      ],
+      "signerMask": 2,
+      "matchingSeeds": 0,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "fdb4b0024abd697e6f6de704bf976b3b07cc0c085f55f542eeb932d8c1883707"
+    },
+    {
+      "code": 5,
+      "states": [
+        0,
+        1,
+        1
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 6,
+      "states": [
+        0,
+        1,
+        2
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 7,
+      "states": [
+        0,
+        1,
+        3
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 8,
+      "states": [
+        0,
+        2,
+        0
+      ],
+      "signerMask": 2,
+      "matchingSeeds": 0,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "fdb4b0024abd697e6f6de704bf976b3b07cc0c085f55f542eeb932d8c1883707"
+    },
+    {
+      "code": 9,
+      "states": [
+        0,
+        2,
+        1
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 10,
+      "states": [
+        0,
+        2,
+        2
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 11,
+      "states": [
+        0,
+        2,
+        3
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 12,
+      "states": [
+        0,
+        3,
+        0
+      ],
+      "signerMask": 2,
+      "matchingSeeds": 1,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "fdb4b0024abd697e6f6de704bf976b3b07cc0c085f55f542eeb932d8c1883707"
+    },
+    {
+      "code": 13,
+      "states": [
+        0,
+        3,
+        1
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 14,
+      "states": [
+        0,
+        3,
+        2
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 15,
+      "states": [
+        0,
+        3,
+        3
+      ],
+      "signerMask": 6,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 350,
+      "wtxid": "b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"
+    },
+    {
+      "code": 16,
+      "states": [
+        1,
+        0,
+        0
+      ],
+      "signerMask": 1,
+      "matchingSeeds": 0,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 348,
+      "wtxid": "855e7c5b4412ebd5c94091438490835ea32d6e55cde835f0d3c41cf0cb55fc09"
+    },
+    {
+      "code": 17,
+      "states": [
+        1,
+        0,
+        1
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 18,
+      "states": [
+        1,
+        0,
+        2
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 19,
+      "states": [
+        1,
+        0,
+        3
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 20,
+      "states": [
+        1,
+        1,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 21,
+      "states": [
+        1,
+        1,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 22,
+      "states": [
+        1,
+        1,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 23,
+      "states": [
+        1,
+        1,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 24,
+      "states": [
+        1,
+        2,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 25,
+      "states": [
+        1,
+        2,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 26,
+      "states": [
+        1,
+        2,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 27,
+      "states": [
+        1,
+        2,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 28,
+      "states": [
+        1,
+        3,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 29,
+      "states": [
+        1,
+        3,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 30,
+      "states": [
+        1,
+        3,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 31,
+      "states": [
+        1,
+        3,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 32,
+      "states": [
+        2,
+        0,
+        0
+      ],
+      "signerMask": 1,
+      "matchingSeeds": 0,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 348,
+      "wtxid": "855e7c5b4412ebd5c94091438490835ea32d6e55cde835f0d3c41cf0cb55fc09"
+    },
+    {
+      "code": 33,
+      "states": [
+        2,
+        0,
+        1
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 34,
+      "states": [
+        2,
+        0,
+        2
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 35,
+      "states": [
+        2,
+        0,
+        3
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 36,
+      "states": [
+        2,
+        1,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 37,
+      "states": [
+        2,
+        1,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 38,
+      "states": [
+        2,
+        1,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 39,
+      "states": [
+        2,
+        1,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 40,
+      "states": [
+        2,
+        2,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 41,
+      "states": [
+        2,
+        2,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 42,
+      "states": [
+        2,
+        2,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 0,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 43,
+      "states": [
+        2,
+        2,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 44,
+      "states": [
+        2,
+        3,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 45,
+      "states": [
+        2,
+        3,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 46,
+      "states": [
+        2,
+        3,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 47,
+      "states": [
+        2,
+        3,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 48,
+      "states": [
+        3,
+        0,
+        0
+      ],
+      "signerMask": 1,
+      "matchingSeeds": 1,
+      "spendAccepted": false,
+      "twoSeedModel": false,
+      "txBytes": 348,
+      "wtxid": "855e7c5b4412ebd5c94091438490835ea32d6e55cde835f0d3c41cf0cb55fc09"
+    },
+    {
+      "code": 49,
+      "states": [
+        3,
+        0,
+        1
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 50,
+      "states": [
+        3,
+        0,
+        2
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 51,
+      "states": [
+        3,
+        0,
+        3
+      ],
+      "signerMask": 5,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 52,
+      "states": [
+        3,
+        1,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 53,
+      "states": [
+        3,
+        1,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 54,
+      "states": [
+        3,
+        1,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 55,
+      "states": [
+        3,
+        1,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 56,
+      "states": [
+        3,
+        2,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 57,
+      "states": [
+        3,
+        2,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 58,
+      "states": [
+        3,
+        2,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 1,
+      "spendAccepted": true,
+      "twoSeedModel": false,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 59,
+      "states": [
+        3,
+        2,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 60,
+      "states": [
+        3,
+        3,
+        0
+      ],
+      "signerMask": 3,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"
+    },
+    {
+      "code": 61,
+      "states": [
+        3,
+        3,
+        1
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 62,
+      "states": [
+        3,
+        3,
+        2
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 2,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    },
+    {
+      "code": 63,
+      "states": [
+        3,
+        3,
+        3
+      ],
+      "signerMask": 7,
+      "matchingSeeds": 3,
+      "spendAccepted": true,
+      "twoSeedModel": true,
+      "txBytes": 349,
+      "wtxid": "3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"
+    }
+  ]
+}

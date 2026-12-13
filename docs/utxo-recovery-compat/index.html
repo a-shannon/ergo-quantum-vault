@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>UTXO Seed-Proof Compatibility Test Suite (v1)</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1413;--panel:#15201e;--card:#1a2725;--ink:#f1f5f0;--sub:#a9bab6;--edge:#2e3e3b;--mint:#6ee7b7;--gold:#fbbf6a;--rose:#f87171;--sky:#93c5fd}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,sans-serif}
+main{max-width:1040px;margin:auto;padding:26px clamp(14px,4vw,44px) 64px}
+header,.row,.tabs,.actions,.checks,.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+header,.row{justify-content:space-between}
+header{padding-bottom:16px;border-bottom:1px solid var(--edge)}
+header b{font-size:17px;letter-spacing:-.01em}
+.badge,small,code,.mono{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.badge{color:var(--mint);letter-spacing:.05em}
+small,p,label,details{color:var(--sub)}
+code{overflow-wrap:anywhere;color:var(--ink)}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.06;letter-spacing:-.04em;margin:22px 0 12px}
+h1 span{color:var(--mint)}
+h2{font-size:18px;margin:0 0 8px;color:var(--ink)}
+h3{font-size:15px;margin:14px 0 6px;color:var(--ink)}
+p{margin:8px 0 16px;max-width:74ch}
+.tabs{margin:18px 0 10px;border-bottom:1px solid var(--edge);gap:6px}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 10px 12px;color:var(--sub);font-weight:500}
+.tabs button[aria-pressed=true]{color:var(--mint);border-bottom-color:var(--mint)}
+button,select,a.btn{font:inherit;font-size:14px;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:9px 12px;cursor:pointer;text-decoration:none;min-height:40px}
+button:hover,select:hover,a.btn:hover{border-color:var(--mint);color:var(--mint)}
+button[aria-pressed=true]{border-color:var(--mint);background:#1f3832;color:var(--mint)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+section.box{margin:18px 0;padding:clamp(14px,3vw,22px);border:1px solid var(--edge);border-radius:14px;background:var(--panel)}
+.banner{padding:10px 14px;border-radius:10px;border:1px solid #6b4e22;background:#261d10;color:var(--gold);font-size:13px;font-family:ui-monospace,monospace;margin:12px 0 18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.metric{padding:14px;border:1px solid var(--edge);border-radius:12px;background:var(--card);min-width:0}
+.metric strong{display:block;font:650 clamp(22px,3.6vw,34px)/1.2 system-ui;letter-spacing:-.03em;margin:4px 0;font-variant-numeric:tabular-nums}
+.mint{color:var(--mint)}.gold{color:var(--gold)}.rose{color:var(--rose)}.sky{color:var(--sky)}
+.checks label{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--edge);border-radius:999px;background:var(--card);color:var(--ink);font-size:14px;cursor:pointer}
+.checks input{accent-color:var(--mint)}
+.checks label:has(:checked){border-color:var(--mint);background:#1b332d}
+.vlist{display:grid;gap:10px;margin:14px 0}
+details.vcard{border:1px solid var(--edge);border-radius:12px;background:var(--card);padding:12px 14px}
+details.vcard summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:1.5fr .95fr .95fr auto;gap:8px;align-items:center;font-size:14px;color:var(--ink)}
+details.vcard summary::-webkit-details-marker{display:none}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font:12px/1.4 ui-monospace,monospace;border:1px solid var(--edge);white-space:nowrap}
+.pill.ok{color:var(--mint);border-color:#2c5d4c;background:#163028}
+.pill.warn{color:var(--gold);border-color:#6b4e22;background:#2a1f10}
+.pill.bad{color:var(--rose);border-color:#6b2c2c;background:#2b1515}
+.pill.info{color:var(--sky);border-color:#2b4c73;background:#152334}
+.kv{display:grid;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--edge);font-size:13px}
+.kv div{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.kv span{color:var(--sub);font-size:12px}
+.controls label{flex:1 1 160px;font-size:14px;min-width:0}
+.controls select,.controls input[type=range]{display:block;width:100%;margin-top:6px}
+.advcard{border:1px solid #6b2c2c;background:#211415;border-radius:12px;padding:14px;margin:14px 0}
+.advcard h3{margin-top:0;color:var(--rose)}
+#invGrid{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;margin:12px 0}
+#invGrid button{min-height:30px;padding:0;font:11px ui-monospace,monospace;border-radius:4px}
+#invGrid button[aria-pressed=true]{outline:2px solid #fff;outline-offset:1px}
+.c-both{background:#1d4b3c;border-color:#2f745e}
+.c-only{background:#523718;border-color:#845927}
+.c-none{background:#293331;border-color:#3d4c49}
+.formula{padding:12px;border-radius:10px;background:#0d1413;border:1px solid var(--edge);font:13px/1.6 ui-monospace,monospace;color:var(--ink);overflow-x:auto}
+a.link{color:var(--sky);text-decoration:underline;overflow-wrap:anywhere}
+footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--edge);font-size:13px}
+.downloads{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+[hidden]{display:none !important}
+@media(max-width:720px){
+  .grid2,.grid3,.grid4{grid-template-columns:1fr}
+  details.vcard summary{grid-template-columns:1fr auto}
+  details.vcard summary .hide-sm{display:none}
+  #invGrid{grid-template-columns:repeat(8,1fr)}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <b>UTXO Seed-Proof Compatibility Test Suite · v1</b>
+  <span class="badge">CLIENT-ONLY · NO NETWORK</span>
+</header>
+
+<div class="tabs" role="tablist" aria-label="Compatibility exhibits">
+  <button role="tab" aria-controls="tab-history" aria-pressed="true">1. Wallet history</button>
+  <button role="tab" aria-controls="tab-hardened" aria-pressed="false">2. Below the hardened line</button>
+  <button role="tab" aria-controls="tab-capacity" aria-pressed="false">3. Migration capacity</button>
+</div>
+
+<!-- EXHIBIT 1: WALLET DERIVATION HISTORY -->
+<div id="tab-history">
+  <small>EXHIBIT 1 · DERIVATION DIALECTS · BITCORE + ERGO</small>
+  <h1>Same seed. Same path. <span>Different key.</span></h1>
+  <p>A seed-proof escape hatch must specify which historical wallet derivations consensus will accept. Toggle which dialects a specified recovery rule recognizes below to see which test vectors it preserves or strands.</p>
+
+  <section class="box">
+    <h2>Test a specified recovery rule</h2>
+    <div class="checks" id="ruleToggles" role="group" aria-label="Recognized derivation dialects">
+      <label><input type="checkbox" checked disabled> Strict BIP32 (baseline)</label>
+      <label><input type="checkbox" data-dialect="bitcore-noncompliant-bip32"> Bitcore legacy (depth >= 0)</label>
+      <label><input type="checkbox" data-dialect="ergo-pre1627-compact"> Ergo pre-#1627 (depth >= 1)</label>
+      <label><input type="checkbox" data-dialect="ergo-pre-eip3-path"> Ergo pre-EIP-3 (m/1)</label>
+    </div>
+    <div class="grid3" aria-live="polite">
+      <div class="metric"><small>PRESERVED VECTORS</small><strong class="mint" id="histPreserved">0</strong><small id="histTotalLabel"></small></div>
+      <div class="metric"><small>STRANDED VECTORS</small><strong class="gold" id="histStranded">0</strong><small>divergent keys excluded</small></div>
+      <div class="metric"><small>DEPTH-0 SPLIT</small><strong class="sky" id="histSplit">2</strong><small>Bitcore strips depth 0; Ergo #1627 preserves it (source-modeled)</small></div>
+    </div>
+    <p id="histNote"></p>
+  </section>
+
+  <div class="row">
+    <h2>Vectors (public disposable fixtures)</h2>
+    <small id="histOracleNote">Bitcore executed in bitcore-lib 10.10.7; Ergo pinned from upstream specs or source-modeled</small>
+  </div>
+  <div class="vlist" id="vectorList"></div>
+
+  <section class="box">
+    <h2>Dialect definitions, pins, and incidence denominators</h2>
+    <div id="dialectDefs"></div>
+  </section>
+
+  <section class="box">
+    <h2>Unimplemented candidates (not shipped as vectors)</h2>
+    <p>Each candidate below is listed without expected keys until reproduced against a pinned upstream implementation.</p>
+    <div id="candidateList"></div>
+  </section>
+</div>
+
+<!-- EXHIBIT 2: BELOW THE HARDENED LINE -->
+<div id="tab-hardened" hidden>
+  <small>EXHIBIT 2 · BITCOIN P2WSH BIP48 2-OF-3 · HARDENED BOUNDARY</small>
+  <h1>Same spend. <span>Different backups.</span></h1>
+  <p>Carol lost her backup. Alice holds her HD seed. Compare three backup states for Bob against an explicit adversary holding Alice's and Bob's exported depth-4 xpubs from the shared BIP48 multisig descriptor under a hypothetical elliptic-curve break.</p>
+
+  <div class="actions" id="hardenedPresets">
+    <button data-mode="case" data-code="60">Case 60: Two seeds</button>
+    <button data-mode="case" data-code="52">Case 52: Bob leaf key</button>
+    <button data-mode="case" data-code="56">Case 56: Bob branch xprv</button>
+    <button data-mode="adversary">Adversary: exported xpubs + curve break</button>
+  </div>
+
+  <div class="controls" id="signerSelectors"></div>
+
+  <div class="grid2" aria-live="polite">
+    <div class="metric">
+      <small id="coreEngineLabel">BITCOIN CORE 26.0 · SINGLE-INPUT SCRIPT CHECK</small>
+      <strong id="spendVerdict"></strong>
+      <small id="spendDetail"></small>
+    </div>
+    <div class="metric">
+      <small>HYPOTHETICAL TWO-SEED RECOVERY RULE</small>
+      <strong id="seedVerdict"></strong>
+      <small id="seedDetail"></small>
+    </div>
+  </div>
+
+  <section class="box" aria-live="polite">
+    <div class="row">
+      <small id="wtxidStatus"></small>
+      <small id="txSizeLabel"></small>
+    </div>
+    <code id="wtxidValue"></code>
+    <p id="caseExplain"></p>
+  </section>
+
+  <div class="advcard" id="adversaryPanel">
+    <h3>Why a sound seed-proof rule cannot accept a leaf key or depth-4 branch xprv</h3>
+    <p id="advSummary"></p>
+    <div class="kv" id="advDetails"></div>
+  </div>
+
+  <details open>
+    <summary>All 64 backup combinations (BIP48 fixture) · <span id="invCounts"></span></summary>
+    <div id="invGrid"></div>
+    <p>States per signer: 0 Missing, 1 Leaf key, 2 Branch xprv, 3 HD seed. Counts (10 rejected, 44 spend-only, 10 both) follow from the four synthetic states per signer, not real-wallet prevalence. Serialized transaction lengths span <span id="txRangeSpan"></span> bytes depending on DER signature encoding; all 54 accepted cases map to 3 distinct transactions across signer masks.</p>
+    <a class="btn" id="csvDownload" download="bitcoin-backup-cases.csv">Download 64-case CSV</a>
+  </details>
+</div>
+
+<!-- EXHIBIT 3: PARAMETERIZED MIGRATION CAPACITY -->
+<div id="tab-capacity" hidden>
+  <small>EXHIBIT 3 · BLOCK SPACE AND BATCHING · SCENARIO MODEL</small>
+  <h1>Can the network <span>actually migrate?</span></h1>
+  <div class="banner">PARAMETERIZED SCENARIO MODEL ONLY: arithmetic over user-selected assumptions, NOT measured Bitcoin throughput or empirical prevalence of vulnerable UTXOs.</div>
+
+  <div class="actions" id="capPresets"></div>
+
+  <section class="box">
+    <div class="controls">
+      <label>Proof witness size: <b id="lblProofKiB"></b> KiB
+        <input type="range" id="inProofKiB" min="10" max="500" step="5" value="250">
+      </label>
+      <label>UTXOs batched per seed proof: <b id="lblBatch"></b>
+        <input type="range" id="inBatch" min="1" max="64" step="1" value="1">
+      </label>
+      <label>Non-witness base tx bytes: <b id="lblBaseBytes"></b> B
+        <input type="range" id="inBaseBytes" min="100" max="2000" step="50" value="150">
+      </label>
+      <label>Block weight share used: <b id="lblShare"></b>%
+        <input type="range" id="inShare" min="10" max="100" step="5" value="50">
+      </label>
+      <label>Hypothetical target UTXOs: <b id="lblTarget"></b>
+        <input type="range" id="inTarget" min="10000" max="5000000" step="10000" value="100000">
+      </label>
+    </div>
+
+    <div class="grid4" aria-live="polite">
+      <div class="metric"><small>PROOFS / BLOCK</small><strong class="mint" id="outProofsBlock">0</strong><small>within usable WU</small></div>
+      <div class="metric"><small>UTXOS / BLOCK</small><strong class="sky" id="outUtxosBlock">0</strong><small>batched throughput</small></div>
+      <div class="metric"><small>BLOCKS NEEDED</small><strong class="gold" id="outBlocks">0</strong><small>at stated share</small></div>
+      <div class="metric"><small>NOMINAL DAYS</small><strong id="outDays">0</strong><small>at 144 blocks / day</small></div>
+    </div>
+
+    <div class="formula" id="capFormula"></div>
+    <p id="capPresetNote"></p>
+  </section>
+
+  <section class="box">
+    <h2>External references for parameter ranges</h2>
+    <div id="capRefs"></div>
+  </section>
+</div>
+
+<footer>
+  <div class="row">
+    <small id="footerReceipt"></small>
+    <small>Zero-dependency check: <code>node scripts/verify-suite.mjs</code> · <a class="link" href="https://github.com/a-shannon/ergo-quantum-vault" target="_blank" rel="noopener noreferrer">Source repo (utxo-recovery-compat/)</a></small>
+  </div>
+  <div class="downloads">
+    <a class="btn" id="dlDialects" download="derivation-dialects.json">derivation-dialects.json</a>
+    <a class="btn" id="dlBoundary" download="hardened-boundary.json">hardened-boundary.json</a>
+    <a class="btn" id="dlCapacity" download="capacity-defaults.json">capacity-defaults.json</a>
+    <a class="btn" id="dlReceipt" download="receipt.json">receipt.json</a>
+  </div>
+</footer>
+</main>
+
+<script type="application/json" id="suite-data">{"dialects":{"schema":"utxo-seed-proof-compat.derivation-dialects.v1","notice":"All seeds and mnemonics are public, disposable test fixtures. Never fund any derived address.","taxonomy":["serialization_bug","path_convention","seed_to_master"],"dialects":[{"id":"bitcore-noncompliant-bip32","ecosystem":"bitcoin","class":"serialization_bug","summary":"Legacy Bitcore hardened private-key derivation serialized parent scalars without zero-padding to 32 bytes (BN.toBuffer()), affecting every hardened edge including master depth 0.","sourcePin":"bitpay/bitcore@4c4fc8e5813608c27d4657c8f5c0da38545fe32b (docs/hierarchical.md, v11.11.10)","sourceUrl":"https://github.com/bitpay/bitcore/blob/4c4fc8e5813608c27d4657c8f5c0da38545fe32b/packages/bitcore-lib/docs/hierarchical.md","oraclePin":"npm bitcore-lib@10.10.7 (gitHead bitpay/bitcore@5cf987eae0b62332ee995c6dbb1aa6be673f4038, HDPrivateKey.deriveChild vs deriveNonCompliantChild)","depth0Preserved":false,"incidenceDenominator":"1 in 256 per hardened private-parent edge (stated in bitcore hierarchical.md). Over 3 hardened edges on m/44'/0'/0' (depths 0, 1, 2): 1 - (255/256)^3 = 1.167% of random seeds conditional on legacy Bitcore derivation. Not a real-wallet prevalence estimate."},{"id":"ergo-pre1627-compact","ecosystem":"ergo","class":"serialization_bug","summary":"Pre-#1627 Ergo wallet hardened derivation preserved the full 32-byte master scalar at depth 0 (deriveMasterKey) but stripped leading zero bytes on derived child scalars at depth >= 1 (BigIntegers.asUnsignedByteArray).","sourcePin":"ergoplatform/sigmastate-interpreter@23dd29f612249c169d09fae9bca76d7cc02e144c (ExtendedSecretKey.scala L68-77, L93-98)","sourceUrl":"https://github.com/ergoplatform/sigmastate-interpreter/blob/23dd29f612249c169d09fae9bca76d7cc02e144c/sdk/shared/src/main/scala/org/ergoplatform/sdk/wallet/secrets/ExtendedSecretKey.scala","oraclePin":"Pinned upstream addresses from ergoplatform/ergo@c1a69f65df2228ce26b7d1c2360b472ef79fc55c ExtendedSecretKeySpec.scala (L58-77); depth-0 and synthetic depth-1 cases are source-modeled from ExtendedSecretKey.scala (no Ergo binary executed here)","depth0Preserved":true,"incidenceDenominator":"Derived arithmetic assuming uniform 256-bit scalars (not stated in the linked test file): 1 in 256 per hardened edge at depth >= 1 (master depth 0 preserved at 32 bytes). Over m/44'/429'/0' (2 vulnerable edges, depths 1 and 2): 1 - (255/256)^2 = 0.780% of random seeds conditional on pre-#1627 Ergo derivation. Not a real-wallet prevalence estimate."},{"id":"ergo-pre-eip3-path","ecosystem":"ergo","class":"path_convention","summary":"2019 Ergo Node wallets with usePreEip3Derivation = true derived the root at m and sequential addresses at non-hardened m/1, m/2, ... instead of EIP-3 m/44'/429'/0'/0/i.","sourcePin":"ergoplatform/ergo@c1a69f65df2228ce26b7d1c2360b472ef79fc55c (DerivationPathSpec.scala L31, L67, L104)","sourceUrl":"https://github.com/ergoplatform/ergo/blob/c1a69f65df2228ce26b7d1c2360b472ef79fc55c/ergo-wallet/src/test/scala/org/ergoplatform/wallet/secrets/DerivationPathSpec.scala","oraclePin":"Pinned upstream addresses from ergoplatform/ergo@c1a69f65df2228ce26b7d1c2360b472ef79fc55c DerivationPathSpec.scala + independent Node crypto (m/1 control cross-checked against bitcore-lib@10.10.7 non-hardened derivation)","depth0Preserved":true,"incidenceDenominator":"Path-convention mismatch whenever a recovery rule scans EIP-3 m/44'/429'/0'/0/i while a legacy wallet used m/1. Non-hardened m/k hashes compressed public keys and is immune to leading-zero hardened serialization bugs."}],"vectors":[{"id":"bitcore-depth0-diverge","dialectId":"bitcore-noncompliant-bip32","ecosystem":"bitcoin","class":"serialization_bug","role":"depth0_split","verificationBasis":"executed_upstream_oracle","seedKind":"synthetic_32b","seedHex":"c754dd6251d10e4b88ba7012cf2aa5a2e8dfa8a08c38d26e4ba1f1219e02470f","canonicalPath":"m/44'/0'/0'/0/0","dialectPath":"m/44'/0'/0'/0/0","leadingZeroDepth":0,"leadingZeroScalarHex":"0042030425a64fc99e7e4b005b513f9c78fcc7acae5c799afe4608e0f88166da","strictBip32":{"compressedPubkey":"02dd02e9bd58f7dd6c8e9bd59fb93fe22e23add3803a670753efa6745de08d2f15","address":"16SMALq8UGwV8bR99C6xNZSEDjY9WWv3Lq"},"dialectResult":{"compressedPubkey":"03124f4a62b6403d03c01842a9a41fcd75d5f65d1450c9c6d7eaae46624fe7d168","address":"1KgSPUjrNdFiYwbEAe2kVDogfCuY6BBq6f"},"diverges":true,"notes":"Master scalar at depth 0 has leading 0x00. Executed directly in bitcore-lib@10.10.7: deriveNonCompliantChild drops the leading zero at depth 0 and diverges from strict BIP32. Under Ergo pre-#1627 (source-modeled from ExtendedSecretKey.scala L93-98), depth 0 stays 32 bytes and matches strict BIP32.","crossDialectCheck":{"otherDialectId":"ergo-pre1627-compact","basis":"source_modeled_from_upstream","compressedPubkey":"02dd02e9bd58f7dd6c8e9bd59fb93fe22e23add3803a670753efa6745de08d2f15","address":"16SMALq8UGwV8bR99C6xNZSEDjY9WWv3Lq","matchesStrict":true}},{"id":"bitcore-depth1-diverge","dialectId":"bitcore-noncompliant-bip32","ecosystem":"bitcoin","class":"serialization_bug","role":"divergent","verificationBasis":"executed_upstream_oracle","seedKind":"synthetic_32b","seedHex":"f650d376a7c34572ee84a007903be6f5037555098e7a85a8084a9f5ca3324b32","canonicalPath":"m/44'/0'/0'/0/0","dialectPath":"m/44'/0'/0'/0/0","leadingZeroDepth":1,"leadingZeroScalarHex":"006086684424a4d3d936bf312ee1ec041f1f0345337b36ed52173873e591597f","strictBip32":{"compressedPubkey":"03457c22b96eb65ad51deba22941fc00f3fc5792faf2ad3553703ddb86cc271e80","address":"1KEPzpsC6AYdjocRNjhx24TXWqUT8k5SBh"},"dialectResult":{"compressedPubkey":"0249fc1f2f7feba47da994024749cb4ae41c771286bb3f0c9283e09d75ba384107","address":"12NMVmPTMo8cnNgJcbnCL27kwpM2yTGbaP"},"diverges":true,"notes":"Hardened child m/44' at depth 1 has leading 0x00. Executed directly in bitcore-lib@10.10.7: deriveChild and deriveNonCompliantChild diverge."},{"id":"bitcore-control-match","dialectId":"bitcore-noncompliant-bip32","ecosystem":"bitcoin","class":"serialization_bug","role":"control_match","verificationBasis":"executed_upstream_oracle","seedKind":"synthetic_32b","seedHex":"2fec0ac41cc8ec131cbb6cb9a331d300086f8868b6b7ea3850d063268743cfbb","canonicalPath":"m/44'/0'/0'/0/0","dialectPath":"m/44'/0'/0'/0/0","leadingZeroDepth":null,"leadingZeroScalarHex":null,"strictBip32":{"compressedPubkey":"02bf700b214a62c4dfae90469a1d6668064be389d94c5bcd0ca7cac031e68cdefe","address":"1PvVNGqtuub93FtJ4WWFH11KAHD8rRrH8Z"},"dialectResult":{"compressedPubkey":"02bf700b214a62c4dfae90469a1d6668064be389d94c5bcd0ca7cac031e68cdefe","address":"1PvVNGqtuub93FtJ4WWFH11KAHD8rRrH8Z"},"diverges":false,"notes":"Control seed with no leading-zero scalar on depths 0..2. Executed directly in bitcore-lib@10.10.7: deriveChild and deriveNonCompliantChild match identically."},{"id":"ergo-1627-depth0-control","dialectId":"ergo-pre1627-compact","ecosystem":"ergo","class":"serialization_bug","role":"depth0_split","verificationBasis":"source_modeled_from_upstream","seedKind":"synthetic_64b","seedHex":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000242","canonicalPath":"m/44'/429'/0'/0/0","dialectPath":"m/44'/429'/0'/0/0","leadingZeroDepth":0,"leadingZeroScalarHex":"005e2c3a1e09ed5c299eeb966f7497eac113554c012ffca5a23667822d240cdf","strictBip32":{"compressedPubkey":"02df62309527ce74b4ba2dbdba9a017569352abf4f54853885dc6556b3811224db","address":"9gDSYk3XvqcDLt9VUgHSG9BXcizNiFcnkAz8vYjXrBTdwqqd4uk"},"dialectResult":{"compressedPubkey":"02df62309527ce74b4ba2dbdba9a017569352abf4f54853885dc6556b3811224db","address":"9gDSYk3XvqcDLt9VUgHSG9BXcizNiFcnkAz8vYjXrBTdwqqd4uk"},"crossDialectCheck":{"otherDialectId":"bitcore-noncompliant-bip32","basis":"executed_upstream_oracle","compressedPubkey":"024c37600e1cc34b3857b5c7d4fc1b283bfc418944a94ab537197a727bb3b5a2a8","address":"9f6dMjmKNUkHanm1wHDQfvJV2bSamP6egcqLHC17XKkCt9yYw6n","matchesStrict":false},"diverges":false,"notes":"Synthetic 64-byte seed (ctr = 578) with leading 0x00 on master scalar at depth 0. Source-modeled from ExtendedSecretKey.scala L93-98 (Ergo pre-#1627 preserves 32 bytes at depth 0 and matches strict BIP32); cross-checked directly against bitcore-lib@10.10.7, which strips depth 0 and diverges."},{"id":"ergo-1627-depth2-diverge-upstream","dialectId":"ergo-pre1627-compact","ecosystem":"ergo","class":"serialization_bug","role":"divergent","verificationBasis":"pinned_upstream_test_vector","seedKind":"public_bip39_mnemonic","mnemonic":"race relax argue hair sorry riot there spirit ready fetch food hedgehog hybrid mobile pretty","seedHex":"4f33f631da390038d9651f548e3ad4b918e1399b2ab07fcc6e200558d0c737cf789c39adeb20045c9dbf0daebadc1ac6f12e0390298afa65f5e17e7324fccf94","canonicalPath":"m/44'/429'/0'/0/0","dialectPath":"m/44'/429'/0'/0/0","leadingZeroDepth":2,"leadingZeroScalarHex":"006795ba06412cb46add55c13b480dbed4a4433ef6c79b2d7002c0462c09372e","strictBip32":{"compressedPubkey":"0202f2b96aa59e6f37fc978883f78e54fd319fa37dcf971d8e69f9e9225376bcf1","address":"9eYMpbGgBf42bCcnB2nG3wQdqPzpCCw5eB1YaWUUen9uCaW3wwm"},"dialectResult":{"compressedPubkey":"02387003b02747904c5aec88f2de54872c60fca0880661f3449727314b10267338","address":"9ewv8sxJ1jfr6j3WUSbGPMTVx3TZgcJKdnjKCbJWhiJp5U62uhP"},"diverges":true,"notes":"Upstream test mnemonic and expected addresses pinned from ergoplatform/ergo@c1a69f65df2228ce26b7d1c2360b472ef79fc55c ExtendedSecretKeySpec.scala (L58-77). Depth-2 scalar m/44'/429' has leading 0x00, producing two distinct Ergo mainnet P2PK addresses."},{"id":"ergo-1627-depth1-diverge-synthetic","dialectId":"ergo-pre1627-compact","ecosystem":"ergo","class":"serialization_bug","role":"divergent","verificationBasis":"source_modeled_from_upstream","seedKind":"synthetic_64b","seedHex":"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cd","canonicalPath":"m/44'/429'/0'/0/0","dialectPath":"m/44'/429'/0'/0/0","leadingZeroDepth":1,"leadingZeroScalarHex":"000740e4cccd94157fe67e9a6a09a1802a82a8b55b4e5f7d4ac5b658d7af7070","strictBip32":{"compressedPubkey":"02f532d4cf53c7429d7d09009912ce23c55fa5a4bd3e5c6a6732676c263ac7a661","address":"9gP3nNk3Y2RZLGGB7MTx5uDyxUo7R5bDQKUYZA7VBLgAeEee9N2"},"dialectResult":{"compressedPubkey":"024ac9f5f6f921676af6f30037257aea12b74f3af2a0664f2bcf91ce62eec45366","address":"9f5ztzu2BZHYfB9Yh4Dukjh18E8SVeWUNE6dfmrzzs8VMeihQb6"},"diverges":true,"notes":"Compact 64-byte synthetic vector (0x00^63 || 0xcd) with leading 0x00 at depth 1 (m/44'), source-modeled from ExtendedSecretKey.scala L68-77 (no Ergo binary executed inside this suite)."},{"id":"ergo-pre-eip3-m1-diverge","dialectId":"ergo-pre-eip3-path","ecosystem":"ergo","class":"path_convention","role":"divergent","verificationBasis":"pinned_upstream_test_vector","seedKind":"public_bip39_mnemonic","mnemonic":"liar exercise solve delay betray sheriff method empower disease river recall vacuum","seedHex":"7a3f1eae622b507b788b098842a97632b23deb73e114f4691b11b67901a5709dfd4a95f801e7aee92e01311fe1e4d64a6a2d97446f6800442f9eeab66447f83f","canonicalPath":"m/44'/429'/0'/0/0","dialectPath":"m/1","leadingZeroDepth":null,"leadingZeroScalarHex":null,"strictBip32":{"compressedPubkey":"035d7d758b5a4a67c0ffec26421f7ee90809b0e3fdb8f66448235b89cec668bb64","address":"9hAymcGaRfTX7bMADNdfWfk7CKzi2ZpvRBCmtEf6d92n8E26Ax7"},"dialectResult":{"compressedPubkey":"0355f1844244afc5fc8026dd963ddd19ddf8e1e0120bb4df284875ebcacd04d0bc","address":"9h7f11AC9RMHkhFbXg46XfYHq3HNnb1A9UtMmMYo6hAuQzWxVWu"},"diverges":true,"notes":"Upstream mnemonic and expected addresses pinned from ergoplatform/ergo@c1a69f65df2228ce26b7d1c2360b472ef79fc55c DerivationPathSpec.scala (L31, L67). Same seed yields different keys under EIP-3 m/44'/429'/0'/0/0 vs 2019 pre-EIP-3 m/1."},{"id":"ergo-pre-eip3-m1-control","dialectId":"ergo-pre-eip3-path","ecosystem":"ergo","class":"path_convention","role":"control_match","verificationBasis":"source_modeled_from_upstream","seedKind":"synthetic_64b","seedHex":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000242","canonicalPath":"m/1","dialectPath":"m/1","leadingZeroDepth":0,"leadingZeroScalarHex":"005e2c3a1e09ed5c299eeb966f7497eac113554c012ffca5a23667822d240cdf","strictBip32":{"compressedPubkey":"03a678a478742db94c0246e43aec3a66180c4fe312bf55d0d6a1517355e2b35993","address":"9hj7yaeUdGcERJYjm6agNRmTiGYMoEWZNGGUAU4rtb3idZ8LfRT"},"dialectResult":{"compressedPubkey":"03a678a478742db94c0246e43aec3a66180c4fe312bf55d0d6a1517355e2b35993","address":"9hj7yaeUdGcERJYjm6agNRmTiGYMoEWZNGGUAU4rtb3idZ8LfRT"},"crossDialectCheck":{"otherDialectId":"bitcore-noncompliant-bip32","basis":"executed_upstream_oracle","compressedPubkey":"03a678a478742db94c0246e43aec3a66180c4fe312bf55d0d6a1517355e2b35993","address":"9hj7yaeUdGcERJYjm6agNRmTiGYMoEWZNGGUAU4rtb3idZ8LfRT","matchesStrict":true},"diverges":false,"notes":"Convergent control for pre-EIP-3 on the depth-0 leading-zero seed (ctr = 578), source-modeled from DerivationPathSpec.scala (no Ergo binary runs inside this suite). Cross-checked in bitcore-lib@10.10.7 deriveNonCompliantChild: non-hardened m/1 matches strict BIP32 identically, proving path-convention mismatch is distinct from hardened serialization bugs."}],"candidates":[{"id":"electrum-v2-seed","ecosystem":"bitcoin","class":"seed_to_master","status":"candidate_unimplemented","summary":"Electrum v2 mnemonics use non-BIP39 PBKDF2 salt (\"electrum\") and version-prefixed HMAC-SHA512 seed validation. Not shipped as a vector until reproduced against pinned Electrum upstream.","requiredOracle":"Pinned spesmilo/electrum commit executing mnemonic_to_seed + BIP32Node"},{"id":"bitcoin-core-hd-legacy","ecosystem":"bitcoin","class":"path_convention","status":"candidate_unimplemented","summary":"Legacy Bitcoin Core HD wallets derived hardened receive/change chains at m/0'/0'/k' and m/0'/1'/k' instead of BIP44/49/84/86. Not shipped as a vector until reproduced against pinned Bitcoin Core.","requiredOracle":"Pinned bitcoin/bitcoin descriptor/wallet oracle deriving m/0'/0'/0' from a synthetic seed"}]},"boundary":{"schema":"utxo-seed-proof-compat.hardened-boundary.v1","notice":"Synthetic disposable BIP48 keys and fictional 100,000-satoshi prevout. Evaluates single-input SegWit v0 script execution offline (pre-Taproot flags); no live Bitcoin UTXO is referenced or broadcast.","fixture":{"path":"m/48'/0'/0'/2'/0/0","threshold":2,"totalSigners":3,"prevoutSats":100000,"outputSats":99000,"scriptPubKey":"0020cbbbb96677d6a20944cb95b11a8f5f560368d29d93c69f809a509f9c11572620","witnessScript":"5221023204cbf9e0bf2ff88c98d87b6a3899de2c501dec758e11087cdaff00b7f3430721023dcd5bc1fedcf73de9106d1c8a13cd11102fd18ceee636e35a9376223b8c8444210333d5f059dca7135b2967b95cc0487dbaca4addbb521d287d13c9c9b8104f655553ae","signers":[{"owner":0,"name":"Alice","seedHex":"0c0095c5cccb389ccc5a7feede50a738643fccdd55631c9fb89b908758190552e99b2b395eb13ee0052998ebbc15d6a6c8e0a49b3e31ab58039969174a2898a8","depth4PublicKey":"03cb4fcd6d3db9930abec9e0faea991936702a6f7cd55618aea42ae477d1714c81","depth4ChainCode":"b96b058c8dd18e3710c846e5fe4a701f4d658533a4164468fee418aa3060bc2d","leafPublicKey":"023204cbf9e0bf2ff88c98d87b6a3899de2c501dec758e11087cdaff00b7f34307"},{"owner":1,"name":"Bob","seedHex":"e25a4f52786a75d2d25062be15727e004a3766a98c3a01bcef5561e08f218bf81cc6f7e3b186eae97e6876e5b353c94881a51e2252150fb83dcf5ebe5ef0e694","depth4PublicKey":"039e8466ddacfbd5d978e549ace468f0124845ba6e86e70fd3cd77fde3120230db","depth4ChainCode":"f3efb17617cfddd2f22dce17ec308910122dae9262a6930ef60eb741c7064a51","leafPublicKey":"0333d5f059dca7135b2967b95cc0487dbaca4addbb521d287d13c9c9b8104f6555"},{"owner":2,"name":"Carol","seedHex":"70c75ab4b2559ad888cf3d7f1a08d82a3a2f16c653c0d86afd0e23e9a09bfdada03fc2f9ed2071826ab0b511080861ed3c923ea0b6711cb6a07938238dca965a","depth4PublicKey":"02479305cf6ddf2777d6b672807d71f3c2641353f12cd92ae849ae138b39c17f83","depth4ChainCode":"bf19e7a6975aac74f671c0f170c800642eaf894973c71d739438bd56b3e519ac","leafPublicKey":"023dcd5bc1fedcf73de9106d1c8a13cd11102fd18ceee636e35a9376223b8c8444"}]},"adversaryBelowHardenedLine":{"targetSigners":["Alice","Bob"],"knownPublicInputs":{"exportedDepth4Xpubs":[{"signer":"Alice","depth4PublicKey":"03cb4fcd6d3db9930abec9e0faea991936702a6f7cd55618aea42ae477d1714c81","depth4ChainCode":"b96b058c8dd18e3710c846e5fe4a701f4d658533a4164468fee418aa3060bc2d"},{"signer":"Bob","depth4PublicKey":"039e8466ddacfbd5d978e549ace468f0124845ba6e86e70fd3cd77fde3120230db","depth4ChainCode":"f3efb17617cfddd2f22dce17ec308910122dae9262a6930ef60eb741c7064a51"}],"nonHardenedSuffix":"/0/0"},"curveBreakOutputs":[{"signer":"Alice","recoveredDepth4ScalarHex":"e8818453bd92cfbabf4ffd66a49285c568e29a941a0d051fc067b09d47926461","derivedLeafScalarHex":"bebd3503cc2d8bc72a46b8206c88c634551bd435b8fb6de1fce260f9123b7a8f","derivedLeafPublicKey":"023204cbf9e0bf2ff88c98d87b6a3899de2c501dec758e11087cdaff00b7f34307"},{"signer":"Bob","recoveredDepth4ScalarHex":"b646e5372498bae5b34b55e6416d36fa28d0f022ea3ccf9a9cc497c123f16493","derivedLeafScalarHex":"175a667df699ab9bdfccd72c98fb39cd950d0556121944477abc0d744fbc1cd9","derivedLeafPublicKey":"0333d5f059dca7135b2967b95cc0487dbaca4addbb521d287d13c9c9b8104f6555"}],"reconstructedBranchesMatchSigners":true,"reconstructedLeavesMatchSigners":true,"forgedCaseEquivalence":[60,52,56],"forgedWtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88","forgedTxBytes":349,"hardenedBarrierNote":"Under a hypothetical elliptic-curve break (modeled here as inverting depth-4 public keys to scalars), an adversary holding Alice's and Bob's exported depth-4 xpubs from the shared BIP48 multisig descriptor reconstructs both depth-4 Branch xprvs and both leaf keys at /0/0, forging the exact 349-byte serialized transaction of Cases 60, 52, and 56 without any seed or signer cooperation. Assuming no ancestor xpub above depth 4 was ever exported, climbing above the hardened edge m/48'/0'/0' -> m/48'/0'/0'/2' requires inverting HMAC-SHA512."},"inventorySummary":{"totalCases":64,"rejected":10,"spendOnly":44,"bothSpendAndTwoSeed":10,"txByteSizeRange":{"minBytes":348,"maxBytes":350},"identicalWtxidPresets":{"codes":[60,52,56],"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"}},"inventory":[{"code":0,"states":[0,0,0],"signerMask":0,"matchingSeeds":0,"spendAccepted":false,"twoSeedModel":false,"txBytes":348,"wtxid":"dec7757d08a940c15ef9ca8f725ca59ebc5e8c15439f1186a93e36251fd70919"},{"code":1,"states":[0,0,1],"signerMask":4,"matchingSeeds":0,"spendAccepted":false,"twoSeedModel":false,"txBytes":349,"wtxid":"e0536b330f45c091ae844ffb0879441baa26bcbd6cebcaf6381c91f4833ff7cd"},{"code":2,"states":[0,0,2],"signerMask":4,"matchingSeeds":0,"spendAccepted":false,"twoSeedModel":false,"txBytes":349,"wtxid":"e0536b330f45c091ae844ffb0879441baa26bcbd6cebcaf6381c91f4833ff7cd"},{"code":3,"states":[0,0,3],"signerMask":4,"matchingSeeds":1,"spendAccepted":false,"twoSeedModel":false,"txBytes":349,"wtxid":"e0536b330f45c091ae844ffb0879441baa26bcbd6cebcaf6381c91f4833ff7cd"},{"code":4,"states":[0,1,0],"signerMask":2,"matchingSeeds":0,"spendAccepted":false,"twoSeedModel":false,"txBytes":349,"wtxid":"fdb4b0024abd697e6f6de704bf976b3b07cc0c085f55f542eeb932d8c1883707"},{"code":5,"states":[0,1,1],"signerMask":6,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":6,"states":[0,1,2],"signerMask":6,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":7,"states":[0,1,3],"signerMask":6,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":8,"states":[0,2,0],"signerMask":2,"matchingSeeds":0,"spendAccepted":false,"twoSeedModel":false,"txBytes":349,"wtxid":"fdb4b0024abd697e6f6de704bf976b3b07cc0c085f55f542eeb932d8c1883707"},{"code":9,"states":[0,2,1],"signerMask":6,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":10,"states":[0,2,2],"signerMask":6,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":11,"states":[0,2,3],"signerMask":6,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":12,"states":[0,3,0],"signerMask":2,"matchingSeeds":1,"spendAccepted":false,"twoSeedModel":false,"txBytes":349,"wtxid":"fdb4b0024abd697e6f6de704bf976b3b07cc0c085f55f542eeb932d8c1883707"},{"code":13,"states":[0,3,1],"signerMask":6,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":14,"states":[0,3,2],"signerMask":6,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":15,"states":[0,3,3],"signerMask":6,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":350,"wtxid":"b7defe08d8c92056c6975e661b7e86c98e8f2b83ba321c5a6560097d22966542"},{"code":16,"states":[1,0,0],"signerMask":1,"matchingSeeds":0,"spendAccepted":false,"twoSeedModel":false,"txBytes":348,"wtxid":"855e7c5b4412ebd5c94091438490835ea32d6e55cde835f0d3c41cf0cb55fc09"},{"code":17,"states":[1,0,1],"signerMask":5,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":18,"states":[1,0,2],"signerMask":5,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":19,"states":[1,0,3],"signerMask":5,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":20,"states":[1,1,0],"signerMask":3,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":21,"states":[1,1,1],"signerMask":7,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":22,"states":[1,1,2],"signerMask":7,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":23,"states":[1,1,3],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":24,"states":[1,2,0],"signerMask":3,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":25,"states":[1,2,1],"signerMask":7,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":26,"states":[1,2,2],"signerMask":7,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":27,"states":[1,2,3],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":28,"states":[1,3,0],"signerMask":3,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":29,"states":[1,3,1],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":30,"states":[1,3,2],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":31,"states":[1,3,3],"signerMask":7,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":32,"states":[2,0,0],"signerMask":1,"matchingSeeds":0,"spendAccepted":false,"twoSeedModel":false,"txBytes":348,"wtxid":"855e7c5b4412ebd5c94091438490835ea32d6e55cde835f0d3c41cf0cb55fc09"},{"code":33,"states":[2,0,1],"signerMask":5,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":34,"states":[2,0,2],"signerMask":5,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":35,"states":[2,0,3],"signerMask":5,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":36,"states":[2,1,0],"signerMask":3,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":37,"states":[2,1,1],"signerMask":7,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":38,"states":[2,1,2],"signerMask":7,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":39,"states":[2,1,3],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":40,"states":[2,2,0],"signerMask":3,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":41,"states":[2,2,1],"signerMask":7,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":42,"states":[2,2,2],"signerMask":7,"matchingSeeds":0,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":43,"states":[2,2,3],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":44,"states":[2,3,0],"signerMask":3,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":45,"states":[2,3,1],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":46,"states":[2,3,2],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":47,"states":[2,3,3],"signerMask":7,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":48,"states":[3,0,0],"signerMask":1,"matchingSeeds":1,"spendAccepted":false,"twoSeedModel":false,"txBytes":348,"wtxid":"855e7c5b4412ebd5c94091438490835ea32d6e55cde835f0d3c41cf0cb55fc09"},{"code":49,"states":[3,0,1],"signerMask":5,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":50,"states":[3,0,2],"signerMask":5,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":51,"states":[3,0,3],"signerMask":5,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":52,"states":[3,1,0],"signerMask":3,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":53,"states":[3,1,1],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":54,"states":[3,1,2],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":55,"states":[3,1,3],"signerMask":7,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":56,"states":[3,2,0],"signerMask":3,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":57,"states":[3,2,1],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":58,"states":[3,2,2],"signerMask":7,"matchingSeeds":1,"spendAccepted":true,"twoSeedModel":false,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":59,"states":[3,2,3],"signerMask":7,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":60,"states":[3,3,0],"signerMask":3,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88"},{"code":61,"states":[3,3,1],"signerMask":7,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":62,"states":[3,3,2],"signerMask":7,"matchingSeeds":2,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"},{"code":63,"states":[3,3,3],"signerMask":7,"matchingSeeds":3,"spendAccepted":true,"twoSeedModel":true,"txBytes":349,"wtxid":"3e4a6580b5899995805aa39586fed35e0a3983cfa1ab458f7c4c90d9139bbfc9"}]},"capacity":{"schema":"utxo-seed-proof-compat.capacity-defaults.v1","kind":"parameterized_model_not_measured","notice":"All capacity figures are deterministic arithmetic over user-editable assumptions, NOT measured Bitcoin throughput or empirical prevalence of vulnerable UTXOs.","bitcoinWeightModel":{"maxBlockWeightUnits":4000000,"witnessWuPerByte":1,"nonWitnessWuPerByte":4,"blocksPerDayNominal":144},"references":[{"label":"ethereum/soundcalc reports (831c0842, 2026-11-08)","note":"Published 128-bit zkVM proof sizes span roughly 200 to 292 KiB across reported systems. Used strictly as an example range for the proof-size slider, not a benchmark of a Bitcoin seed-proof circuit.","url":"https://github.com/ethereum/soundcalc/tree/831c0842e601362bcb16b78b9e0b78abf16b9e17/reports"},{"label":"bitpay/bitcore hierarchical.md (4c4fc8e5, v11.11.10)","note":"Documents legacy hardened private-key derivation dropping leading zero bytes (1 in 256 per hardened private-parent edge).","url":"https://github.com/bitpay/bitcore/blob/4c4fc8e5813608c27d4657c8f5c0da38545fe32b/packages/bitcore-lib/docs/hierarchical.md"},{"label":"Ergo Turnstile design dossier (d10173e7)","note":"Documents Ergo #1627 and pre-EIP-3 derivation vectors and single-seed multi-UTXO batching sensitivity on Ergo.","url":"https://github.com/a-shannon/ergo-quantum-vault/blob/d10173e7bbe7a9125ebce80c3f90ec65006803d6/docs/TURNSTILE-PROOF-OF-SEED-STARK-DESIGN.md"}],"presets":[{"id":"single-utxo-250kib","label":"1 UTXO / proof · 250 KiB","proofKiB":250,"baseTxNonWitnessBytes":150,"utxosPerProof":1,"blockSharePct":50,"targetUtxos":100000,"note":"Illustrative unbatched scenario: one 250 KiB witness proof per UTXO at 50% of a 4M WU block."},{"id":"batched-16-250kib","label":"16 UTXOs / seed · 250 KiB","proofKiB":250,"baseTxNonWitnessBytes":750,"utxosPerProof":16,"blockSharePct":50,"targetUtxos":100000,"note":"Illustrative single-seed batching scenario: 16 UTXOs under one seed sharing one 250 KiB proof."},{"id":"compact-proof-50kib","label":"16 UTXOs / seed · 50 KiB","proofKiB":50,"baseTxNonWitnessBytes":750,"utxosPerProof":16,"blockSharePct":50,"targetUtxos":100000,"note":"Sensitivity check with a hypothetical 50 KiB proof system under the same weight model."}]},"receipt":{"adversaryForgedAccepted":true,"adversaryForgedWtxid":"0a0bbfe8260b467c55d480b1d164930a2b13d2e68fb48a758e88bf02d145dd88","bitcoinCoreVersion":"26.0","distinctControlsRejected":19,"fileSha256":{"bitcoin-controls.tsv":"afe1e3763b6e497543128339309a0c2a3158506ce49847f6afc2ff3b210426e1","bitcoin-inventory.tsv":"a5886b73274acbf810b0df825ae8bc1243737aaec1fb3d1cdede41337f5383f1","capacity-defaults.json":"fae1759041cb6599fb8fb0462bbedb0ca0961f76a49d8991c73b408fd2ac5e6d","derivation-dialects.json":"b87f94b98c9dab6f2516a1a262bb62eefa384d1ed488c1026c6c2750ec49d27f","hardened-boundary.json":"04d4b1ec5b7365768101adea51074456709c696feac40edb82171551745e7823"},"inventoryVerified":{"accepted":54,"rejected":10,"total":64},"schema":"utxo-seed-proof-compat.receipt.v1","totalControlExecutions":31,"verificationScope":"Single-input SegWit v0 script evaluation via libbitcoinconsensus (pre-Taproot flags); not full transaction or block validation."}}</script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const el = (parent, tag, text, cls) => {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  if (cls) n.className = cls;
+  parent.append(n);
+  return n;
+};
+const safeLink = (parent, label, url) => {
+  if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('Blocked non-https URL');
+  const a = el(parent, 'a', label, 'link');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+};
+
+const SUITE = JSON.parse($('#suite-data').textContent);
+const { dialects, boundary, capacity, receipt } = SUITE;
+
+function openTab(id) {
+  $$('.tabs button').forEach(btn => {
+    const target = btn.getAttribute('aria-controls');
+    const active = target === id;
+    $('#' + target).hidden = !active;
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+$$('.tabs button').forEach(btn => {
+  btn.onclick = () => openTab(btn.getAttribute('aria-controls'));
+});
+
+// ---------------------------------------------------------------------------
+// EXHIBIT 1: Wallet history
+// ---------------------------------------------------------------------------
+const basisLabel = {
+  executed_upstream_oracle: 'executed upstream oracle',
+  pinned_upstream_test_vector: 'pinned upstream vector',
+  source_modeled_from_upstream: 'source-modeled',
+};
+$('#histTotalLabel').textContent = `of ${dialects.vectors.length} test vectors`;
+
+const vectorCards = dialects.vectors.map(v => {
+  const card = el($('#vectorList'), 'details', undefined, 'vcard');
+  const sum = el(card, 'summary');
+  el(sum, 'b', v.id);
+  el(sum, 'span', `${v.ecosystem} · ${v.class}`, 'mono hide-sm');
+  el(sum, 'span', basisLabel[v.verificationBasis] || v.verificationBasis, 'mono hide-sm');
+  const statusPill = el(sum, 'span', '', 'pill');
+
+  const kv = el(card, 'div', undefined, 'kv');
+  const addKv = (label, value, isCode = true) => {
+    const row = el(kv, 'div');
+    el(row, 'span', label);
+    el(row, isCode ? 'code' : 'div', value);
+  };
+  addKv('Verification basis', basisLabel[v.verificationBasis] || v.verificationBasis, false);
+  addKv('Role / notes', v.notes, false);
+  if (v.mnemonic) addKv('Public test mnemonic (disposable, never fund)', v.mnemonic);
+  addKv('Seed hex (public disposable fixture)', v.seedHex);
+  addKv('Canonical path vs dialect path', `${v.canonicalPath}  vs  ${v.dialectPath}`);
+  if (v.leadingZeroScalarHex) addKv(`Parent scalar at depth ${v.leadingZeroDepth} (leading 0x00)`, v.leadingZeroScalarHex);
+  addKv('Strict BIP32 (pubkey / address)', `${v.strictBip32.compressedPubkey}  |  ${v.strictBip32.address}`);
+  addKv(`Dialect ${v.dialectId} (pubkey / address)`, `${v.dialectResult.compressedPubkey}  |  ${v.dialectResult.address}`);
+  if (v.crossDialectCheck) {
+    addKv(
+      `Cross-dialect contrast (${v.crossDialectCheck.otherDialectId}, ${basisLabel[v.crossDialectCheck.basis]})`,
+      `${v.crossDialectCheck.compressedPubkey}  |  ${v.crossDialectCheck.address}  (matches strict: ${v.crossDialectCheck.matchesStrict})`
+    );
+  }
+  return { vector: v, statusPill };
+});
+
+function renderHistory() {
+  const recognized = new Set(
+    $$('#ruleToggles input[data-dialect]:checked').map(i => i.dataset.dialect)
+  );
+  let preserved = 0;
+  let stranded = 0;
+  for (const { vector: v, statusPill } of vectorCards) {
+    const ok = !v.diverges || recognized.has(v.dialectId);
+    if (ok) preserved++;
+    else stranded++;
+    statusPill.textContent = ok ? (v.diverges ? 'Preserved (legacy rule)' : 'Preserved (strict)') : 'Stranded';
+    statusPill.className = 'pill ' + (ok ? 'ok' : 'warn');
+  }
+  $('#histPreserved').textContent = String(preserved);
+  $('#histStranded').textContent = String(stranded);
+  $('#histNote').textContent =
+    stranded === 0
+      ? `All ${dialects.vectors.length} test vectors are recognized under this rule set. Adding each legacy dialect expands consensus circuit complexity.`
+      : `${stranded} of ${dialects.vectors.length} test vectors would be stranded unless consensus explicitly encodes their historical derivation dialect.`;
+}
+$$('#ruleToggles input[data-dialect]').forEach(i => { i.onchange = renderHistory; });
+renderHistory();
+
+for (const d of dialects.dialects) {
+  const wrap = el($('#dialectDefs'), 'div', undefined, 'kv');
+  el(wrap, 'b', `${d.id} (${d.ecosystem}, ${d.class})`);
+  el(wrap, 'div', d.summary);
+  el(wrap, 'div', `Depth-0 master preserved: ${d.depth0Preserved ? 'YES (32 bytes kept at depth 0)' : 'NO (leading zero stripped at depth 0)'}`);
+  el(wrap, 'div', `Oracle / replay basis: ${d.oraclePin}`);
+  el(wrap, 'div', `Incidence denominator: ${d.incidenceDenominator}`);
+  const linkWrap = el(wrap, 'div');
+  safeLink(linkWrap, d.sourcePin, d.sourceUrl);
+}
+
+for (const c of dialects.candidates) {
+  const wrap = el($('#candidateList'), 'div', undefined, 'kv');
+  const top = el(wrap, 'div', undefined, 'row');
+  el(top, 'b', `${c.id} (${c.ecosystem}, ${c.class})`);
+  el(top, 'span', 'CANDIDATE · UNIMPLEMENTED', 'pill info');
+  el(wrap, 'div', c.summary);
+  el(wrap, 'div', `Required upstream oracle: ${c.requiredOracle}`);
+}
+
+// ---------------------------------------------------------------------------
+// EXHIBIT 2: Below the hardened line
+// ---------------------------------------------------------------------------
+const signerNames = ['Alice', 'Bob', 'Carol'];
+const stateLabels = ['Missing', 'Leaf key', 'Branch xprv', 'HD seed'];
+const selectors = signerNames.map(name => {
+  const lbl = el($('#signerSelectors'), 'label', name);
+  const sel = el(lbl, 'select');
+  stateLabels.forEach(t => sel.add(new Option(t)));
+  sel.onchange = () => {
+    const code = selectors.reduce((acc, s) => acc * 4 + s.selectedIndex, 0);
+    renderCase(code, false);
+  };
+  return sel;
+});
+
+const adv = boundary.adversaryBelowHardenedLine;
+$('#advSummary').textContent = adv.hardenedBarrierNote;
+const advDetails = $('#advDetails');
+for (let i = 0; i < adv.knownPublicInputs.exportedDepth4Xpubs.length; i++) {
+  const pubIn = adv.knownPublicInputs.exportedDepth4Xpubs[i];
+  const out = adv.curveBreakOutputs[i];
+  const row1 = el(advDetails, 'div');
+  el(row1, 'span', `${pubIn.signer} exported depth-4 xpub (public descriptor input)`);
+  el(row1, 'code', `pk: ${pubIn.depth4PublicKey}  |  chainCode: ${pubIn.depth4ChainCode}`);
+  const row2 = el(advDetails, 'div');
+  el(row2, 'span', `${out.signer} recovered depth-4 scalar -> derived leaf key at /0/0`);
+  el(row2, 'code', `depth4 sk: ${out.recoveredDepth4ScalarHex}  |  leaf sk: ${out.derivedLeafScalarHex}`);
+}
+const rowW = el(advDetails, 'div');
+el(rowW, 'span', `Forged ${adv.forgedTxBytes}-byte serialized transaction wtxid (identical to Cases 60, 52, and 56)`);
+el(rowW, 'code', adv.forgedWtxid);
+
+$('#coreEngineLabel').textContent = `BITCOIN CORE ${receipt.bitcoinCoreVersion} · SINGLE-INPUT SCRIPT CHECK`;
+$('#invCounts').textContent = `${boundary.inventorySummary.rejected} rejected · ${boundary.inventorySummary.spendOnly} spend-only · ${boundary.inventorySummary.bothSpendAndTwoSeed} both`;
+$('#txRangeSpan').textContent = `${boundary.inventorySummary.txByteSizeRange.minBytes} to ${boundary.inventorySummary.txByteSizeRange.maxBytes}`;
+
+const invTiles = boundary.inventory.map(row => {
+  const cls = !row.spendAccepted ? 'c-none' : row.twoSeedModel ? 'c-both' : 'c-only';
+  const btn = el($('#invGrid'), 'button', String(row.code).padStart(2, '0'), cls);
+  btn.title = `Case ${row.code}: ${row.states.map((s, i) => `${signerNames[i]}=${stateLabels[s]}`).join(', ')} (${row.txBytes} B)`;
+  btn.setAttribute('aria-label', btn.title);
+  btn.onclick = () => renderCase(row.code, false);
+  return btn;
+});
+
+const csvRows = [
+  'case,alice,bob,carol,signer_mask,matching_seeds,spend_accepted,two_seed_model,tx_bytes,wtxid',
+  ...boundary.inventory.map(r =>
+    [r.code, ...r.states.map(s => stateLabels[s]), r.signerMask, r.matchingSeeds, r.spendAccepted, r.twoSeedModel, r.txBytes, r.wtxid].join(',')
+  ),
+];
+$('#csvDownload').href = URL.createObjectURL(new Blob([csvRows.join('\n') + '\n'], { type: 'text/csv' }));
+
+function renderCase(code, isAdversary) {
+  const row = boundary.inventory[code];
+  row.states.forEach((st, idx) => { selectors[idx].selectedIndex = st; });
+  invTiles.forEach((t, idx) => t.setAttribute('aria-pressed', String(!isAdversary && idx === code)));
+  $$('#hardenedPresets button').forEach(btn => {
+    const active = isAdversary
+      ? btn.dataset.mode === 'adversary'
+      : btn.dataset.mode === 'case' && Number(btn.dataset.code) === code;
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  if (isAdversary) {
+    $('#spendVerdict').textContent = 'PASS (Forged)';
+    $('#spendVerdict').className = 'rose';
+    $('#spendDetail').textContent = 'Both Alice and Bob leaves reconstructed from exported depth-4 xpubs';
+    $('#seedVerdict').textContent = 'FAIL (Blocked)';
+    $('#seedVerdict').className = 'mint';
+    $('#seedDetail').textContent = '0 seeds held; HMAC-SHA512 blocks climbing above depth 4 (assuming no ancestor xpub leaked)';
+    $('#wtxidStatus').textContent = `WTXID OF FORGED SERIALIZED TRANSACTION (BYTE-IDENTICAL TO CASES 60, 52, 56)`;
+    $('#txSizeLabel').textContent = `Serialized transaction: ${adv.forgedTxBytes} bytes`;
+    $('#wtxidValue').textContent = adv.forgedWtxid;
+    $('#caseExplain').textContent = `Under a hypothetical elliptic-curve break, an adversary holding Alice's and Bob's exported depth-4 xpubs from the shared BIP48 descriptor derives both Branch xprvs and both leaf keys, forging the exact ${adv.forgedTxBytes}-byte serialized transaction accepted by libbitcoinconsensus with zero seeds and zero signer cooperation.`;
+    return;
+  }
+
+  $('#spendVerdict').textContent = row.spendAccepted ? 'PASS' : 'FAIL';
+  $('#spendVerdict').className = row.spendAccepted ? 'mint' : 'gold';
+  $('#spendDetail').textContent = `${row.states.filter(Boolean).length} of 3 leaf keys available`;
+
+  $('#seedVerdict').textContent = row.twoSeedModel ? 'PASS' : 'FAIL';
+  $('#seedVerdict').className = row.twoSeedModel ? 'mint' : 'gold';
+  $('#seedDetail').textContent = `${row.matchingSeeds} matching HD seed(s) · 2 required`;
+
+  const matchesRef = row.wtxid === adv.forgedWtxid;
+  $('#wtxidStatus').textContent = matchesRef
+    ? 'WTXID MATCHES CASE 60 (TWO SEEDS) AND XPUB ADVERSARY FORGERY'
+    : row.spendAccepted ? 'ACCEPTED SCRIPT · DIFFERENT SIGNER PAIR WTXID' : 'BELOW THRESHOLD · REJECTED BY LIBBITCOINCONSENSUS';
+  $('#txSizeLabel').textContent = `Serialized transaction: ${row.txBytes} bytes`;
+  $('#wtxidValue').textContent = row.wtxid;
+  $('#caseExplain').textContent = !row.spendAccepted
+    ? 'Fewer than two signing keys survived; Bitcoin Core 26.0 single-input script evaluation rejects the spend.'
+    : row.twoSeedModel
+      ? 'Two or more independent HD seeds survived above the hardened boundary.'
+      : `Valid script evaluation today, but only ${row.matchingSeeds} surviving HD seed(s). Because deterministic signing (RFC 6979) depends only on the leaf key, a signing drill cannot distinguish a seed from a leaf key or depth-4 branch xprv.`;
+}
+
+$$('#hardenedPresets button').forEach(btn => {
+  btn.onclick = () => {
+    if (btn.dataset.mode === 'adversary') renderCase(56, true);
+    else renderCase(Number(btn.dataset.code), false);
+  };
+});
+renderCase(52, false);
+
+// ---------------------------------------------------------------------------
+// EXHIBIT 3: Parameterized Migration Capacity
+// ---------------------------------------------------------------------------
+const wm = capacity.bitcoinWeightModel;
+function renderCapacity(noteText) {
+  const proofKiB = Number($('#inProofKiB').value);
+  const batch = Number($('#inBatch').value);
+  const baseBytes = Number($('#inBaseBytes').value);
+  const sharePct = Number($('#inShare').value);
+  const targetUtxos = Number($('#inTarget').value);
+
+  $('#lblProofKiB').textContent = String(proofKiB);
+  $('#lblBatch').textContent = String(batch);
+  $('#lblBaseBytes').textContent = String(baseBytes);
+  $('#lblShare').textContent = String(sharePct);
+  $('#lblTarget').textContent = targetUtxos.toLocaleString('en-US');
+
+  const proofBytes = Math.round(proofKiB * 1024);
+  const txWu = baseBytes * wm.nonWitnessWuPerByte + proofBytes * wm.witnessWuPerByte;
+  const usableWu = Math.floor((wm.maxBlockWeightUnits * sharePct) / 100);
+  const proofsPerBlock = Math.floor(usableWu / txWu);
+  const utxosPerBlock = proofsPerBlock * batch;
+  const blocksNeeded = utxosPerBlock > 0 ? Math.ceil(targetUtxos / utxosPerBlock) : 0;
+  const daysNeeded = utxosPerBlock > 0 ? (blocksNeeded / wm.blocksPerDayNominal) : 0;
+
+  $('#outProofsBlock').textContent = proofsPerBlock.toLocaleString('en-US');
+  $('#outUtxosBlock').textContent = utxosPerBlock.toLocaleString('en-US');
+  $('#outBlocks').textContent = utxosPerBlock > 0 ? blocksNeeded.toLocaleString('en-US') : 'N/A';
+  $('#outDays').textContent = utxosPerBlock > 0 ? daysNeeded.toFixed(1) : 'N/A';
+  $('#capFormula').textContent =
+    `tx_wu = ${wm.nonWitnessWuPerByte} * ${baseBytes} + ${wm.witnessWuPerByte} * ${proofBytes} = ${txWu.toLocaleString('en-US')} WU\n` +
+    `usable_wu = floor(${wm.maxBlockWeightUnits.toLocaleString('en-US')} * ${sharePct}%) = ${usableWu.toLocaleString('en-US')} WU\n` +
+    `proofs_per_block = floor(${usableWu.toLocaleString('en-US')} / ${txWu.toLocaleString('en-US')}) = ${proofsPerBlock}\n` +
+    `utxos_per_block = ${proofsPerBlock} * ${batch} = ${utxosPerBlock}`;
+
+  if (noteText !== undefined) $('#capPresetNote').textContent = noteText;
+}
+
+const presetButtons = capacity.presets.map(p => {
+  const btn = el($('#capPresets'), 'button', p.label);
+  btn.onclick = () => {
+    $('#inProofKiB').value = String(p.proofKiB);
+    $('#inBatch').value = String(p.utxosPerProof);
+    $('#inBaseBytes').value = String(p.baseTxNonWitnessBytes);
+    $('#inShare').value = String(p.blockSharePct);
+    $('#inTarget').value = String(p.targetUtxos);
+    presetButtons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    renderCapacity(p.note);
+  };
+  return btn;
+});
+
+['inProofKiB', 'inBatch', 'inBaseBytes', 'inShare', 'inTarget'].forEach(id => {
+  $('#' + id).oninput = () => {
+    presetButtons.forEach(b => b.setAttribute('aria-pressed', 'false'));
+    renderCapacity('Custom scenario parameters (arithmetic model only, not measured throughput).');
+  };
+});
+presetButtons[0].click();
+
+for (const ref of capacity.references) {
+  const wrap = el($('#capRefs'), 'div', undefined, 'kv');
+  safeLink(wrap, ref.label, ref.url);
+  el(wrap, 'div', ref.note);
+}
+
+// Footer & JSON downloads
+$('#footerReceipt').textContent =
+  `Bitcoin Core ${receipt.bitcoinCoreVersion} single-input script receipt: ${receipt.inventoryVerified.accepted}/${receipt.inventoryVerified.total} accepted, ${receipt.distinctControlsRejected} distinct negative controls (${receipt.totalControlExecutions} executions) rejected.`;
+const makeDl = (id, obj) => {
+  $('#' + id).href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2) + '\n'], { type: 'application/json' }));
+};
+makeDl('dlDialects', dialects);
+makeDl('dlBoundary', boundary);
+makeDl('dlCapacity', capacity);
+makeDl('dlReceipt', receipt);
+</script>
+</body>
+</html>

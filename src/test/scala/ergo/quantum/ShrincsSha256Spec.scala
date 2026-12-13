@@ -10,7 +10,7 @@ import java.util.{Arrays, Locale}
 /**
   * Self-contained conformance, compression-count, fail-closed negative, provisional Rule B,
   * ErgoTree v4 cost-model, and JVM timing suite for `ShrincsSha256`
-  * (`SHRINCS/shrincs-bip@1daa02efcd40a528038b69abf6551e91ee20fb54`).
+  * (`SHRINCS/shrincs-bip@aba7b302fbd97059a52f06c3feb2acde9d3f56e0`).
   */
 class ShrincsSha256Spec extends AnyFunSuite {
 
@@ -50,10 +50,11 @@ class ShrincsSha256Spec extends AnyFunSuite {
   }
 
   // ===============================================================================================
-  // 1. Upstream SHRINCS/shrincs-bip@1daa02ef Bit-Exact Keygen & Signature CSV Fingerprint Conformance
+  // 1. Upstream SHRINCS/shrincs-bip@aba7b302 Bit-Exact Keygen & Signature CSV Fingerprint Conformance
   // ===============================================================================================
 
-  test("1. Exact upstream SHRINCS/shrincs-bip@1daa02ef keygen.csv & signatures_valid.csv SHA-256 fingerprints match bit-for-bit on both backends") {
+  test("1. Exact upstream SHRINCS/shrincs-bip@aba7b302 keygen.csv & signatures_valid.csv SHA-256 fingerprints match bit-for-bit on both backends") {
+    assert(ShrincsSha256.UpstreamCommit == "aba7b302fbd97059a52f06c3feb2acde9d3f56e0")
     // 1A. Full keygen.csv regeneration (all 6 upstream vectors)
     val keygenInputs: Seq[(String, ShrincsSha256.FxmssStructure)] = Seq(
       ("bxmss-5", ShrincsSha256.Bxmss(5)),
@@ -183,7 +184,7 @@ class ShrincsSha256Spec extends AnyFunSuite {
       s"signatures_valid.csv SHA-256 mismatch: expected $ExpectedSignaturesValidCsvSha256, got $actualSigFp"
     )
 
-    // 1C. Additional protocol semantics: ctx binding, hedged optRand, depth-0 stateless fallback, budget exhaustion, cross-root binding
+    // 1C. Additional protocol semantics: ctx binding, hedged optRand, PR #157 depth-0 rejection, budget exhaustion, cross-root binding
     val kpUx3 = ShrincsSha256.keygen(
       hexToBytes("ef862b9fa7e16b7e3b8ec18c1a8ce84100c61a8671657bf28c6588d33122c62efa26824bc71423763fd09a9efbc5ba1a"),
       ShrincsSha256.Uxmss(3)
@@ -231,14 +232,22 @@ class ShrincsSha256Spec extends AnyFunSuite {
       assert(ShrincsSha256.verify(kpUx3.pkBytes, hello, sigFallback, empty, b))
     }
 
-    // Depth-0 key signs only statelessly even at ctr=0
-    val kpDepth0 = ShrincsSha256.keygen(
-      hexToBytes("ef862b9fa7e16b7e3b8ec18c1a8ce84100c61a8671657bf28c6588d33122c62efa26824bc71423763fd09a9efbc5ba1a"),
-      ShrincsSha256.Bxmss(0)
-    ).toOption.get
-    val sigD0 = ShrincsSha256.signStateful(kpDepth0.skBytes, hello, 0L).toOption.get
-    assert(sigD0.length == ShrincsSha256.StatelessSigSize)
-    BothBackends.foreach(b => assert(ShrincsSha256.verify(kpDepth0.pkBytes, hello, sigD0, empty, b)))
+    // PR #157 (aba7b302): Depth-0 FXMSS structures (both UXMSS(0) and BXMSS(0)) are rejected outright
+    // in constructors, keygenRaw, and sign (both stateful and state_ctr=None paths).
+    val depth0Seed = hexToBytes("ef862b9fa7e16b7e3b8ec18c1a8ce84100c61a8671657bf28c6588d33122c62efa26824bc71423763fd09a9efbc5ba1a")
+    assertThrows[IllegalArgumentException](ShrincsSha256.Uxmss(0))
+    assertThrows[IllegalArgumentException](ShrincsSha256.Bxmss(0))
+    assert(ShrincsSha256.keygenRaw(depth0Seed, Array(ShrincsSha256.FxmssShapeUnbalanced, 0.toByte)) == Left(ShrincsSha256.InvalidFxmssStructure))
+    assert(ShrincsSha256.keygenRaw(depth0Seed, Array(ShrincsSha256.FxmssShapeBalanced, 0.toByte)) == Left(ShrincsSha256.InvalidFxmssStructure))
+    Seq(ShrincsSha256.FxmssShapeUnbalanced, ShrincsSha256.FxmssShapeBalanced).foreach { shape =>
+      val badDepth0Sk = kpUx3.skBytes.clone()
+      badDepth0Sk(64) = shape
+      badDepth0Sk(65) = 0.toByte
+      assert(ShrincsSha256.sign(badDepth0Sk, hello, Some(0L)) == Left(ShrincsSha256.InvalidFxmssStructure))
+      assert(ShrincsSha256.sign(badDepth0Sk, hello, None) == Left(ShrincsSha256.InvalidFxmssStructure))
+      // Error precedence matching impl/shrincs.py (1834-1848): ctx.length > 255 returns ContextTooLong before sf_structure validation
+      assert(ShrincsSha256.sign(badDepth0Sk, hello, Some(0L), new Array[Byte](256)) == Left(ShrincsSha256.ContextTooLong))
+    }
 
     info(s"[UPSTREAM CONFORMANCE] keygen.csv SHA-256=$actualKeygenFp MATCHED | signatures_valid.csv SHA-256=$actualSigFp MATCHED")
   }
@@ -455,7 +464,8 @@ class ShrincsSha256Spec extends AnyFunSuite {
     assert(ShrincsSha256.keygenRaw(seed48, Array(1.toByte, 65.toByte)) == Left(ShrincsSha256.InvalidFxmssStructure))
     assert(ShrincsSha256.keygenRaw(seed48, Array(0.toByte)) == Left(ShrincsSha256.InvalidFxmssStructure))
     assert(ShrincsSha256.keygenRaw(new Array[Byte](32), Array(0.toByte, 4.toByte)).isLeft)
-    assert(ShrincsSha256.sign(kp.skBytes, msg, Some(0L), new Array[Byte](256)).isLeft)
+    assert(ShrincsSha256.sign(kp.skBytes, msg, Some(0L), new Array[Byte](256)) == Left(ShrincsSha256.ContextTooLong))
+    assert(ShrincsSha256.sign(kp.skBytes, msg, None, new Array[Byte](256)) == Left(ShrincsSha256.ContextTooLong))
     assert(ShrincsSha256.sign(new Array[Byte](81), msg, Some(0L)).isLeft)
   }
 

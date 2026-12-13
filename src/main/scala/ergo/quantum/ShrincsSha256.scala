@@ -4,7 +4,7 @@ import java.security.MessageDigest
 import java.util.Arrays
 
 /**
-  * Pluggable SHA-256 backend for SHRINCS (`SHRINCS/shrincs-bip@1daa02ef`).
+  * Pluggable SHA-256 backend for SHRINCS (`SHRINCS/shrincs-bip@aba7b302`).
   *
   * Implementations provide streaming SHA-256 alongside zero-per-hash-allocation tweaked hash
   * primitives over the `PK.seed || 0x00^48` 64-byte block prefix (FIPS 205 Section 11.2.1).
@@ -621,11 +621,12 @@ object ShrincsSha256Backend {
 
 /**
   * Complete bit-exact Scala/JVM implementation of SHRINCS-SHA256 matching
-  * `SHRINCS/shrincs-bip` commit `1daa02efcd40a528038b69abf6551e91ee20fb54`.
+  * `SHRINCS/shrincs-bip` commit `aba7b302fbd97059a52f06c3feb2acde9d3f56e0`.
   *
   * Parameters:
   *   - Security level: 128-bit (`n = 16 B`)
-  *   - Stateful FXMSS (`UXMSS` depth `0..255` and `BXMSS` depth `0..64`) over WOTS+C (`w = 16`,
+  *   - Stateful FXMSS (`UXMSS` depth `1..255` and `BXMSS` depth `1..64`; depth `0` rejected
+  *     in both `keygen` and `sign` per upstream PR #157) over WOTS+C (`w = 16`,
   *     `len = 32`, constant target sum `240`, 2-byte big-endian grinding counter)
   *   - Stateless SLH-DSA fallback (`indicator = 255`): `n = 16, h = 45, d = 5, h' = 9, a = 13,
   *     k = 10, w = 16, len = 35, m = 24` -> exact `5,777 B` signature (pure mode with `ctx`
@@ -635,7 +636,7 @@ object ShrincsSha256Backend {
   */
 object ShrincsSha256 {
 
-  final val UpstreamCommit: String = "1daa02efcd40a528038b69abf6551e91ee20fb54"
+  final val UpstreamCommit: String = "aba7b302fbd97059a52f06c3feb2acde9d3f56e0"
 
   // Core SHRINCS parameters (exact match to impl/shrincs.py)
   final val N: Int               = 16
@@ -708,6 +709,7 @@ object ShrincsSha256 {
   sealed trait ShrincsError
   case object InvalidFxmssStructure extends ShrincsError
   case object WotsCGrindExhausted   extends ShrincsError
+  case object ContextTooLong        extends ShrincsError
   final case class InvalidInput(reason: String) extends ShrincsError
 
   sealed trait FxmssStructure {
@@ -718,13 +720,13 @@ object ShrincsSha256 {
   }
 
   final case class Uxmss(depth: Int) extends FxmssStructure {
-    require(depth >= 0 && depth <= FxmssHeight, s"UXMSS depth must be in 0..$FxmssHeight, got $depth")
+    require(depth >= 1 && depth <= FxmssHeight, s"UXMSS depth must be in 1..$FxmssHeight, got $depth")
     override val isBalanced: Boolean = false
     override val shapeByte: Byte     = FxmssShapeUnbalanced
   }
 
   final case class Bxmss(depth: Int) extends FxmssStructure {
-    require(depth >= 0 && depth <= BxmssMaxDepth, s"BXMSS depth must be in 0..$BxmssMaxDepth, got $depth")
+    require(depth >= 1 && depth <= BxmssMaxDepth, s"BXMSS depth must be in 1..$BxmssMaxDepth, got $depth")
     override val isBalanced: Boolean = true
     override val shapeByte: Byte     = FxmssShapeBalanced
   }
@@ -734,7 +736,8 @@ object ShrincsSha256 {
       if (bytes == null || bytes.length != 2) return Left(InvalidFxmssStructure)
       val shape = bytes(0)
       val depth = bytes(1) & 0xff
-      if (shape == FxmssShapeUnbalanced) Right(Uxmss(depth))
+      if (depth == 0) Left(InvalidFxmssStructure)
+      else if (shape == FxmssShapeUnbalanced) Right(Uxmss(depth))
       else if (shape == FxmssShapeBalanced && depth <= BxmssMaxDepth) Right(Bxmss(depth))
       else Left(InvalidFxmssStructure)
     }
@@ -803,15 +806,15 @@ object ShrincsSha256 {
 
   /**
     * Selects `(leafIndex: UInt64, leafHeight: UInt8)` for the stateful path, or `None` when
-    * `stateCtr` is `None`, the tree has depth 0, or `stateCtr` exceeds the stateful budget.
+    * `stateCtr` is `None` or exceeds the stateful budget. Valid structures always have `depth >= 1`.
     */
   def selectStatefulLeaf(structure: FxmssStructure, stateCtr: Option[Long]): Option[(Long, Int)] = {
+    require(structure != null && structure.depth >= 1, "FXMSS structure depth must be >= 1")
     stateCtr match {
       case None => None
       case Some(ctr) =>
         val depth = structure.depth
-        if (depth == 0) None
-        else if (!structure.isBalanced) {
+        if (!structure.isBalanced) {
           val cmp = java.lang.Long.compareUnsigned(ctr, depth.toLong)
           if (cmp == 0) Some((0L, FxmssHeight - depth))
           else if (cmp < 0) Some((1L, FxmssHeight - 1 - ctr.toInt))
@@ -856,7 +859,7 @@ object ShrincsSha256 {
         xmssNode(scratch, skSeed, 0, SphxXmssHeight, SphxLayerCount - 1, 0L, slRoot, 0)
 
         val sfRoot = new Array[Byte](N)
-        fxmssNode(scratch, skSeed, 0L, FxmssHeight, structure.isBalanced, structure.depth, sfRoot, 0)
+        fxmssNode(scratch, skSeed, 0L, FxmssHeight, structure.shapeByte, structure.depth, sfRoot, 0)
 
         val sk = new Array[Byte](SkBytes)
         System.arraycopy(skSeed, 0, sk, 0, 16)
@@ -875,9 +878,11 @@ object ShrincsSha256 {
   /**
     * Unified SHRINCS signing matching `shrincs_sign` in `impl/shrincs.py`.
     *
-    * Signs on the stateful FXMSS path when `stateCtr` selects a valid leaf in `skBytes`'s
-    * `sf_structure`, and automatically falls back to the stateless `5,777 B` SLH-DSA path
-    * when `stateCtr` is `None`, depth is 0, or `stateCtr` exceeds the stateful budget.
+    * Rejects `ctx.length > 255` with `Left(ContextTooLong)` and rejects invalid or depth-0
+    * `sf_structure` bytes with `Left(InvalidFxmssStructure)`. Otherwise signs on the stateful
+    * FXMSS path when `stateCtr` selects a valid leaf in `skBytes`'s `sf_structure`, and
+    * automatically falls back to the stateless `5,777 B` SLH-DSA path when `stateCtr` is `None`
+    * or exceeds the stateful budget.
     */
   def sign(
       skBytes: Array[Byte],
@@ -891,9 +896,8 @@ object ShrincsSha256 {
       return Left(InvalidInput(s"secret key must be $SkBytes bytes"))
     }
     if (msg == null) return Left(InvalidInput("message is null"))
-    if (ctx == null || ctx.length > MaxCtxBytes) {
-      return Left(InvalidInput(s"ctx must be non-null and at most $MaxCtxBytes bytes"))
-    }
+    if (ctx == null) return Left(InvalidInput("ctx is null"))
+    if (ctx.length > MaxCtxBytes) return Left(ContextTooLong)
     if (backend == null) return Left(InvalidInput("backend is null"))
     optRand match {
       case Some(r) if r == null || r.length != N =>
@@ -950,7 +954,7 @@ object ShrincsSha256 {
           skSeed,
           leafHeight,
           leafIndex,
-          structure.isBalanced,
+          structure.shapeByte,
           structure.depth,
           sig,
           fxmssOff
@@ -964,7 +968,7 @@ object ShrincsSha256 {
           val shiftedIdx    = if (level < FxmssIndexBits) leafIndex >>> level else 0L
           val siblingIndex  = shiftedIdx ^ 1L
           val siblingHeight = leafHeight + level
-          fxmssNode(scratch, skSeed, siblingIndex, siblingHeight, structure.isBalanced, structure.depth, sig, authOff)
+          fxmssNode(scratch, skSeed, siblingIndex, siblingHeight, structure.shapeByte, structure.depth, sig, authOff)
           authOff += N
           level += 1
         }
@@ -1461,7 +1465,7 @@ object ShrincsSha256 {
       skSeed: Array[Byte],
       nodeHeight: Int,
       nodeIndex: Long,
-      treeBalanced: Boolean,
+      treeShape: Byte,
       treeDepth: Int,
       out: Array[Byte],
       outOff: Int
@@ -1473,7 +1477,7 @@ object ShrincsSha256 {
 
     setAdrsPrefix(prfAdrs, nodeHeight, nodeIndex)
     prfAdrs(9) = AdrsSfWotsCPrf
-    val structWord = ((if (treeBalanced) 1 else 0) << 24) | ((treeDepth & 0xff) << 16)
+    val structWord = ((treeShape & 0xff) << 24) | ((treeDepth & 0xff) << 16)
     putBe32(prfAdrs, 10, structWord)
     putBe32(prfAdrs, 18, 0)
 
@@ -1509,7 +1513,7 @@ object ShrincsSha256 {
       skSeed: Array[Byte],
       nodeHeight: Int,
       nodeIndex: Long,
-      treeBalanced: Boolean,
+      treeShape: Byte,
       treeDepth: Int,
       out: Array[Byte],
       outOff: Int
@@ -1535,7 +1539,7 @@ object ShrincsSha256 {
 
     setAdrsPrefix(prfAdrs, nodeHeight, nodeIndex)
     prfAdrs(9) = AdrsSfWotsCPrf
-    val structWord = ((if (treeBalanced) 1 else 0) << 24) | ((treeDepth & 0xff) << 16)
+    val structWord = ((treeShape & 0xff) << 24) | ((treeDepth & 0xff) << 16)
     putBe32(prfAdrs, 10, structWord)
     putBe32(prfAdrs, 18, 0)
 
@@ -1570,27 +1574,28 @@ object ShrincsSha256 {
       skSeed: Array[Byte],
       nodeIndex: Long,
       nodeHeight: Int,
-      treeBalanced: Boolean,
+      treeShape: Byte,
       treeDepth: Int,
       out: Array[Byte],
       outOff: Int
   ): Unit = {
-    val nodeDepth = FxmssHeight - nodeHeight
-    if (nodeDepth == treeDepth || (!treeBalanced && nodeIndex == 1L)) {
-      wotsCPubkeyGen(scratch, skSeed, nodeHeight, nodeIndex, treeBalanced, treeDepth, out, outOff)
+    val isUnbalanced = treeShape == FxmssShapeUnbalanced
+    val nodeDepth    = FxmssHeight - nodeHeight
+    if (nodeDepth == treeDepth || (isUnbalanced && nodeIndex == 1L)) {
+      wotsCPubkeyGen(scratch, skSeed, nodeHeight, nodeIndex, treeShape, treeDepth, out, outOff)
       return
     }
 
-    if (!treeBalanced) {
+    if (isUnbalanced) {
       // Iterative bottom-up evaluation along the unbalanced left spine (avoids deep recursion up to 255).
-      val acc   = new Array[Byte](N)
-      val right = new Array[Byte](N)
+      val acc          = new Array[Byte](N)
+      val right        = new Array[Byte](N)
       val bottomHeight = FxmssHeight - treeDepth
-      wotsCPubkeyGen(scratch, skSeed, bottomHeight, 0L, treeBalanced = false, treeDepth, acc, 0)
+      wotsCPubkeyGen(scratch, skSeed, bottomHeight, 0L, FxmssShapeUnbalanced, treeDepth, acc, 0)
 
       var childHeight = bottomHeight
       while (childHeight < nodeHeight) {
-        wotsCPubkeyGen(scratch, skSeed, childHeight, 1L, treeBalanced = false, treeDepth, right, 0)
+        wotsCPubkeyGen(scratch, skSeed, childHeight, 1L, FxmssShapeUnbalanced, treeDepth, right, 0)
         val parentHeight = childHeight + 1
         setAdrsPrefix(scratch.adrs, parentHeight, 0L)
         scratch.adrs(9) = AdrsSfFxmssTree
@@ -1600,12 +1605,12 @@ object ShrincsSha256 {
       }
       System.arraycopy(acc, 0, out, outOff, N)
     } else {
-      val left       = new Array[Byte](N)
-      val right      = new Array[Byte](N)
-      val lchildIdx  = nodeIndex << 1
-      val childH     = nodeHeight - 1
-      fxmssNode(scratch, skSeed, lchildIdx, childH, treeBalanced = true, treeDepth, left, 0)
-      fxmssNode(scratch, skSeed, lchildIdx + 1L, childH, treeBalanced = true, treeDepth, right, 0)
+      val left      = new Array[Byte](N)
+      val right     = new Array[Byte](N)
+      val lchildIdx = nodeIndex << 1
+      val childH    = nodeHeight - 1
+      fxmssNode(scratch, skSeed, lchildIdx, childH, FxmssShapeBalanced, treeDepth, left, 0)
+      fxmssNode(scratch, skSeed, lchildIdx + 1L, childH, FxmssShapeBalanced, treeDepth, right, 0)
 
       setAdrsPrefix(scratch.adrs, nodeHeight, nodeIndex)
       scratch.adrs(9) = AdrsSfFxmssTree

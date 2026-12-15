@@ -509,6 +509,9 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
     val sanitizedFlags = SlhDsaNodeBenchmark.sanitizeJvmFlags(hostileFlags)
     assert(sanitizedFlags == "-XX:+UnlockDiagnosticVMOptions,-XX:-UseSHA256Intrinsics,-Dsigma.crypto.slhDsaSha256Backend=invalid,-Dsigma.crypto.slhDsaSha256Backend=pure")
     assert(!sanitizedFlags.contains("alice") && !sanitizedFlags.contains("bob") && !sanitizedFlags.contains("secret"))
+    // Preserve repeated conflicting flags in exact order so last-wins JVM semantics remain visible in reports
+    val repeatedFlags = SlhDsaNodeBenchmark.sanitizeJvmFlags(Seq("-XX:+UseSHA256Intrinsics", "-XX:-UseSHA256Intrinsics", "-XX:+UseSHA256Intrinsics"))
+    assert(repeatedFlags == "-XX:+UseSHA256Intrinsics,-XX:-UseSHA256Intrinsics,-XX:+UseSHA256Intrinsics")
     assert(SlhDsaNodeBenchmark.sanitizeToken("C:\\Users\\alice\\jdk") == "redacted")
     assert(SlhDsaNodeBenchmark.sanitizeToken("/Users/alice/jdk") == "redacted")
 

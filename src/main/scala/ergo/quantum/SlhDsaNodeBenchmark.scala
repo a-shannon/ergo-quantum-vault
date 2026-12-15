@@ -1563,7 +1563,7 @@ object SlhDsaNodeBenchmark {
       } else {
         None
       }
-    }.distinct
+    }
     if (normalized.isEmpty) "default" else normalized.mkString(",")
   }
 

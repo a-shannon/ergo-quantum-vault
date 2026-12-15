@@ -181,7 +181,9 @@ node scripts/test-rule-b-sdk.mjs
 # Run EIP-0055 (Rule B) 10-address stateless SLH-DSA HD wallet demo (two independent OS processes + browser engine parity)
 node scripts/demo-rule-b-hd-slhdsa.mjs
 
-# Run anonymous ARM64 / non-SHA-NI SLH-DSA-SHA2-128s node hardware calibration (prints Discourse report for ErgoForum #5447)
+# Run anonymous ARM64 / non-SHA-NI SLH-DSA-SHA2-128s node hardware calibration in a clean forked JVM (prints Discourse report for ErgoForum #5447)
+sbt benchSlhDsa
+# Or unforked inside sbt:
 sbt --error "run bench-slhdsa-node"
 
 # Prove 100% Pure-JS Browser Tx SDK builds & signs real Ergo Node v6 txs verified by Scala SigmaPropVerifier

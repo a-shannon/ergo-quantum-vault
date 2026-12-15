@@ -26,17 +26,18 @@ import scala.util.control.NonFatal
   * Standalone, privacy-safe community hardware calibration CLI for Layer 2 native
   * FIPS 205 SLH-DSA-SHA2-128s (`ErgoTree v4`, opcode `0xBA`).
   *
-  * Mirrors the local `sigma-state 6.0.7` R18 (`a3a74de6`) zero-per-hash-allocation
+  * Mirrors the local `sigma-state 6.0.7` convergence-gated zero-per-hash-allocation
   * verifier, `PureScalaSha256Engine` midstate engine, and `SlhDsaSha256Backend` one-time
   * auto-selector (mandatory JCA `Provider` pinning + 7-branch `verifyEngineParity` self-check
-  * + `NonFatal` fail-closed fallback) so node operators on ARM64 SBCs (Raspberry Pi 4/5,
-  * Apple Silicon, Ampere) or non-SHA-NI x86-64 hosts can measure real hardware timings
-  * alongside Ergo's reference opcodes (`ProveDlog`, `CalcBlake2b256`, `CalcSha256`,
-  * `Global.powHit`) with one command:
+  * + stability-window convergence under cooperative wave/time caps + `NonFatal` fail-closed
+  * fallback) so node operators on ARM64 SBCs (Raspberry Pi 4/5, Apple Silicon, Ampere) or
+  * non-SHA-NI x86-64 hosts can measure real hardware timings alongside Ergo's reference
+  * opcodes (`ProveDlog`, `CalcBlake2b256`, `CalcSha256`, `Global.powHit`) in a clean forked JVM:
   *
+  *   sbt benchSlhDsa
+  *   sbt "benchSlhDsa --json"
+  *   sbt "benchSlhDsa --quick"
   *   sbt "run bench-slhdsa-node"
-  *   sbt "run bench-slhdsa-node --json"
-  *   sbt "run bench-slhdsa-node --quick"
   *
   * Output deliberately omits hostnames, usernames, and local filesystem paths so operators
   * can paste results directly into ErgoForum #5447.
@@ -348,12 +349,16 @@ private[quantum] object PureScalaSha256Engine {
 private[quantum] object SlhDsaSha256Backend {
   final val BackendModeProperty: String = "sigma.crypto.slhDsaSha256Backend"
 
-  private final val WarmupMinWaves: Int  = 12
-  private final val WarmupMaxWaves: Int  = 200
-  private final val WarmupMinNanos: Long = 80000000L
-  private final val WaveIters: Int       = 2000
-  private final val MeasureRounds: Int   = 7
-  private final val MeasureIters: Int    = 2000
+  private[quantum] final val WarmupMinWaves: Int      = 32
+  private[quantum] final val WarmupMaxWaves: Int      = 256
+  private[quantum] final val WarmupMinNanos: Long     = 200000000L  // 200 ms cooperative warmup target
+  private[quantum] final val MaxTotalWaves: Int       = 512
+  private[quantum] final val MaxTotalNanos: Long      = 1000000000L // 1.0 s hard cooperative ceiling
+  private[quantum] final val WaveIters: Int           = 2000
+  private[quantum] final val WindowSize: Int          = 7           // paired samples per stability window
+  private[quantum] final val StableWindowsNeeded: Int = 3           // 3 consecutive windows within symmetric spread band
+  private[quantum] final val MaxWindowSpreadPct: Int  = 15          // max (max - min) / min (%) across the 3-window run
+  private[quantum] final val MinJvmAdvantagePct: Int  = 5           // >= 5% JVM advantage required to select JVM
 
   sealed trait BackendKind {
     def name: String
@@ -372,7 +377,22 @@ private[quantum] object SlhDsaSha256Backend {
       pinnedProvider: Option[Provider],
       jvmMedianNs: Long,
       pureMedianNs: Long,
-      calibrationNanos: Long
+      calibrationNanos: Long,
+      warmupWaves: Int,
+      measurementWindows: Int,
+      converged: Boolean,
+      stopReason: String
+  )
+
+  private[quantum] final case class ScheduleOutcome(
+      selected: BackendKind,
+      parityOk: Boolean,
+      jvmMedianNs: Long,
+      pureMedianNs: Long,
+      warmupWaves: Int,
+      measurementWindows: Int,
+      converged: Boolean,
+      stopReason: String
   )
 
   @volatile private var calibrationSink: Int = 0
@@ -430,11 +450,170 @@ private[quantum] object SlhDsaSha256Backend {
     }
   }
 
+  /** Legacy raw-median comparison helper retained for unit-test parity checks (production auto uses [[selectBackendWithMargin]]). */
   private[quantum] def selectBackendFromSamples(jvmNs: Array[Long], pureNs: Array[Long]): BackendKind = {
     val jvmMed = medianOf(jvmNs)
     val pureMed = medianOf(pureNs)
     if (jvmMed > 0L && pureMed > 0L && jvmMed < pureMed) JvmMessageDigestBackend
     else PureScalaMidstateBackend
+  }
+
+  private[quantum] def elapsedSince(nowNs: Long, startNs: Long): Long = {
+    val dt = nowNs - startNs
+    if (dt >= 0L) dt else 0L
+  }
+
+  /** Symmetric overflow-safe spread check: `(maxVal - minVal) / minVal <= maxPct / 100`. */
+  private[quantum] def withinSpreadPct(minVal: Long, maxVal: Long, maxPct: Int): Boolean = {
+    if (minVal <= 0L || maxVal <= 0L || maxVal < minVal || maxPct < 0) false
+    else {
+      val diff = maxVal - minVal
+      val pctL = maxPct.toLong
+      if (diff <= Long.MaxValue / 100L && (pctL == 0L || minVal <= Long.MaxValue / pctL)) {
+        diff * 100L <= minVal * pctL
+      } else {
+        BigInt(diff) * 100 <= BigInt(minVal) * pctL
+      }
+    }
+  }
+
+  private[quantum] def selectBackendWithMargin(
+      jvmMed: Long,
+      pureMed: Long,
+      minJvmAdvantagePct: Int = MinJvmAdvantagePct
+  ): BackendKind = {
+    if (jvmMed <= 0L || pureMed <= 0L || minJvmAdvantagePct < 0 || minJvmAdvantagePct >= 100) {
+      PureScalaMidstateBackend
+    } else {
+      val keepPct = 100L - minJvmAdvantagePct.toLong
+      val jvmWins =
+        if (jvmMed <= Long.MaxValue / 100L && pureMed <= Long.MaxValue / 100L) {
+          jvmMed * 100L <= pureMed * keepPct
+        } else {
+          BigInt(jvmMed) * 100 <= BigInt(pureMed) * keepPct
+        }
+      if (jvmWins) JvmMessageDigestBackend else PureScalaMidstateBackend
+    }
+  }
+
+  private[quantum] def runCalibrationSchedule(
+      startNs: Long,
+      clockNs: () => Long,
+      runWave: Int => (Long, Long, Boolean),
+      warmupMinWaves: Int = WarmupMinWaves,
+      warmupMaxWaves: Int = WarmupMaxWaves,
+      warmupMinNanos: Long = WarmupMinNanos,
+      maxTotalWaves: Int = MaxTotalWaves,
+      maxTotalNanos: Long = MaxTotalNanos,
+      windowSize: Int = WindowSize,
+      stableWindowsNeeded: Int = StableWindowsNeeded,
+      maxWindowSpreadPct: Int = MaxWindowSpreadPct,
+      minJvmAdvantagePct: Int = MinJvmAdvantagePct
+  ): ScheduleOutcome = {
+    require(
+      windowSize > 0 && stableWindowsNeeded > 0 && maxTotalWaves >= windowSize &&
+        warmupMinWaves >= 0 && warmupMaxWaves >= warmupMinWaves && maxTotalNanos > 0L,
+      "Invalid calibration schedule parameters"
+    )
+    var totalWaves = 0
+    var warmupWaves = 0
+    val warmupStartNs = clockNs()
+    while (
+      (warmupWaves < warmupMinWaves ||
+        (warmupWaves < warmupMaxWaves && elapsedSince(clockNs(), warmupStartNs) < warmupMinNanos)) &&
+      totalWaves < maxTotalWaves &&
+      elapsedSince(clockNs(), startNs) < maxTotalNanos
+    ) {
+      val (_, _, eqOk) = runWave(totalWaves)
+      totalWaves += 1
+      warmupWaves += 1
+      if (!eqOk) {
+        return ScheduleOutcome(PureScalaMidstateBackend, parityOk = false, -1L, -1L, warmupWaves, 0, converged = false, "parity-failed")
+      }
+    }
+
+    val jvmWin  = new Array[Long](windowSize)
+    val pureWin = new Array[Long](windowSize)
+    var windows = 0
+    var stableWindows = 0
+    var runMinJvm = -1L
+    var runMaxJvm = -1L
+    var runMinPure = -1L
+    var runMaxPure = -1L
+    var runWinner: BackendKind = PureScalaMidstateBackend
+    var lastJvmMed = -1L
+    var lastPureMed = -1L
+    var budgetHit = elapsedSince(clockNs(), startNs) >= maxTotalNanos
+
+    while (!budgetHit && totalWaves + windowSize <= maxTotalWaves) {
+      var s = 0
+      var abortedMidWindow = false
+      while (s < windowSize && !abortedMidWindow) {
+        if (elapsedSince(clockNs(), startNs) >= maxTotalNanos) {
+          budgetHit = true
+          abortedMidWindow = true
+        } else {
+          val (jNs, pNs, eqOk) = runWave(totalWaves)
+          totalWaves += 1
+          if (!eqOk) {
+            return ScheduleOutcome(PureScalaMidstateBackend, parityOk = false, -1L, -1L, warmupWaves, windows, converged = false, "parity-failed")
+          }
+          if (jNs <= 0L || pNs <= 0L) {
+            return ScheduleOutcome(PureScalaMidstateBackend, parityOk = true, -1L, -1L, warmupWaves, windows, converged = false, "invalid-clock")
+          }
+          if (elapsedSince(clockNs(), startNs) >= maxTotalNanos) {
+            budgetHit = true
+            abortedMidWindow = true
+          } else {
+            jvmWin(s) = jNs
+            pureWin(s) = pNs
+            s += 1
+          }
+        }
+      }
+      if (!abortedMidWindow) {
+        val jMed = medianOf(jvmWin)
+        val pMed = medianOf(pureWin)
+        if (jMed <= 0L || pMed <= 0L) {
+          return ScheduleOutcome(PureScalaMidstateBackend, parityOk = true, -1L, -1L, warmupWaves, windows, converged = false, "invalid-clock")
+        }
+        windows += 1
+        lastJvmMed = jMed
+        lastPureMed = pMed
+        val winner = selectBackendWithMargin(jMed, pMed, minJvmAdvantagePct)
+        if (stableWindows == 0) {
+          stableWindows = 1
+          runMinJvm = jMed; runMaxJvm = jMed
+          runMinPure = pMed; runMaxPure = pMed
+          runWinner = winner
+        } else {
+          val candMinJvm  = Math.min(runMinJvm, jMed)
+          val candMaxJvm  = Math.max(runMaxJvm, jMed)
+          val candMinPure = Math.min(runMinPure, pMed)
+          val candMaxPure = Math.max(runMaxPure, pMed)
+          if (
+            winner == runWinner &&
+            withinSpreadPct(candMinJvm, candMaxJvm, maxWindowSpreadPct) &&
+            withinSpreadPct(candMinPure, candMaxPure, maxWindowSpreadPct)
+          ) {
+            stableWindows += 1
+            runMinJvm = candMinJvm; runMaxJvm = candMaxJvm
+            runMinPure = candMinPure; runMaxPure = candMaxPure
+          } else {
+            stableWindows = 1
+            runMinJvm = jMed; runMaxJvm = jMed
+            runMinPure = pMed; runMaxPure = pMed
+            runWinner = winner
+          }
+        }
+        if (stableWindows >= stableWindowsNeeded && elapsedSince(clockNs(), startNs) < maxTotalNanos) {
+          return ScheduleOutcome(winner, parityOk = true, jMed, pMed, warmupWaves, windows, converged = true, "converged")
+        }
+      }
+    }
+
+    val reason = if (budgetHit || elapsedSince(clockNs(), startNs) >= maxTotalNanos) "budget-exhausted" else "wave-cap"
+    ScheduleOutcome(PureScalaMidstateBackend, parityOk = true, lastJvmMed, lastPureMed, warmupWaves, windows, converged = false, reason)
   }
 
   private def readModeOverride(): Option[BackendKind] = {
@@ -534,7 +713,11 @@ private[quantum] object SlhDsaSha256Backend {
           pinnedProvider = None,
           jvmMedianNs = -1L,
           pureMedianNs = -1L,
-          calibrationNanos = elapsedNanos(startNs)
+          calibrationNanos = elapsedNanos(startNs),
+          warmupWaves = 0,
+          measurementWindows = 0,
+          converged = false,
+          stopReason = "forced-pure"
         )
 
       case Some(JvmMessageDigestBackend) =>
@@ -542,7 +725,8 @@ private[quantum] object SlhDsaSha256Backend {
           val md = digestFactory()
           if (md == null) {
             return CalibrationReport(
-              PureScalaMidstateBackend, Some(JvmMessageDigestBackend), Some(false), None, -1L, -1L, elapsedNanos(startNs)
+              PureScalaMidstateBackend, Some(JvmMessageDigestBackend), Some(false), None, -1L, -1L,
+              elapsedNanos(startNs), 0, 0, converged = false, "parity-failed"
             )
           }
           val providerOpt = Option(md.getProvider)
@@ -550,17 +734,20 @@ private[quantum] object SlhDsaSha256Backend {
           val pure = new PureScalaSha256Engine()
           if (verifyEngineParity(jvm, pure) && verifyPinnedProvider(providerOpt, pure)) {
             CalibrationReport(
-              JvmMessageDigestBackend, Some(JvmMessageDigestBackend), Some(true), providerOpt, -1L, -1L, elapsedNanos(startNs)
+              JvmMessageDigestBackend, Some(JvmMessageDigestBackend), Some(true), providerOpt, -1L, -1L,
+              elapsedNanos(startNs), 0, 0, converged = false, "forced-jvm"
             )
           } else {
             CalibrationReport(
-              PureScalaMidstateBackend, Some(JvmMessageDigestBackend), Some(false), None, -1L, -1L, elapsedNanos(startNs)
+              PureScalaMidstateBackend, Some(JvmMessageDigestBackend), Some(false), None, -1L, -1L,
+              elapsedNanos(startNs), 0, 0, converged = false, "parity-failed"
             )
           }
         } catch {
           case NonFatal(_) =>
             CalibrationReport(
-              PureScalaMidstateBackend, Some(JvmMessageDigestBackend), Some(false), None, -1L, -1L, elapsedNanos(startNs)
+              PureScalaMidstateBackend, Some(JvmMessageDigestBackend), Some(false), None, -1L, -1L,
+              elapsedNanos(startNs), 0, 0, converged = false, "error-fallback"
             )
         }
 
@@ -569,7 +756,8 @@ private[quantum] object SlhDsaSha256Backend {
           val md = digestFactory()
           if (md == null) {
             return CalibrationReport(
-              PureScalaMidstateBackend, None, Some(false), None, -1L, -1L, elapsedNanos(startNs)
+              PureScalaMidstateBackend, None, Some(false), None, -1L, -1L,
+              elapsedNanos(startNs), 0, 0, converged = false, "parity-failed"
             )
           }
           val providerOpt = Option(md.getProvider)
@@ -578,7 +766,8 @@ private[quantum] object SlhDsaSha256Backend {
 
           if (!verifyEngineParity(jvm, pure) || !verifyPinnedProvider(providerOpt, pure)) {
             return CalibrationReport(
-              PureScalaMidstateBackend, None, Some(false), None, -1L, -1L, elapsedNanos(startNs)
+              PureScalaMidstateBackend, None, Some(false), None, -1L, -1L,
+              elapsedNanos(startNs), 0, 0, converged = false, "parity-failed"
             )
           }
 
@@ -591,70 +780,101 @@ private[quantum] object SlhDsaSha256Backend {
           pure.initPkSeed(pk32)
 
           var sink = 0
-          val warmupStart = System.nanoTime()
-          var wave = 0
-          while (wave < WarmupMinWaves || (wave < WarmupMaxWaves && (System.nanoTime() - warmupStart) < WarmupMinNanos)) {
-            sink ^= runJvmChain(jvm, adrs, jvmBuf, WaveIters)
-            sink ^= runPureChain(pure, adrs, pureBuf, WaveIters)
-            wave += 1
-          }
-
-          var parityOk = Arrays.equals(jvmBuf, pureBuf)
-          if (!parityOk) {
-            calibrationSink = sink
-            return CalibrationReport(
-              PureScalaMidstateBackend, None, Some(false), None, -1L, -1L, elapsedNanos(startNs)
-            )
-          }
-
-          val jvmSamples  = new Array[Long](MeasureRounds)
-          val pureSamples = new Array[Long](MeasureRounds)
-          var r = 0
-          while (r < MeasureRounds) {
-            if ((r & 1) == 0) {
-              val t0 = System.nanoTime()
-              sink ^= runJvmChain(jvm, adrs, jvmBuf, MeasureIters)
-              jvmSamples(r) = System.nanoTime() - t0
-
-              val t1 = System.nanoTime()
-              sink ^= runPureChain(pure, adrs, pureBuf, MeasureIters)
-              pureSamples(r) = System.nanoTime() - t1
-            } else {
-              val t1 = System.nanoTime()
-              sink ^= runPureChain(pure, adrs, pureBuf, MeasureIters)
-              pureSamples(r) = System.nanoTime() - t1
-
-              val t0 = System.nanoTime()
-              sink ^= runJvmChain(jvm, adrs, jvmBuf, MeasureIters)
-              jvmSamples(r) = System.nanoTime() - t0
+          val outcome = runCalibrationSchedule(
+            startNs = startNs,
+            clockNs = () => System.nanoTime(),
+            runWave = { waveIdx =>
+              if ((waveIdx & 1) == 0) {
+                val t0 = System.nanoTime()
+                val jOut = runJvmChain(jvm, adrs, jvmBuf, WaveIters)
+                val jNs = System.nanoTime() - t0
+                val t1 = System.nanoTime()
+                val pOut = runPureChain(pure, adrs, pureBuf, WaveIters)
+                val pNs = System.nanoTime() - t1
+                sink = ((sink * 31) ^ jOut ^ (pOut << 1)) & 0xff
+                (jNs, pNs, Arrays.equals(jvmBuf, pureBuf))
+              } else {
+                val t1 = System.nanoTime()
+                val pOut = runPureChain(pure, adrs, pureBuf, WaveIters)
+                val pNs = System.nanoTime() - t1
+                val t0 = System.nanoTime()
+                val jOut = runJvmChain(jvm, adrs, jvmBuf, WaveIters)
+                val jNs = System.nanoTime() - t0
+                sink = ((sink * 31) ^ jOut ^ (pOut << 1)) & 0xff
+                (jNs, pNs, Arrays.equals(jvmBuf, pureBuf))
+              }
             }
-            r += 1
-          }
+          )
           calibrationSink = sink
 
-          parityOk = Arrays.equals(jvmBuf, pureBuf)
-          val jvmMed  = medianOf(jvmSamples)
-          val pureMed = medianOf(pureSamples)
-          val chosen =
-            if (parityOk) selectBackendFromSamples(jvmSamples, pureSamples)
-            else PureScalaMidstateBackend
-
+          val chosen = if (outcome.parityOk && outcome.converged) outcome.selected else PureScalaMidstateBackend
           CalibrationReport(
             selected = chosen,
             overrideMode = None,
-            parityStatus = Some(parityOk),
+            parityStatus = Some(outcome.parityOk),
             pinnedProvider = if (chosen == JvmMessageDigestBackend) providerOpt else None,
-            jvmMedianNs = jvmMed,
-            pureMedianNs = pureMed,
-            calibrationNanos = elapsedNanos(startNs)
+            jvmMedianNs = outcome.jvmMedianNs,
+            pureMedianNs = outcome.pureMedianNs,
+            calibrationNanos = elapsedNanos(startNs),
+            warmupWaves = outcome.warmupWaves,
+            measurementWindows = outcome.measurementWindows,
+            converged = outcome.converged,
+            stopReason = outcome.stopReason
           )
         } catch {
           case NonFatal(_) =>
             CalibrationReport(
-              PureScalaMidstateBackend, None, Some(false), None, -1L, -1L, elapsedNanos(startNs)
+              PureScalaMidstateBackend, None, Some(false), None, -1L, -1L,
+              elapsedNanos(startNs), 0, 0, converged = false, "error-fallback"
             )
         }
     }
+  }
+
+  /**
+    * Read-only diagnostic repeating the exact `WaveIters`-call F-chain calibration kernel after
+    * benchmark warmup against a required parity-verified JCA [[Provider]], without mutating
+    * [[calibrationReport]].
+    */
+  private[quantum] def measurePostWarmupFChain(provider: Provider): (Long, Long) = {
+    require(provider != null, "Verified JCA Provider must not be null for post-warmup F-chain diagnostic")
+    val md   = MessageDigest.getInstance("SHA-256", provider)
+    val jvm  = new JvmMessageDigestSha256Engine(md)
+    val pure = new PureScalaSha256Engine()
+    val pk32 = Array.tabulate[Byte](32)(i => ((i * 29 + 5) & 0xff).toByte)
+    val adrs = Array.tabulate[Byte](22)(i => ((i * 43 + 11) & 0xff).toByte)
+    val jvmBuf  = Array.tabulate[Byte](16)(i => ((i * 7 + 3) & 0xff).toByte)
+    val pureBuf = jvmBuf.clone()
+    jvm.initPkSeed(pk32)
+    pure.initPkSeed(pk32)
+
+    val jvmSamples  = new Array[Long](WindowSize)
+    val pureSamples = new Array[Long](WindowSize)
+    var sink = 0
+    var r = 0
+    while (r < WindowSize) {
+      if ((r & 1) == 0) {
+        val t0 = System.nanoTime()
+        val jOut = runJvmChain(jvm, adrs, jvmBuf, WaveIters)
+        jvmSamples(r) = System.nanoTime() - t0
+        val t1 = System.nanoTime()
+        val pOut = runPureChain(pure, adrs, pureBuf, WaveIters)
+        pureSamples(r) = System.nanoTime() - t1
+        sink = ((sink * 31) ^ jOut ^ (pOut << 1)) & 0xff
+      } else {
+        val t1 = System.nanoTime()
+        val pOut = runPureChain(pure, adrs, pureBuf, WaveIters)
+        pureSamples(r) = System.nanoTime() - t1
+        val t0 = System.nanoTime()
+        val jOut = runJvmChain(jvm, adrs, jvmBuf, WaveIters)
+        jvmSamples(r) = System.nanoTime() - t0
+        sink = ((sink * 31) ^ jOut ^ (pOut << 1)) & 0xff
+      }
+      require(Arrays.equals(jvmBuf, pureBuf), "Post-warmup F-chain diagnostic parity mismatch")
+      r += 1
+    }
+    calibrationSink = sink
+    (medianOf(jvmSamples), medianOf(pureSamples))
   }
 
   private def calibrateBackend(): CalibrationReport =
@@ -1149,6 +1369,13 @@ object SlhDsaNodeBenchmark {
       calMs: Double,
       jvmCalNs: Long,
       pureCalNs: Long,
+      warmupWaves: Int,
+      measurementWindows: Int,
+      converged: Boolean,
+      stopReason: String,
+      calibrationIters: Int,
+      postWarmJvmNs: Long,
+      postWarmPureNs: Long,
       typicalWotsSteps: Int,
       typicalTweakable: Int,
       exactMax3823Fingerprint: Int,
@@ -1336,7 +1563,7 @@ object SlhDsaNodeBenchmark {
       } else {
         None
       }
-    }.distinct
+    }
     if (normalized.isEmpty) "default" else normalized.mkString(",")
   }
 
@@ -1367,10 +1594,33 @@ object SlhDsaNodeBenchmark {
     SlhDsaSha256Backend.warmup()
     val cal = SlhDsaSha256Backend.calibrationReport
 
+    // Resolve a mandatory parity-checked JCA Provider once for the Explicit JVM-MD benchmark row
+    // and post-warmup diagnostic (mirroring production pinned lookup without mutating `cal.pinnedProvider`
+    // when PureScala won; never silently falling back to an unpinned lookup).
+    val verifiedBenchProvider: Provider = cal.pinnedProvider.orElse {
+      try {
+        val probe = MessageDigest.getInstance("SHA-256")
+        val provOpt = Option(probe.getProvider)
+        val pureProbe = new PureScalaSha256Engine()
+        provOpt.filter { p =>
+          val probeOk = SlhDsaSha256Backend.verifyEngineParity(SlhDsaSha256Backend.newJvmMessageDigestEngine(probe), pureProbe)
+          val pinnedMd = MessageDigest.getInstance("SHA-256", p)
+          probeOk && pinnedMd != null &&
+            SlhDsaSha256Backend.verifyEngineParity(SlhDsaSha256Backend.newJvmMessageDigestEngine(pinnedMd), pureProbe)
+        }
+      } catch {
+        case NonFatal(_) => None
+      }
+    }.getOrElse {
+      throw new IllegalStateException("No parity-verified JCA SHA-256 Provider available for Explicit JVM-MD benchmark")
+    }
+    def newBenchJvmEngine(): SlhDsaSha256Engine =
+      SlhDsaSha256Backend.newJvmMessageDigestEngine(MessageDigest.getInstance("SHA-256", verifiedBenchProvider))
+
     require(SlhDsaFastVerifier.verify(pk, msg, sig), "Default auto SLH-DSA verify failed")
     require(SlhDsaFastVerifier.verifyPureScala(pk, msg, sig), "PureScala SLH-DSA verify failed")
     require(
-      SlhDsaFastVerifier.verifyWithEngine(SlhDsaSha256Backend.newJvmMessageDigestEngine(), pk, msg, sig),
+      SlhDsaFastVerifier.verifyWithEngine(newBenchJvmEngine(), pk, msg, sig),
       "Explicit JVM-MD SLH-DSA verify failed"
     )
 
@@ -1380,12 +1630,12 @@ object SlhDsaNodeBenchmark {
 
     val (typicalWots, typicalTweakable) = SlhDsaFastVerifier.measureWotsChainSteps(pk, msg, sig)
 
-    val countingJvm  = new CountingEngine(SlhDsaSha256Backend.newJvmMessageDigestEngine())
+    val countingJvm  = new CountingEngine(newBenchJvmEngine())
     val countingPure = new CountingEngine(SlhDsaSha256Backend.newPureScalaEngine())
     val countedJvmFp  = SlhDsaFastVerifier.benchmarkExactMax3823WithEngine(countingJvm, pk, msg, sig)
     val countedPureFp = SlhDsaFastVerifier.benchmarkExactMax3823WithEngine(countingPure, pk, msg, sig)
     val defaultFp     = SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = false, pk, msg, sig)
-    val jvmFp         = SlhDsaFastVerifier.benchmarkExactMax3823WithEngine(SlhDsaSha256Backend.newJvmMessageDigestEngine(), pk, msg, sig)
+    val jvmFp         = SlhDsaFastVerifier.benchmarkExactMax3823WithEngine(newBenchJvmEngine(), pk, msg, sig)
     val pureFp        = SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = true, pk, msg, sig)
     require(
       defaultFp == ExpectedExact3823Fingerprint &&
@@ -1394,8 +1644,12 @@ object SlhDsaNodeBenchmark {
     )
     require(
       countingPure.tweakFCalls == 3584 && countingPure.tweakHCalls == 231 && countingPure.tweakTlCalls == 8 &&
-        countingPure.initPkSeedCalls == 1 && countingPure.shaFinishCalls == 2,
-      s"Unexpected 3,823-tw counts: (${countingPure.tweakFCalls}, ${countingPure.tweakHCalls}, ${countingPure.tweakTlCalls})"
+        countingPure.initPkSeedCalls == 1 && countingPure.shaFinishCalls == 2 &&
+        countingPure.pureCompressions == 3911L &&
+        countingJvm.tweakFCalls == 3584 && countingJvm.tweakHCalls == 231 && countingJvm.tweakTlCalls == 8 &&
+        countingJvm.initPkSeedCalls == 1 && countingJvm.shaFinishCalls == 2 &&
+        countingJvm.jvmCompressions == 7733L,
+      s"Unexpected 3,823-tw counts: pure=(${countingPure.tweakFCalls},${countingPure.tweakHCalls},${countingPure.tweakTlCalls},${countingPure.pureCompressions}) jvm=(${countingJvm.tweakFCalls},${countingJvm.tweakHCalls},${countingJvm.tweakTlCalls},${countingJvm.jvmCompressions})"
     )
 
     // 2. Reference ProveDlog (Schnorr), CalcBlake2b256(1024 B), CalcSha256(1024 B), Global.powHit(k=32, N=32)
@@ -1466,36 +1720,48 @@ object SlhDsaNodeBenchmark {
     VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
       var w = 0
       while (w < warmSlh) {
-        sink ^= SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = false, pk, msg, sig)
-        sink ^= SlhDsaFastVerifier.benchmarkExactMax3823WithEngine(SlhDsaSha256Backend.newJvmMessageDigestEngine(), pk, msg, sig)
-        sink ^= SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = true, pk, msg, sig)
-        sink ^= (if (SlhDsaFastVerifier.verify(pk, msg, sig)) 1 else 0)
-        sink ^= (if (schnorrVerifier.verify(schnorrTree, schnorrCtx, schnorrProverRes, schnorrMsg).get._1) 1 else 0)
-        sink ^= Autolykos2PowValidation.hitForVersion2ForMessageWithChecks(32, powMsg, powNonce, powH, 32).intValue
+        sink = sink * 31 + SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = false, pk, msg, sig)
+        sink = sink * 31 + SlhDsaFastVerifier.benchmarkExactMax3823WithEngine(newBenchJvmEngine(), pk, msg, sig)
+        sink = sink * 31 + SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = true, pk, msg, sig)
+        sink = sink * 31 + (if (SlhDsaFastVerifier.verify(pk, msg, sig)) 1 else 0)
+        sink = sink * 31 + (if (schnorrVerifier.verify(schnorrTree, schnorrCtx, schnorrProverRes, schnorrMsg).get._1) 1 else 0)
+        sink = sink * 31 + Autolykos2PowValidation.hitForVersion2ForMessageWithChecks(32, powMsg, powNonce, powH, 32).intValue
         w += 1
       }
       var wh = 0
       while (wh < warmHash) {
-        sink ^= Blake2b256.hash(buf1024)(0)
-        sink ^= Sha256.hash(buf1024)(0)
+        sink = sink * 31 + Blake2b256.hash(buf1024)(0)
+        sink = sink * 31 + Sha256.hash(buf1024)(0)
         wh += 1
+      }
+
+      // Read-only post-warmup diagnostic repeating the exact F-chain kernel without mutating calibrationReport
+      val (postWarmJvmNs, postWarmPureNs) = SlhDsaSha256Backend.measurePostWarmupFChain(verifiedBenchProvider)
+
+      def timeOneRoundUs(iters: Int)(fn: => Int): Double = {
+        val t0 = System.nanoTime()
+        var acc = 0
+        var i = 0
+        while (i < iters) { acc = acc * 31 + fn; i += 1 }
+        val dt = System.nanoTime() - t0
+        sink = sink * 31 + acc
+        dt.toDouble / (iters * 1000.0)
+      }
+
+      def medianDouble(samples: Array[Double]): Double = {
+        val sorted = samples.clone()
+        Arrays.sort(sorted)
+        sorted(sorted.length / 2)
       }
 
       def benchMedianUs(nRounds: Int, iters: Int)(fn: => Int): Double = {
         val samples = new Array[Double](nRounds)
         var r = 0
         while (r < nRounds) {
-          val t0 = System.nanoTime()
-          var acc = 0
-          var i = 0
-          while (i < iters) { acc ^= fn; i += 1 }
-          val dt = System.nanoTime() - t0
-          sink ^= acc
-          samples(r) = dt.toDouble / (iters * 1000.0)
+          samples(r) = timeOneRoundUs(iters)(fn)
           r += 1
         }
-        Arrays.sort(samples)
-        samples(nRounds / 2)
+        medianDouble(samples)
       }
 
       def mkRow(label: String, jitCost: Int, us: Double): BenchmarkRow = {
@@ -1504,9 +1770,26 @@ object SlhDsaNodeBenchmark {
         BenchmarkRow(label, jitCost, us, nsPerJit, blk8mMs)
       }
 
-      val slhAutoMaxUs = benchMedianUs(rounds, slhIters)(SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = false, pk, msg, sig))
-      val slhJvmMaxUs  = benchMedianUs(rounds, slhIters)(SlhDsaFastVerifier.benchmarkExactMax3823WithEngine(SlhDsaSha256Backend.newJvmMessageDigestEngine(), pk, msg, sig))
-      val slhPureMaxUs = benchMedianUs(rounds, slhIters)(SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = true, pk, msg, sig))
+      // Rotate order of the three maximum-workload SLH-DSA rows across rounds to reduce sequential thermal/load bias
+      val autoMaxSamples = new Array[Double](rounds)
+      val jvmMaxSamples  = new Array[Double](rounds)
+      val pureMaxSamples = new Array[Double](rounds)
+      var rr = 0
+      while (rr < rounds) {
+        var slot = 0
+        while (slot < 3) {
+          ((rr + slot) % 3) match {
+            case 0 => autoMaxSamples(rr) = timeOneRoundUs(slhIters)(SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = false, pk, msg, sig))
+            case 1 => jvmMaxSamples(rr)  = timeOneRoundUs(slhIters)(SlhDsaFastVerifier.benchmarkExactMax3823WithEngine(newBenchJvmEngine(), pk, msg, sig))
+            case 2 => pureMaxSamples(rr) = timeOneRoundUs(slhIters)(SlhDsaFastVerifier.benchmarkExactMax3823Workload(pureScala = true, pk, msg, sig))
+          }
+          slot += 1
+        }
+        rr += 1
+      }
+      val slhAutoMaxUs = medianDouble(autoMaxSamples)
+      val slhJvmMaxUs  = medianDouble(jvmMaxSamples)
+      val slhPureMaxUs = medianDouble(pureMaxSamples)
       val slhAutoTypUs = benchMedianUs(rounds, slhIters)(if (SlhDsaFastVerifier.verify(pk, msg, sig)) 1 else 0)
       val sha1024Us    = benchMedianUs(rounds, hashIters)(Sha256.hash(buf1024)(0).toInt)
       val blake1024Us  = benchMedianUs(rounds, hashIters)(Blake2b256.hash(buf1024)(0).toInt)
@@ -1539,11 +1822,18 @@ object SlhDsaNodeBenchmark {
         calMs = cal.calibrationNanos / 1000000.0,
         jvmCalNs = cal.jvmMedianNs,
         pureCalNs = cal.pureMedianNs,
+        warmupWaves = cal.warmupWaves,
+        measurementWindows = cal.measurementWindows,
+        converged = cal.converged,
+        stopReason = cal.stopReason,
+        calibrationIters = SlhDsaSha256Backend.WaveIters,
+        postWarmJvmNs = postWarmJvmNs,
+        postWarmPureNs = postWarmPureNs,
         typicalWotsSteps = typicalWots,
         typicalTweakable = typicalTweakable,
         exactMax3823Fingerprint = defaultFp,
         tweakCounts = (countingPure.tweakFCalls, countingPure.tweakHCalls, countingPure.tweakTlCalls),
-        compressions = (countingPure.pureCompressions, countingPure.jvmCompressions),
+        compressions = (countingPure.pureCompressions, countingJvm.jvmCompressions),
         quickMode = quick,
         rows = rows
       )
@@ -1558,8 +1848,8 @@ object SlhDsaNodeBenchmark {
     val sb = new StringBuilder
     sb.append("### SLH-DSA-SHA2-128s Node Calibration Report (ErgoForum #5447)\n")
     sb.append(s"- **Host (anonymized):** `${r.osName}` / `${r.osArch}`, Java `${r.javaVersion}` (`${r.javaVmName}`), cores: `${r.availableProcessors}`, SHA flags: `${r.shaFlags}`\n")
-    sb.append(s"- **Auto-selection:** selected=`${r.selectedBackend}`, override=`${r.overrideMode}`, parity=`${r.parityStatus}`, provider=`${r.pinnedProvider}`, calMs=`${fmt("%.1f", r.calMs)}`, jvmCalNs=`${r.jvmCalNs}`, pureCalNs=`${r.pureCalNs}`\n")
-    sb.append(s"- **Workload integrity:** Rule B Scheme 2 fixture (`${FixtureMsgLength} B` msg, `JitCost = ${FixtureJitCost}`), typical=`${r.typicalTweakable}`-tw (`${r.typicalWotsSteps}` WOTS+ steps), exact max=`3,823`-tw (`${r.tweakCounts._1} F + ${r.tweakCounts._2} H + ${r.tweakCounts._3} T_l`), compressions=`${r.compressions._1}` midstate / `${r.compressions._2}` JVM, cross-backend fingerprint=`${r.exactMax3823Fingerprint}` MATCH\n")
+    sb.append(s"- **Auto-selection:** selected=`${r.selectedBackend}`, override=`${r.overrideMode}`, parity=`${r.parityStatus}`, provider=`${r.pinnedProvider}`, converged=`${r.converged}`, stop=`${r.stopReason}`, warmupWaves=`${r.warmupWaves}`, windows=`${r.measurementWindows}`, calMs=`${fmt("%.1f", r.calMs)}`, jvmCalNs=`${r.jvmCalNs}`, pureCalNs=`${r.pureCalNs}`, postWarmJvmNs=`${r.postWarmJvmNs}`, postWarmPureNs=`${r.postWarmPureNs}`\n")
+    sb.append(s"- **Workload integrity:** Rule B Scheme 2 fixture (`${FixtureMsgLength} B` msg, `JitCost = ${FixtureJitCost}`), typical=`${r.typicalTweakable}`-tw (`${r.typicalWotsSteps}` WOTS+ steps), exact max=`3,823`-tw (`${r.tweakCounts._1} F + ${r.tweakCounts._2} H + ${r.tweakCounts._3} T_l`), derived compressions=`${r.compressions._1}` midstate / `${r.compressions._2}` JVM, cross-backend fingerprint=`${r.exactMax3823Fingerprint}` MATCH\n")
     sb.append(s"- **Single-host medians (8M block = 80M JitCost; ${if (r.quickMode) "quick smoke mode" else "standard 5-round mode"}):**\n")
     r.rows.foreach { row =>
       sb.append(s"  - **${row.label}** (`JitCost = ${row.jitCost}`): `${fmt("%.2f", row.medianUs)} us`, **`${fmt("%.2f", row.nsPerJitCost)} ns/JitCost`**, `8M-blk = ${fmt("%.0f", row.blk8mMs)} ms`\n")
@@ -1567,8 +1857,23 @@ object SlhDsaNodeBenchmark {
     sb.toString()
   }
 
-  private def jsonEscape(s: String): String =
-    s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+  private def jsonEscape(s: String): String = {
+    val sb = new StringBuilder(s.length)
+    var i = 0
+    while (i < s.length) {
+      s.charAt(i) match {
+        case '\\' => sb.append("\\\\")
+        case '"'  => sb.append("\\\"")
+        case '\n' => sb.append("\\n")
+        case '\r' => sb.append("\\r")
+        case '\t' => sb.append("\\t")
+        case c if c < 0x20 => sb.append(String.format(Locale.ROOT, "\\u%04x", Int.box(c.toInt)))
+        case c => sb.append(c)
+      }
+      i += 1
+    }
+    sb.toString()
+  }
 
   def formatJsonReport(r: NodeBenchmarkResult): String = {
     val rowsJson = r.rows.map { row =>
@@ -1589,6 +1894,13 @@ object SlhDsaNodeBenchmark {
        |  "calMs": ${fmt("%.2f", r.calMs)},
        |  "jvmCalNs": ${r.jvmCalNs},
        |  "pureCalNs": ${r.pureCalNs},
+       |  "warmupWaves": ${r.warmupWaves},
+       |  "measurementWindows": ${r.measurementWindows},
+       |  "converged": ${r.converged},
+       |  "stopReason": "${jsonEscape(r.stopReason)}",
+       |  "calibrationIters": ${r.calibrationIters},
+       |  "postWarmJvmNs": ${r.postWarmJvmNs},
+       |  "postWarmPureNs": ${r.postWarmPureNs},
        |  "fixtureMsgBytes": $FixtureMsgLength,
        |  "fixtureJitCost": $FixtureJitCost,
        |  "typicalWotsSteps": ${r.typicalWotsSteps},

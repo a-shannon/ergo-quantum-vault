@@ -90,8 +90,246 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
     assert(SlhDsaSha256Backend.parseModeOverride("jvm").contains(SlhDsaSha256Backend.JvmMessageDigestBackend))
     assert(SlhDsaSha256Backend.parseModeOverride("pure").contains(SlhDsaSha256Backend.PureScalaMidstateBackend))
     assert(SlhDsaSha256Backend.medianOf(Array(Long.MinValue, Long.MaxValue)) == -1L)
+    // Raw median helper contract preserved + overflow-safe margin & symmetric spread helpers
     assert(SlhDsaSha256Backend.selectBackendFromSamples(Array(100L), Array(100L)) == SlhDsaSha256Backend.PureScalaMidstateBackend)
     assert(SlhDsaSha256Backend.selectBackendFromSamples(Array(99L), Array(100L)) == SlhDsaSha256Backend.JvmMessageDigestBackend)
+    assert(SlhDsaSha256Backend.selectBackendWithMargin(95L, 100L, 5) == SlhDsaSha256Backend.JvmMessageDigestBackend)
+    assert(SlhDsaSha256Backend.selectBackendWithMargin(96L, 100L, 5) == SlhDsaSha256Backend.PureScalaMidstateBackend)
+    assert(SlhDsaSha256Backend.selectBackendWithMargin(100L, 100L, 5) == SlhDsaSha256Backend.PureScalaMidstateBackend)
+    assert(SlhDsaSha256Backend.selectBackendWithMargin(0L, 100L, 5) == SlhDsaSha256Backend.PureScalaMidstateBackend)
+    assert(SlhDsaSha256Backend.selectBackendWithMargin(Long.MaxValue / 2L, Long.MaxValue, 5) == SlhDsaSha256Backend.JvmMessageDigestBackend)
+    assert(SlhDsaSha256Backend.withinSpreadPct(1000L, 1150L, 15))
+    assert(!SlhDsaSha256Backend.withinSpreadPct(1000L, 1151L, 15))
+    assert(SlhDsaSha256Backend.withinSpreadPct(870L, 1000L, 15))
+    assert(!SlhDsaSha256Backend.withinSpreadPct(869L, 1000L, 15))
+    assert(SlhDsaSha256Backend.withinSpreadPct(Long.MaxValue - 10L, Long.MaxValue, 15))
+    assert(!SlhDsaSha256Backend.withinSpreadPct(0L, 100L, 15))
+
+    // Deterministic convergence scheduler tests (fake monotonic clock, zero flaky wall-clock assertions):
+    // 1) Synthetic delayed-C2 replay: cold JVM (1,873,430 ns) slower than Pure (1,310,521 ns),
+    //    then transitions to warmed timings (334,000 ns vs 875,000 ns).
+    {
+      assert(SlhDsaSha256Backend.selectBackendFromSamples(Array(1873430L), Array(1310521L)) == SlhDsaSha256Backend.PureScalaMidstateBackend)
+      var now = 1000000L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          val (j, p) = if (w < 46) (1873430L, 1310521L) else (334000L, 875000L)
+          now += j + p
+          (j, p, true)
+        }
+      )
+      assert(out.selected == SlhDsaSha256Backend.JvmMessageDigestBackend && out.parityOk && out.converged &&
+        out.stopReason == "converged" && out.jvmMedianNs == 334000L && out.pureMedianNs == 875000L && out.measurementWindows >= 3,
+        s"Delayed-C2 replay failed to converge on JVM-MD: $out")
+    }
+
+    // 2) Early apparent plateau (2 cold windows) interrupted by late C2 drop -> resets streak & selects JVM
+    {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          val (j, p) = if (w < 46) (1800000L, 1300000L) else (330000L, 880000L)
+          now += 7000000L
+          (j, p, true)
+        }
+      )
+      assert(out.selected == SlhDsaSha256Backend.JvmMessageDigestBackend && out.converged && out.stopReason == "converged" &&
+        out.measurementWindows == 5, s"Late C2 transition after 2 cold windows failed: $out")
+    }
+
+    // 2b) Creeping downward drift (1000 -> 900 -> 810): adjacent steps are 11.1%, yet cumulative spread is 23.5% > 15% -> resets at window 3
+    {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          now += 7000000L
+          val mWin = if (w < 32) -1 else (w - 32) / 7
+          val j = mWin match {
+            case -1 => 1000000L
+            case 0  => 1000000L
+            case 1  => 900000L
+            case _  => 810000L
+          }
+          (j, 1200000L, true)
+        }
+      )
+      assert(out.converged && out.measurementWindows == 5 && out.jvmMedianNs == 810000L,
+        s"Creeping downward drift should reset at window 3 and converge at window 5: $out")
+    }
+
+    // 2c) Residual boundary documentation: if 3 full cold windows stay flat before a very late drop (wave 120), schedule stops at window 3
+    {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          now += 7000000L
+          val (j, p) = if (w < 120) (1800000L, 1300000L) else (330000L, 880000L)
+          (j, p, true)
+        }
+      )
+      assert(out.converged && out.measurementWindows == 3 && out.selected == SlhDsaSha256Backend.PureScalaMidstateBackend,
+        s"Expected residual cold plateau stop at window 3: $out")
+    }
+
+    // 2d) Exact deadline (== 1.0 s) and deadline-crossing wave (starts at 999 ms, finishes at 1,010 ms on final sample of 3rd stable window) MUST NOT converge
+    for (finalWaveEndNs <- Seq(1000000000L, 1010000000L)) {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          if (w < 52) {
+            now = if (w < 31) 200000000L else 999000000L
+          } else {
+            now = finalWaveEndNs
+          }
+          (300000L, 900000L, true)
+        }
+      )
+      assert(!out.converged && out.stopReason == "budget-exhausted" && out.selected == SlhDsaSha256Backend.PureScalaMidstateBackend &&
+        out.parityOk && out.measurementWindows == 2 && out.jvmMedianNs == 300000L && out.pureMedianNs == 900000L,
+        s"Deadline crossing ($finalWaveEndNs ns) must reject convergence and discard partial window 3: $out")
+    }
+
+    // 3) Non-SHA2 host: PureScala steadily faster -> converges on PureScala
+    {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { _ =>
+          now += 3100000L
+          (2200000L, 900000L, true)
+        }
+      )
+      assert(out.selected == SlhDsaSha256Backend.PureScalaMidstateBackend && out.parityOk && out.converged &&
+        out.stopReason == "converged" && out.measurementWindows == 3, s"Non-SHA2 pure victory failed: $out")
+    }
+
+    // 4) Single extreme outlier per 7-sample window is absorbed by median
+    {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          val j = if (w % 7 == 3) 90000000L else 300000L
+          val p = if (w % 7 == 5) 90000000L else 900000L
+          now += 7000000L
+          (j, p, true)
+        }
+      )
+      assert(out.selected == SlhDsaSha256Backend.JvmMessageDigestBackend && out.converged && out.jvmMedianNs == 300000L &&
+        out.pureMedianNs == 900000L, s"Outlier absorption failed: $out")
+    }
+
+    // 5) Narrow JVM lead (< 5% margin) converges cleanly to PureScala
+    {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { _ =>
+          now += 7000000L
+          (970000L, 1000000L, true)
+        }
+      )
+      assert(out.selected == SlhDsaSha256Backend.PureScalaMidstateBackend && out.converged && out.stopReason == "converged",
+        s"Narrow <5% JVM lead should select PureScala: $out")
+    }
+
+    // 6) Persistent oscillating noise hits cooperative budget cap -> discards partial window, keeps last completed medians, parityOk=true
+    {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          val winIdx = if (w < 32) 0 else (w - 32) / 7
+          val j = if ((winIdx & 1) == 0) 300000L else 900000L
+          now += 20000000L
+          (j, 1000000L, true)
+        }
+      )
+      assert(out.selected == SlhDsaSha256Backend.PureScalaMidstateBackend && out.parityOk && !out.converged &&
+        out.stopReason == "budget-exhausted" && out.measurementWindows == 2 &&
+        out.jvmMedianNs == 900000L && out.pureMedianNs == 1000000L && now <= SlhDsaSha256Backend.MaxTotalNanos + 20000000L,
+        s"Budget exhaustion fallback failed: now=$now out=$out")
+    }
+
+    // 7) Frozen scheduling clock: oscillating samples hit wave-cap <= MaxTotalWaves; stable positive wave durations stay bounded by WarmupMaxWaves + 3 windows
+    {
+      var oscWaves = 0
+      val oscOut = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = 42L,
+        clockNs = () => 42L,
+        runWave = { w =>
+          oscWaves += 1
+          val winIdx = w / 7
+          val j = if ((winIdx & 1) == 0) 300000L else 900000L
+          (j, 1000000L, true)
+        }
+      )
+      assert(oscWaves <= SlhDsaSha256Backend.MaxTotalWaves && oscOut.selected == SlhDsaSha256Backend.PureScalaMidstateBackend &&
+        oscOut.parityOk && !oscOut.converged && oscOut.stopReason == "wave-cap", s"Wave cap fallback failed: waves=$oscWaves out=$oscOut")
+
+      var stableWaves = 0
+      val stableOut = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = 42L,
+        clockNs = () => 42L,
+        runWave = { _ =>
+          stableWaves += 1
+          (300000L, 900000L, true)
+        }
+      )
+      assert(stableWaves == SlhDsaSha256Backend.WarmupMaxWaves + SlhDsaSha256Backend.WindowSize * SlhDsaSha256Backend.StableWindowsNeeded &&
+        stableOut.converged && stableOut.selected == SlhDsaSha256Backend.JvmMessageDigestBackend,
+        s"Frozen scheduling clock with stable wave durations unexpected: waves=$stableWaves out=$stableOut")
+    }
+
+    // 8) Zero or negative sample duration fails closed with invalid-clock
+    for (badSample <- Seq((0L, 1000L), (1000L, 0L), (-5L, 1000L))) {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          now += 10000000L
+          if (w < 32) (300000L, 900000L, true) else (badSample._1, badSample._2, true)
+        }
+      )
+      assert(out.selected == SlhDsaSha256Backend.PureScalaMidstateBackend && out.parityOk && !out.converged &&
+        out.stopReason == "invalid-clock" && out.jvmMedianNs == -1L && out.pureMedianNs == -1L,
+        s"Invalid sample $badSample did not fail closed: $out")
+    }
+
+    // 9) Buffer parity mismatch during warmup or measurement fails closed immediately with parityOk=false
+    for (failWave <- Seq(5, 35)) {
+      var now = 0L
+      val out = SlhDsaSha256Backend.runCalibrationSchedule(
+        startNs = now,
+        clockNs = () => now,
+        runWave = { w =>
+          now += 10000000L
+          (300000L, 900000L, w != failWave)
+        }
+      )
+      assert(out.selected == SlhDsaSha256Backend.PureScalaMidstateBackend && !out.parityOk && !out.converged &&
+        out.stopReason == "parity-failed", s"Mid-schedule parity mismatch at wave $failWave did not fail closed: $out")
+    }
+
+    // 10) Post-warmup diagnostic refuses null/unpinned provider explicitly
+    intercept[IllegalArgumentException] {
+      SlhDsaSha256Backend.measurePostWarmupFChain(null)
+    }
 
     // All 7 verifyEngineParity branches fail fast on their exact digest call (1..7)
     val branchSpecs = Seq(
@@ -140,7 +378,11 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
       pinnedProvider = None,
       jvmMedianNs = -1L,
       pureMedianNs = -1L,
-      calibrationNanos = 1L
+      calibrationNanos = 1L,
+      warmupWaves = 0,
+      measurementWindows = 0,
+      converged = false,
+      stopReason = "forced-jvm"
     )
     assert(SlhDsaSha256Backend.newEngineForReport(fakeUnpinnedReport).isInstanceOf[PureScalaSha256Engine])
 
@@ -198,7 +440,11 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
       pinnedProvider = Some(emptyProv),
       jvmMedianNs = -1L,
       pureMedianNs = -1L,
-      calibrationNanos = 1L
+      calibrationNanos = 1L,
+      warmupWaves = 0,
+      measurementWindows = 0,
+      converged = false,
+      stopReason = "forced-jvm"
     )
     assert(SlhDsaSha256Backend.newEngineForReport(unavailablePinnedRep).isInstanceOf[PureScalaSha256Engine])
   }
@@ -263,6 +509,9 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
     val sanitizedFlags = SlhDsaNodeBenchmark.sanitizeJvmFlags(hostileFlags)
     assert(sanitizedFlags == "-XX:+UnlockDiagnosticVMOptions,-XX:-UseSHA256Intrinsics,-Dsigma.crypto.slhDsaSha256Backend=invalid,-Dsigma.crypto.slhDsaSha256Backend=pure")
     assert(!sanitizedFlags.contains("alice") && !sanitizedFlags.contains("bob") && !sanitizedFlags.contains("secret"))
+    // Preserve repeated conflicting flags in exact order so last-wins JVM semantics remain visible in reports
+    val repeatedFlags = SlhDsaNodeBenchmark.sanitizeJvmFlags(Seq("-XX:+UseSHA256Intrinsics", "-XX:-UseSHA256Intrinsics", "-XX:+UseSHA256Intrinsics"))
+    assert(repeatedFlags == "-XX:+UseSHA256Intrinsics,-XX:-UseSHA256Intrinsics,-XX:+UseSHA256Intrinsics")
     assert(SlhDsaNodeBenchmark.sanitizeToken("C:\\Users\\alice\\jdk") == "redacted")
     assert(SlhDsaNodeBenchmark.sanitizeToken("/Users/alice/jdk") == "redacted")
 
@@ -340,10 +589,28 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
     assertNoHomeLeakInRendered(json, baselineJson, "/ji", "JSON output (/ji regression)")
     val leakedDiscourse = SlhDsaNodeBenchmark.formatDiscourseReport(baselineRes.copy(osName = "/ji"))
     assert(countOccurrences(leakedDiscourse, "/ji") > countOccurrences(baselineDiscourse, "/ji"))
-    // Verify Locale.ROOT JSON decimals (no French/European decimal commas inside numbers)
+    // Verify Locale.ROOT JSON decimals and additive calibration diagnostic fields
     assert(json.contains("\"format\": \"ergo-slhdsa-node-bench/v1\""))
+    assert(json.contains("\"warmupWaves\":") && json.contains("\"measurementWindows\":") &&
+      json.contains("\"converged\":") && json.contains("\"stopReason\":") &&
+      json.contains("\"calibrationIters\": 2000") && json.contains("\"postWarmJvmNs\":") && json.contains("\"postWarmPureNs\":"))
+    assert(discourse.contains("converged=") && discourse.contains("warmupWaves=") && discourse.contains("postWarmJvmNs=") &&
+      discourse.contains("derived compressions="))
+    assert(res.postWarmJvmNs > 0L && res.postWarmPureNs > 0L)
+    assert(res.calMs >= 0.0 && res.calMs < 5000.0, s"Live calibration exceeded 5s ceiling: ${res.calMs} ms")
     assert(!json.matches("(?s).*\"medianUs\":\\s*[0-9]+,[0-9]+.*"), "JSON numbers must use Locale.ROOT decimal dots")
-    info(s"[NODE BENCH SMOKE] selected=${res.selectedBackend} provider=${res.pinnedProvider} fp=${res.exactMax3823Fingerprint} rows=${res.rows.size}")
+    // Serializer regression checks for forced & unconverged/timeout report variants
+    for (variant <- Seq(
+      res.copy(selectedBackend = "pure-scala-midstate", overrideMode = "pure-scala-midstate", parityStatus = "skipped", pinnedProvider = "none", converged = false, stopReason = "forced-pure", warmupWaves = 0, measurementWindows = 0, jvmCalNs = -1L, pureCalNs = -1L),
+      res.copy(selectedBackend = "pure-scala-midstate", pinnedProvider = "none", converged = false, stopReason = "budget-exhausted")
+    )) {
+      val dj = SlhDsaNodeBenchmark.formatJsonReport(variant)
+      val dd = SlhDsaNodeBenchmark.formatDiscourseReport(variant)
+      assert(dj.contains(s"\"stopReason\": \"${variant.stopReason}\"") && dd.contains(s"stop=`${variant.stopReason}`"))
+      assert(dj.getBytes(StandardCharsets.UTF_8).forall(b => (b & 0xff) < 0x80))
+      assert(dd.getBytes(StandardCharsets.UTF_8).forall(b => (b & 0xff) < 0x80))
+    }
+    info(s"[NODE BENCH SMOKE] selected=${res.selectedBackend} converged=${res.converged} stop=${res.stopReason} warmupWaves=${res.warmupWaves} windows=${res.measurementWindows} provider=${res.pinnedProvider} calJvm=${res.jvmCalNs} calPure=${res.pureCalNs} postJvm=${res.postWarmJvmNs} postPure=${res.postWarmPureNs} fp=${res.exactMax3823Fingerprint} rows=${res.rows.size}")
   }
 
   test("4. Pinned docs/rule-b-test-vectors.json matches VaultDemoApp.buildRuleBVectorsJson() byte-for-byte") {

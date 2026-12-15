@@ -103,7 +103,11 @@ jobs:
       - name: Run Rule B / EIP-0055 10-address stateless SLH-DSA HD CLI demo (two independent processes + browser parity)
         run: node scripts/demo-rule-b-hd-slhdsa.mjs
 
-      - name: Smoke-test community SLH-DSA-SHA2-128s node benchmark CLI (Discourse + Locale.ROOT JSON)
+      - name: Smoke-test community SLH-DSA-SHA2-128s node benchmark CLI (Discourse + Locale.ROOT JSON + forked benchSlhDsa flag forwarding)
         run: |
           sbt --error "run bench-slhdsa-node --quick --json" > /tmp/ci-slh-bench.json
-          node -e "const fs = require('fs'); const raw = fs.readFileSync('/tmp/ci-slh-bench.json', 'utf8'); const r = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); if (r.exactMax3823Fingerprint !== 408779535 || r.rows.length !== 8) { console.error(r); process.exit(1); } console.log('BENCH_CLI_CI_OK', r.selectedBackend, r.exactMax3823Fingerprint);"
+          node -e "const fs = require('fs'); const raw = fs.readFileSync('/tmp/ci-slh-bench.json', 'utf8'); const r = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); if (r.exactMax3823Fingerprint !== 408779535 || r.rows.length !== 8 || typeof r.converged !== 'boolean' || !r.stopReason || !(r.postWarmJvmNs > 0)) { console.error(r); process.exit(1); } console.log('BENCH_CLI_CI_OK', r.selectedBackend, r.converged, r.stopReason, r.exactMax3823Fingerprint);"
+          sbt --error "benchSlhDsa --quick --json" > /tmp/ci-slh-bench-fork.json
+          node -e "const fs = require('fs'); const raw = fs.readFileSync('/tmp/ci-slh-bench-fork.json', 'utf8'); const r = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); if (r.exactMax3823Fingerprint !== 408779535 || r.rows.length !== 8 || typeof r.converged !== 'boolean' || !(r.postWarmJvmNs > 0)) { console.error(r); process.exit(1); } console.log('BENCH_FORK_CI_OK', r.selectedBackend, r.converged, r.stopReason);"
+          sbt -J-XX:+UnlockDiagnosticVMOptions -J-XX:-UseSHA256Intrinsics --error "benchSlhDsa --quick --json" > /tmp/ci-slh-bench-nosha.json
+          node -e "const fs = require('fs'); const raw = fs.readFileSync('/tmp/ci-slh-bench-nosha.json', 'utf8'); const r = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); if (r.exactMax3823Fingerprint !== 408779535 || r.rows.length !== 8 || !r.shaFlags.includes('-XX:-UseSHA256Intrinsics') || typeof r.converged !== 'boolean') { console.error(r); process.exit(1); } console.log('BENCH_NOSHA_CI_OK', r.selectedBackend, r.shaFlags, r.converged, r.stopReason);"

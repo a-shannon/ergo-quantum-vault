@@ -45,8 +45,11 @@ function rel(p) {
   return path.relative(repoRoot, p).replace(/\\/g, "/");
 }
 
+const SKIP_DIRS = new Set([".git", "target", "node_modules", ".lake"]);
+
 function collectFiles(dir, predicate, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && SKIP_DIRS.has(entry.name)) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       collectFiles(full, predicate, out);
@@ -117,11 +120,10 @@ function listTrackedTextFiles() {
       .map((r) => path.join(repoRoot, r))
       .filter((p) => fs.existsSync(p));
   } catch {
-    const skipDirs = new Set([".git", "target", "node_modules", ".lake"]);
     const out = [];
     function walk(d) {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        if (skipDirs.has(e.name)) continue;
+        if (SKIP_DIRS.has(e.name)) continue;
         const full = path.join(d, e.name);
         if (e.isDirectory()) walk(full);
         else if (TEXT_EXTS.has(path.extname(e.name).toLowerCase())) out.push(full);

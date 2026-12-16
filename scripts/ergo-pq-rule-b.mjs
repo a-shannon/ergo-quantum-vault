@@ -21,6 +21,7 @@ export const ERGO_COIN_TYPE = 429;
 export const HARDENED_BIT = 0x80000000;
 export const STATELESS_SLHDSA_PURE_TEMPLATE_ID = "ergo-slhdsa-pure-v1";
 export const STATELESS_SLHDSA_HYBRID_TEMPLATE_ID = "ergo-slhdsa-hybrid-v1";
+export const STATELESS_SLHDSA_NATIVE_TEMPLATE_ID = "ergo-slhdsa-native-v1";
 
 // Frozen canonical Sigma v6 (`treeVersion = 3`) standalone verifier AST templates verified
 // byte-for-byte identical across `sigma-state 6.0.3` and unmodified `ergo-6.0.8.jar` (`6.0.7`).
@@ -101,7 +102,9 @@ const ALLOWED_IMPORT_OPTIONS = new Set([
   "expectedClassicalPkHex",
   "expectedEscapePqPkHashHex",
   "seed64",
+  "coldSeed64",
   "maxTreeDepth",
+  "nativeSlhDsaActivated",
 ]);
 
 const BIP32_PATH_RE = /^m(?:\/(?:0|[1-9]\d*)'?){1,10}$/;
@@ -397,10 +400,17 @@ export function buildStatelessSlhDsaHybridStubDescriptor(
   };
 }
 
-/** Compute BIP39 64-byte seed with strict Unicode NFKD normalization. */
+/**
+ * Compute BIP39 64-byte seed with strict Unicode NFKD normalization.
+ * Rejects empty/blank mnemonics (parity with Scala `RuleBKeyDerivation.bip39Seed`).
+ * Note: does not validate BIP39 wordlists or checksum bits; wallets MUST validate both before calling.
+ */
 export function bip39Seed(mnemonic, passphrase = "") {
   if (typeof mnemonic !== "string" || typeof passphrase !== "string") {
     throw new Error("mnemonic and passphrase must be strings");
+  }
+  if (mnemonic.trim().length === 0) {
+    throw new Error("mnemonic must not be empty");
   }
   const normMnemonic = Buffer.from(mnemonic.normalize("NFKD"), "utf8");
   const normSalt = Buffer.from(("mnemonic" + passphrase).normalize("NFKD"), "utf8");
@@ -491,7 +501,10 @@ function referenceWotsCommit(secret, pkSeed, prefix) {
   return pq.blake2b256(buf);
 }
 
-/** Scheme 1 (`#5385` reference sign-once WOTS+ flag-vault) public commitment derivation. */
+/**
+ * SECRET-RETURNING KEY DERIVATION API (handle strictly inside secure signer memory; never log or export
+ * `secretHex`). Scheme 1 (`#5385` reference sign-once WOTS+ flag-vault) key and commitment derivation.
+ */
 export function deriveScheme1FlagVault(seed64, account = 0, vaultIdx = 0) {
   const secret = deriveLeaf(seed64, account, 1, 0, vaultIdx);
   const pkSeed = deriveLeaf(seed64, account, 1, 1, vaultIdx);
@@ -581,7 +594,7 @@ export function deriveSlhDsaSha2_128sPkFromSeed48(seed48) {
   return Buffer.concat([pkSeed, level[0]]);
 }
 
-/** Scheme 2 (stateless FIPS 205 `SLH-DSA-SHA2-128s`) full key derivation. */
+/** SECRET-RETURNING KEY DERIVATION API (keep leafHex/seed48Hex/skSeedHex/skPrfHex in signer memory only). Scheme 2 (stateless FIPS 205 `SLH-DSA-SHA2-128s`) full key derivation. */
 export function deriveScheme2SlhDsaSha2_128s(seed64, account = 0, index = 0) {
   const leaf = deriveLeaf(seed64, account, 2, 0, index);
   const seed48 = expand(leaf, "slh-dsa-sha2-128s", 48);
@@ -597,7 +610,7 @@ export function deriveScheme2SlhDsaSha2_128s(seed64, account = 0, index = 0) {
   };
 }
 
-/** Scheme 3 (`#5372`/`#5385` 8-leaf rotating schedule) root derivation. */
+/** SECRET-RETURNING KEY DERIVATION API (keep leafHexes in signer memory only). Scheme 3 (`#5372`/`#5385` 8-leaf rotating schedule) root derivation. */
 export function deriveScheme3Schedule(seed64, account = 0) {
   const pkSeed = deriveLeaf(seed64, account, 3, 1, 0);
   const leafHexes = [];
@@ -622,7 +635,7 @@ export function deriveScheme3Schedule(seed64, account = 0) {
   };
 }
 
-/** Provisional Scheme 100 (`ergo-quantum-vault`) 32-byte vault seed derivation. */
+/** SECRET-RETURNING KEY DERIVATION API (keep vaultSeedHex in signer memory only). Provisional Scheme 100 (`ergo-quantum-vault`) 32-byte vault seed derivation. */
 export function deriveScheme100VaultSeed(seed64, account = 0, vaultIndex = 0) {
   return {
     vaultSeedHex: toHex(deriveLeaf(seed64, account, 100, 0, vaultIndex)),
@@ -630,6 +643,7 @@ export function deriveScheme100VaultSeed(seed64, account = 0, vaultIndex = 0) {
 }
 
 /**
+ * SECRET-RETURNING KEY DERIVATION API (keep leafHex/seed48Hex/skSeedHex/skPrfHex in signer memory only).
  * Experimental Scheme 101 (`StatelessSlhDsaHybridVault`) primary FIPS 205 `SLH-DSA-SHA2-128s`
  * key derivation under isolated Rule B scheme `101`, `use = 0` (`pq/429'/account'/101'/0'/index'`),
  * kept strictly domain-separated from Scheme 2 Pure keys.
@@ -650,6 +664,7 @@ export function deriveScheme101SlhDsaPrimary(seed64, account = 0, index = 0) {
 }
 
 /**
+ * SECRET-RETURNING COLD-DEVICE KEY DERIVATION API (run only on independent cold/air-gapped device; never log or export secrets).
  * Experimental Scheme 101 (`StatelessSlhDsaHybridVault`) independent cold-escape FIPS 205
  * `SLH-DSA-SHA2-128s` key derivation under isolated Rule B scheme `101`, `use = 1`
  * (`pq/429'/account'/101'/1'/index'`). MUST be invoked with an independent cold BIP39 seed.
@@ -916,6 +931,8 @@ export function verifyDescriptorImportV1(d, options = {}) {
     d && (d.network === "mainnet" || d.network === "testnet") ? d.network : null;
   const fail = (reason) => ({
     ok: false,
+    authenticated: false,
+    displayAddressAllowed: false,
     scope: "section-5-rejected",
     network: safeNet,
     schemeId: d && Number.isInteger(d.schemeId) ? d.schemeId : null,
@@ -923,6 +940,7 @@ export function verifyDescriptorImportV1(d, options = {}) {
     ergoTreeHashHex: null,
     stubErgoTreeHex: null,
     seedVerified: false,
+    coldSeedVerified: false,
     reason,
   });
 
@@ -933,6 +951,10 @@ export function verifyDescriptorImportV1(d, options = {}) {
     if (!ALLOWED_IMPORT_OPTIONS.has(key)) {
       return fail(`Unrecognized option key: ${key}`);
     }
+  }
+
+  if (options.nativeSlhDsaActivated !== undefined && typeof options.nativeSlhDsaActivated !== "boolean") {
+    return fail("options.nativeSlhDsaActivated must be a boolean");
   }
 
   const schema = validateDescriptorSchemaV1(d);
@@ -949,6 +971,7 @@ export function verifyDescriptorImportV1(d, options = {}) {
 
   let hybridClassicalAuthenticated = false;
   let hybridEscapeAuthenticated = false;
+  let coldSeedVerified = false;
   if (options.expectedClassicalPkHex !== undefined) {
     if (d.schemeId !== 101) {
       return fail("options.expectedClassicalPkHex is only valid for Scheme 101 descriptors");
@@ -971,6 +994,30 @@ export function verifyDescriptorImportV1(d, options = {}) {
     if (options.expectedEscapePqPkHashHex.toLowerCase() !== d.schemeParams.escapePqPkHashHex.toLowerCase()) {
       return fail("Scheme 101 escapePqPkHashHex does not match wallet-derived options.expectedEscapePqPkHashHex");
     }
+    hybridEscapeAuthenticated = true;
+  }
+  if (options.coldSeed64 !== undefined) {
+    if (d.schemeId !== 101) {
+      return fail("options.coldSeed64 is only valid for Scheme 101 descriptors");
+    }
+    if (!(options.coldSeed64 instanceof Uint8Array) || options.coldSeed64.length !== 64) {
+      return fail("options.coldSeed64 must be a 64-byte Uint8Array or Buffer");
+    }
+    if (
+      options.seed64 instanceof Uint8Array &&
+      options.seed64.length === 64 &&
+      Buffer.compare(Buffer.from(options.coldSeed64), Buffer.from(options.seed64)) === 0
+    ) {
+      return fail("Scheme 101 coldSeed64 must be derived from an independent cold seed, not identical to hot seed64");
+    }
+    const derivedCold = deriveScheme101SlhDsaColdEscape(options.coldSeed64, d.account, d.index);
+    if (derivedCold.publicKeyHex === d.expectedPublicKeyHex.toLowerCase()) {
+      return fail("Scheme 101 coldSeed64 escape public key must differ from expectedPublicKeyHex");
+    }
+    if (derivedCold.publicKeyHashHex !== d.schemeParams.escapePqPkHashHex.toLowerCase()) {
+      return fail("Scheme 101 escapePqPkHashHex does not match derived coldSeed64 escape key hash");
+    }
+    coldSeedVerified = true;
     hybridEscapeAuthenticated = true;
   }
 
@@ -1064,17 +1111,46 @@ export function verifyDescriptorImportV1(d, options = {}) {
     ) {
       return fail("options.expectedVerifierAst* is only valid for stub-wrapped descriptors");
     }
+    const rawTemplateId =
+      d.schemeParams && typeof d.schemeParams.templateId === "string"
+        ? d.schemeParams.templateId.trim().toLowerCase()
+        : "";
+    const rawVaultType =
+      d.schemeParams && typeof d.schemeParams.vaultType === "string"
+        ? d.schemeParams.vaultType.trim().toLowerCase()
+        : "";
+    if (
+      (rawTemplateId === STATELESS_SLHDSA_NATIVE_TEMPLATE_ID ||
+        rawVaultType === "stateless-slhdsa-native") &&
+      options.nativeSlhDsaActivated !== true
+    ) {
+      return fail(
+        "Refusing pre-activation Layer 2 native SLH-DSA (ergo-slhdsa-native-v1 / 0xBA) address before explicit nativeSlhDsaActivated=true opt-in"
+      );
+    }
     const hasTreeHex = options.expectedErgoTreeHex !== undefined;
     const hasTreeHash = options.expectedErgoTreeHashHex !== undefined;
     if (!hasTreeHex && !hasTreeHash) {
       return fail("Inline Section 5 import requires wallet-derived options.expectedErgoTreeHex or options.expectedErgoTreeHashHex");
+    }
+    if (d.schemeId === 2 && !hasTreeHex && options.nativeSlhDsaActivated !== true) {
+      return fail(
+        "Pre-activation inline Scheme 2 import requires options.expectedErgoTreeHex (not hash-only) to verify ErgoTree header version (< 4)"
+      );
     }
     let derivedHashFromTree = null;
     if (hasTreeHex) {
       if (!isEvenNonEmptyHex(options.expectedErgoTreeHex)) {
         return fail("options.expectedErgoTreeHex must be non-empty even-length hex");
       }
-      derivedHashFromTree = pq.toHex(pq.blake2b256(fromHexStrict(options.expectedErgoTreeHex, "expectedErgoTreeHex")));
+      const treeBytes = fromHexStrict(options.expectedErgoTreeHex, "expectedErgoTreeHex");
+      const treeVersion = treeBytes[0] & 0x07;
+      if (treeVersion >= 4 && options.nativeSlhDsaActivated !== true) {
+        return fail(
+          `Refusing pre-activation ErgoTree v${treeVersion} (>= 4, e.g. Layer 2 0xBA) address before explicit nativeSlhDsaActivated=true opt-in`
+        );
+      }
+      derivedHashFromTree = pq.toHex(pq.blake2b256(treeBytes));
       if (derivedHashFromTree !== expectedTreeHashLower) {
         return fail(`Wallet-derived ErgoTree hash ${derivedHashFromTree} != expectedErgoTreeHashHex ${expectedTreeHashLower}`);
       }
@@ -1153,12 +1229,22 @@ export function verifyDescriptorImportV1(d, options = {}) {
       seedVerified = true;
     } else if (d.schemeId === 101) {
       // Note: seed64 authenticates ONLY the isolated Scheme 101 primary PQ key
-      // (`pq/429'/account'/101'/0'/index'`). Full authentication also requires wallet-selected
-      // `expectedNetwork`, `expectedClassicalPkHex`, and `expectedEscapePqPkHashHex` (or an
-      // independently computed `expectedVerifierAst*` / `expectedErgoTree*`).
+      // (`pq/429'/account'/101'/0'/index'`). Also run a same-(account, index) negative
+      // derivation heuristic: reject any descriptor whose escapePqPkHashHex matches
+      // the hot seed64's own cold-escape path at the same `(account, index)`. (This
+      // catches the common same-seed error but cannot detect an escape key derived from
+      // the hot seed at a different account or index; separate cold custody remains an
+      // operational requirement.)
+      // Full authentication also requires wallet-selected `expectedNetwork`,
+      // `expectedClassicalPkHex`, and `expectedEscapePqPkHashHex` (or an independently
+      // computed `expectedVerifierAst*` / `expectedErgoTree*`).
       const derived = deriveScheme101SlhDsaPrimary(options.seed64, d.account, d.index);
       if (derived.publicKeyHex !== d.expectedPublicKeyHex.toLowerCase()) {
         return fail("Scheme 101 expectedPublicKeyHex does not match derived isolated Scheme 101 primary FIPS 205 SLH-DSA-SHA2-128s public key");
+      }
+      const hotEscapeCollision = deriveScheme101SlhDsaColdEscape(options.seed64, d.account, d.index);
+      if (hotEscapeCollision.publicKeyHashHex === d.schemeParams.escapePqPkHashHex.toLowerCase()) {
+        return fail("Scheme 101 escapePqPkHashHex matches hot seed64 cold-escape path; single-seed Hybrid custody is forbidden");
       }
       if (
         d.isStubWrapped === true &&
@@ -1175,8 +1261,11 @@ export function verifyDescriptorImportV1(d, options = {}) {
     }
   }
 
+  const authenticated = scope === "section-5-full-authenticated";
   return {
     ok: true,
+    authenticated,
+    displayAddressAllowed: authenticated,
     scope,
     network: d.network,
     schemeId: d.schemeId,
@@ -1184,6 +1273,7 @@ export function verifyDescriptorImportV1(d, options = {}) {
     ergoTreeHashHex: expectedTreeHashLower,
     stubErgoTreeHex,
     seedVerified,
+    coldSeedVerified,
     reason: null,
   };
 }

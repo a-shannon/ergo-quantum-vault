@@ -573,8 +573,8 @@
           Independently recompute Ergo's deterministic unknown-discrete-log secp256k1 <strong>NUMS Canary</strong>
           (<code>Blake2b256("ERGO_PQ_NUMS_CANARY_V1" || uint32(index) || uint32(counter))</code>) and the live
           <strong>Mainnet Block <code>#1,931,687</code> <code>64 B</code> Stub-Tree <code>94</code>-char P2S address</strong>
-          100% locally in your browser with zero server trust. Any spend of Canary <code>#0</code> before storage-rent height
-          <code>#2,982,873</code> is an objective, oracle-free on-chain proof that <code>secp256k1</code> ECDLP has been broken.
+          100% locally in your browser with zero server trust. A verified non-rent Schnorr spend of Canary <code>#0</code> during its rent-free window through height
+          <code>#2,982,872</code> (first storage-rent-eligible height: <code>#2,982,873</code>) is a public positive signal warranting immediate review of <code>secp256k1</code> security; silence is not a safety signal.
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
           <label class="sub"><strong>Canary Index:</strong></label>
@@ -1729,7 +1729,7 @@
         const ms = (performance.now() - t0).toFixed(1);
         const isLiveCanary0 = idx === 0 && c.mainnetP2pk === "9fveNG1rtU9VXuo2oVQn1Pu2TNWYNViHJvgGoHDAdtKePwaK1rM";
         const badge = isLiveCanary0
-          ? element("div", "", "margin-top:6px;color:var(--green);", element("b", "", "", "EXACT MATCH with Live Ergo Mainnet NUMS Canary #0"), " (funded Block #1,931,675 + PQ-M3 top-up Block #1,931,687 -> ", element("b", "", "", "0.012 ERG"), "; rent-free until #2,982,873) | ", explorerLink("transactions", "4787c2a04c1bb202942752ce3172956b1b1f30f2fafdf10d68a8583c1779f99c", true, "Funding Tx (link)"))
+          ? element("div", "", "margin-top:6px;color:var(--green);", element("b", "", "", "EXACT MATCH with Live Ergo Mainnet NUMS Canary #0"), " (funded Block #1,931,675 + PQ-M3 top-up Block #1,931,687 -> ", element("b", "", "", "0.012 ERG"), "; rent-free through #2,982,872, first rent-eligible #2,982,873) | ", explorerLink("transactions", "4787c2a04c1bb202942752ce3172956b1b1f30f2fafdf10d68a8583c1779f99c", true, "Funding Tx (link)"))
           : "";
         outEl.replaceChildren(
           element("div", "", "", element("strong", "", "", `Recomputed NUMS Canary #${c.index} locally in ${ms} ms`), " (tag=", element("code", "", "", `${c.domainTagAscii}`), ", counter=", element("b", "", "", `${c.counter}`), ")"),

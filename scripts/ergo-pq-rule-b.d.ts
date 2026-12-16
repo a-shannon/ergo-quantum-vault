@@ -4,6 +4,7 @@ export const ERGO_COIN_TYPE: 429;
 export const HARDENED_BIT: 0x80000000;
 export const STATELESS_SLHDSA_PURE_TEMPLATE_ID: "ergo-slhdsa-pure-v1";
 export const STATELESS_SLHDSA_HYBRID_TEMPLATE_ID: "ergo-slhdsa-hybrid-v1";
+export const STATELESS_SLHDSA_NATIVE_TEMPLATE_ID: "ergo-slhdsa-native-v1";
 
 export interface Slip10Node {
   key: Buffer;
@@ -88,12 +89,23 @@ export interface DescriptorImportOptions {
    * NOT the external classical public key or independent cold escape hash.
    */
   seed64?: Uint8Array;
+  /**
+   * Optional independent 64-byte cold BIP39 seed for Scheme 101 (`pq/429'/account'/101'/1'/index'`).
+   * Must differ from `seed64`; authenticates `schemeParams.escapePqPkHashHex` directly.
+   */
+  coldSeed64?: Uint8Array;
   /** Safety ceiling on Scheme 100 XMSS treeDepth during seed verification (default 12). */
   maxTreeDepth?: number;
+  /** Explicit activation gate required to authorize display of Layer 2 native `0xBA` (`ergo-slhdsa-native-v1`) addresses (default `false`, fail-closed pre-activation). */
+  nativeSlhDsaActivated?: boolean;
 }
 
 export interface DescriptorImportResult {
   ok: boolean;
+  /** True ONLY when `scope === "section-5-full-authenticated"`. */
+  authenticated: boolean;
+  /** True ONLY when the wallet may safely display `p2sAddress` as a verified receiving address. */
+  displayAddressAllowed: boolean;
   scope:
     | "section-5-full-authenticated"
     | "section-5-stub-binding-only"
@@ -104,6 +116,7 @@ export interface DescriptorImportResult {
   ergoTreeHashHex: string | null;
   stubErgoTreeHex: string | null;
   seedVerified: boolean;
+  coldSeedVerified: boolean;
   reason: string | null;
 }
 
@@ -159,28 +172,34 @@ export function deriveLeaf(
   index: number
 ): Buffer;
 export function expand(leaf32: Uint8Array, labelAscii: string, lengthBytes: number): Buffer;
+/** Secret-returning key-derivation APIs: keep leafHex/seed48Hex/skSeedHex/skPrfHex/secretHex strictly inside signer memory and never serialize or log them. */
 export function deriveScheme1FlagVault(
   seed64: Uint8Array,
   account?: number,
   vaultIdx?: number
 ): Scheme1FlagVaultMaterial;
 export function deriveSlhDsaSha2_128sPkFromSeed48(seed48: Uint8Array): Buffer;
+/** Secret-returning key-derivation API (returns leafHex/seed48Hex/skSeedHex/skPrfHex). Never log or export. */
 export function deriveScheme2SlhDsaSha2_128s(
   seed64: Uint8Array,
   account?: number,
   index?: number
 ): Scheme2SlhDsaMaterial;
+/** Secret-returning key-derivation API (returns leafHexes). Never log or export. */
 export function deriveScheme3Schedule(seed64: Uint8Array, account?: number): Scheme3ScheduleMaterial;
+/** Secret-returning key-derivation API (returns vaultSeedHex). Never log or export. */
 export function deriveScheme100VaultSeed(
   seed64: Uint8Array,
   account?: number,
   vaultIndex?: number
 ): Scheme100VaultSeedMaterial;
+/** Secret-returning key-derivation API (returns leafHex/seed48Hex/skSeedHex/skPrfHex). Never log or export. */
 export function deriveScheme101SlhDsaPrimary(
   seed64: Uint8Array,
   account?: number,
   index?: number
 ): Scheme2SlhDsaMaterial;
+/** Secret-returning cold-device key-derivation API (returns leafHex/seed48Hex/skSeedHex/skPrfHex). Run only on independent cold/air-gapped device; never log or export. */
 export function deriveScheme101SlhDsaColdEscape(
   coldSeed64: Uint8Array,
   account?: number,

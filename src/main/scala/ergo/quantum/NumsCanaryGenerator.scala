@@ -15,15 +15,17 @@ import java.nio.ByteBuffer
 /**
   * Zero-Fork Verifiable NUMS (Nothing-Up-My-Sleeve) Canary Box Generator (Layer 0).
   *
-  * Generates secp256k1 P2PK points whose discrete logarithms are provably unknown via deterministic
+  * Generates secp256k1 P2PK points deterministically derived without a known discrete logarithm via
   * public try-and-increment hash-to-curve:
   *   x_cand = Blake2b256(ASCII("ERGO_PQ_NUMS_CANARY_V1") || uint32_be(index) || uint32_be(counter))
   * First counter >= 0 where x_cand < p and (x_cand^3 + 7) is a quadratic residue mod p yields the
   * compressed point `0x02 || x_cand` (even y-coordinate), validated on Ergo's secp256k1 group.
   *
   * Security note:
-  *   - Full-strength NUMS canaries have genuinely unknown discrete logs; spending one on chain is an
-  *     indisputable, oracle-free proof that secp256k1 ECDLP has been broken.
+  *   - Full-strength NUMS canaries have genuinely unknown discrete logs; a verified non-rent Schnorr
+  *     spend (after ruling out statutory rent or any alternative spending path) is a strong public
+  *     signal warranting immediate readiness review. Silence gives no bound on the date of first
+  *     compromise.
   *   - Reduced-bit-strength classical cryptanalysis canaries (e.g., 64-112 bit keys) CANNOT be
   *     generated trustlessly by one party without knowing the secret; they require a multi-party
   *     ceremony or explicit disclosure as a non-blinded public benchmark.

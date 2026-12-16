@@ -595,9 +595,20 @@ class TopUpRaceAndRuleBSpec extends AnyFunSuite {
       Base16.encode(trezorSeed) == "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04"
     )
 
-    // Guard check: deriveRoot requires exact 64-byte BIP39 seed
+    // Guard check: deriveRoot requires exact 64-byte BIP39 seed; expand requires non-empty printable ASCII; experimental scheme in 100..255
     intercept[IllegalArgumentException](RuleBKeyDerivation.deriveRoot(new Array[Byte](32)))
     intercept[IllegalArgumentException](RuleBKeyDerivation.deriveHardenedChild(RuleBKeyDerivation.deriveRoot(trezorSeed), -1))
+    val dummyLeaf = new Array[Byte](32)
+    intercept[IllegalArgumentException](RuleBKeyDerivation.expand(dummyLeaf, "", 32))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.expand(dummyLeaf, "bad\nlabel", 32))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.expand(dummyLeaf, "caf\u00e9", 32))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.expand(dummyLeaf, "ok", 0))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.expand(dummyLeaf, "ok", 65))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.deriveQuantumVaultSeed(trezorSeed, scheme = 0))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.deriveQuantumVaultSeed(trezorSeed, scheme = 2))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.deriveQuantumVaultSeed(trezorSeed, scheme = 50))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.deriveQuantumVaultSeed(trezorSeed, scheme = 101))
+    intercept[IllegalArgumentException](RuleBKeyDerivation.deriveQuantumVaultSeed(trezorSeed, scheme = 256))
 
     // #5385 published Rule B vectors (empty passphrase)
     val seed = RuleBKeyDerivation.bip39Seed(mnemonic, "")

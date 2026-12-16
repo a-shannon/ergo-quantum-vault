@@ -25,10 +25,11 @@ Prior post-quantum discussions on ErgoForum (`#5369`, `#5447`) relied on 2022 sn
 ### Four Decisive Engineering Findings
 1. **At-Rest Exposure Remains `93.02%` Plain P2PK (`77.81M ERG`):** Every Ergo P2PK UTXO encodes its raw 33-byte `secp256k1` public key directly in `propositionBytes` (`0008cd<33B>`), whether or not the address has ever spent. Four years of DeFi growth shifted only `2.88` percentage points into non-protocol smart contracts.
 2. **Extreme Whale Concentration (`9,922` Keys Hold `96.69%` of P2PK):** Out of `145,091` non-empty P2PK addresses, the top **`100`** hold **`46.36%`** (`36.08M ERG`), the top **`1,000`** hold **`76.85%`** (`59.80M ERG`), and the top **`9,922`** (`>= 363.7 ERG`) hold **`96.69%`** (`75.24M ERG`). The remaining `135,169` small addresses (`93.2%` of all P2PK addresses) hold only `2.57M ERG` (`3.31%`) combined.
-3. **Critical Layer 1 Discovery (UTXO Fragmentation on `KuCoin` vs. `Gate.io`):**
-   - `Gate.io` (Rank `#1`, `5,315,682 ERG`) holds **`5,266,624 ERG` in a single UTXO box** (`22` boxes total). A fixed stateless per-box drip of `1,000 ERG/box/day` slows draining that box to **`5,267 days` (`14.4 years`)**.
-   - Rank #2 (KuCoin, 2,473,150 ERG) reportedly held 1,835 boxes. Even if all qualified, a fixed 1,000 ERG cap gives an upper bound of 1,835,000 ERG (74.2%) for the first period. Smaller boxes, cooldowns and token reserves can reduce it. The archived query sampled only 100 boxes.
-   - For an eligible ERG-only box of value v, the fixed allowance is min(v,1,000) ERG. With a 50 ERG floor, the alternative is min(v,1,000,max(50,0.01*v)) ERG. The ratio is at most 20 per box and in aggregate over the same eligible inventory. A slowdown above 20 requires different parameters, such as a 10 ERG floor. Neither figure estimates KuCoin's actual allowance.
+3. **Critical Layer 1 Discovery (UTXO Fragmentation on `KuCoin` vs. `Gate.io`, Reconciled with Layer 1 Rev 5 Lane 4):**
+   - **Historical `1,000 ERG/box/day` comparison (superseded by Rev 5):** Under an earlier fixed `1,000 ERG/box/day` cap, `Gate.io`'s single `5,266,624 ERG` box (`22` boxes total) drained in `5,267 days` (`14.4 years`), while `KuCoin`'s `1,835` reported boxes had a first-period ceiling of `1,835,000 ERG` (`74.2%`).
+   - **Current Layer 1 Rev 5 Lane 4 (`D(v) = min(v, 100 ERG, max(10 ERG, floor(v/100)))` per `725` blocks = `P_drip + W`, exact declining drain verified in `Layer1BreakGlassModelSpec` Test 4):**
+     - `Gate.io` (Rank `#1`, `5,266,624.3073 ERG` archived single box): exact declining `D(v)` takes **`52,896` periods (`~145.8` years at ~2 min/block)** (vs `52,667` periods under a constant-100 ERG lower bound).
+     - `KuCoin` (Rank `#2`, `2,473,149.6191 ERG` archived / `2,473,150 ERG` rounded, `1,835` reported boxes): applying the convex inequality `D(v) <= 10 + 0.009*v` across `1,835` boxes yields a tight first-period ceiling of **`<= 40,608.35 ERG` (`1.64%`)** even without knowing individual box sizes (the looser `100 ERG/box` cap is `<= 183,500 ERG` = `7.42%`), before smaller boxes, cooldowns, fees, and token-rent reserves reduce it further. (The archived node query sampled only 100 boxes; neither ceiling estimates KuCoin's exact live allowance without a full block-bound UTXO inventory.)
 4. **Half of All Non-Protocol Contract ERG Sits in Rosen Bridge (`49.7%`):** Across all `5,096` non-protocol smart contracts (`5.84M ERG`), Rosen Bridge contracts (`#1` Lock `2.40M`, `#4` Lock/Hot `315K`, `#6` v3 Watchers `129K`, `#9` v2 Watchers `53K`) account for **`2.90M ERG` (`49.7%`)**, followed by SigmaUSD Bank V2 (`1.58M`, `27.1%`) and Spectrum/ErgoDEX AMM pools (`660K`, `11.3%`). Even within P2S contracts, Contract `#7` (`63,335 ERG`) is a 720-block mining-reward lock containing a raw `proveDlog` pubkey, and Contract `#10` (`31,880 ERG`) is `ErgoMixer` (Sigma CDS/DHTuple, broken by Shor).
 
 ---
@@ -83,21 +84,21 @@ P2PK supply is the residual after subtracting original emission and ErgoWatch co
 
 ## 4. Top 20 P2PK Whales: Live UTXO Structure & Layer 1 Drip Stress Test
 
-Address summaries and UTXO sample statistics use the indexed node's `/blockchain/box/unspent/byAddress` and `/blockchain/transaction/byAddress` endpoints. The archived Rank #2 summary records `>=100` and a sampled maximum of `12,000.7249 ERG`. The reported 1,835-box count and 30,000 ERG largest box come from the wider observation and cannot be reproduced from that page alone. Drain times below are illustrative periods for a fixed cap, before eligibility, fees and rent reserves.
+Address summaries and UTXO sample statistics use the indexed node's `/blockchain/box/unspent/byAddress` and `/blockchain/transaction/byAddress` endpoints. The archived Rank #2 summary records `>=100` and a sampled maximum of `12,000.7249 ERG`. The reported 1,835-box count and 30,000 ERG largest box come from the wider observation and cannot be reproduced from that page alone. Drain figures below compare the **current Layer 1 Rev 5 Lane 4 formula** (`D(v) = min(v, 100 ERG, max(10 ERG, floor(v/100)))` per `725` blocks) against the **historical fixed `1,000 ERG/box/day` baseline**, before eligibility, fees, and rent reserves.
 
-| Rank | Address | Total ERG | Tag | Unspent Boxes | Max Single Box (ERG) | Total Txs | Fixed `1,000 ERG/box/day` Drain Time (Largest Box / Wallet) |
-| :---: | :--- | ---: | :--- | :---: | ---: | ---: | :--- |
-| **1** | `9iKFBBrryP...D4VykC` | `5,315,682` | **`gate`** | `22` | `5,266,624` | `84,150` | **`5,267 days` (`14.4 yrs`)** |
-| **2** | `9how9k2dp6...1eHxWs` | `2,473,150` | **`kucoin`** | `1,835` reported | `30,000` reported | `461,229` | First-period ceiling `1.835M ERG` (74.2%) |
-| **3** | `9fpUtN7d22...aBar1Z` | `1,490,550` | **`kucoin`** | `227` reported | `12,038` sampled | `22,081` | First-period ceiling `227,000 ERG` |
-| **4** | `9fNFeYEeP9...Nd2oY4` | `1,000,006` | Cold whale | `11` | `920,000` | `15` | `921 days` (`2.5 yrs`) |
-| **5** | `9hUhEkUXJW...9PKQ27` | `910,001` | Cold whale | `10` | `810,001` | `11` | `811 days` (`2.2 yrs`) |
-| **6** | `9etDbVVWiZ...xfSejf` | `894,942` | Active whale | `5` | `653,730` | `9,479` | `654 days` |
-| **7** | `9hXUYMuuSn...rpopiZ` | `859,994` | Whale | `28` | `602,365` | `371` | `603 days` |
-| **8** | `9heprrYLa5...DW61rC` | `800,002` | Cold whale | `7` | `400,001` | `14` | `401 days` |
-| **9** | `9iNkvM5rCJ...ywZRzS` | `752,488` | Single-tx cold | `1` | `752,488` | `1` | `753 days` |
-| **10** | `9heCed7HKo...VQEod2` | `685,530` | Active single-box | `1` | `685,530` | `10,155` | `686 days` |
-| **11-20** | `9etajWETQa...` .. `9hhQwN2Ku8...` | `4,760,626` | 10 whales (`2..26` boxes each) | `2..26` | `313,227..583,254` | `42..2,146` | `314..584 days` each |
+| Rank | Address | Total ERG | Tag | Unspent Boxes | Max Single Box (ERG) | Total Txs | Layer 1 Rev 5 Lane 4 (Exact Declining `D(v)` / `725` blks) | Historical `1,000 ERG/box/day` Baseline |
+| :---: | :--- | ---: | :--- | :---: | ---: | ---: | :--- | :--- |
+| **1** | `9iKFBBrryP...D4VykC` | `5,315,682` | **`gate`** | `22` | `5,266,624` | `84,150` | **`52,896` periods (`145.8 yrs`)** | `5,267 days` (`14.4 yrs`) |
+| **2** | `9how9k2dp6...1eHxWs` | `2,473,150` | **`kucoin`** | `1,835` reported | `30,000` reported | `461,229` | First-period ceiling **`<= 40,608.35 ERG` (`1.64%`)** convex (loose `100 ERG/box`: `<= 183,500 ERG`, `7.42%`) | First-period ceiling `1.835M ERG` (`74.2%`) |
+| **3** | `9fpUtN7d22...aBar1Z` | `1,490,550` | **`kucoin`** | `227` reported | `12,038` sampled | `22,081` | First-period ceiling **`<= 15,684.95 ERG` (`1.05%`)** convex (loose `100 ERG/box`: `<= 22,700 ERG`, `1.52%`) | First-period ceiling `227,000 ERG` |
+| **4** | `9fNFeYEeP9...Nd2oY4` | `1,000,006` | Cold whale | `11` | `920,000` | `15` | `9,430` periods (`26.0 yrs`) | `921 days` (`2.5 yrs`) |
+| **5** | `9hUhEkUXJW...9PKQ27` | `910,001` | Cold whale | `10` | `810,001` | `11` | `8,330` periods (`23.0 yrs`) | `811 days` (`2.2 yrs`) |
+| **6** | `9etDbVVWiZ...xfSejf` | `894,942` | Active whale | `5` | `653,730` | `9,479` | `6,767` periods (`18.7 yrs`) | `654 days` |
+| **7** | `9hXUYMuuSn...rpopiZ` | `859,994` | Whale | `28` | `602,365` | `371` | `6,253` periods (`17.2 yrs`) | `603 days` |
+| **8** | `9heprrYLa5...DW61rC` | `800,002` | Cold whale | `7` | `400,001` | `14` | `4,230` periods (`11.7 yrs`) | `401 days` |
+| **9** | `9iNkvM5rCJ...ywZRzS` | `752,488` | Single-tx cold | `1` | `752,488` | `1` | `7,754` periods (`21.4 yrs`) | `753 days` |
+| **10** | `9heCed7HKo...VQEod2` | `685,530` | Active single-box | `1` | `685,530` | `10,155` | `7,085` periods (`19.5 yrs`) | `686 days` |
+| **11-20** | `9etajWETQa...` .. `9hhQwN2Ku8...` | `4,760,626` | 10 whales (`2..26` boxes each) | `2..26` | `313,227..583,254` | `42..2,146` | `3,362..6,062` periods (`9.3..16.7 yrs`) | `314..584 days` each |
 
 **Tracked CEX Omnibus Breakdown (`29` tracked addresses in ErgoWatch = `9,500,665 ERG` / `12.21%` of P2PK):**
 - `Gate.io`: `5,315,691 ERG` (`6.83%` of P2PK)

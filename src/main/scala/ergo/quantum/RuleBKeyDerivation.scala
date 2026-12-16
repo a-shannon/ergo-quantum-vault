@@ -97,17 +97,20 @@ object RuleBKeyDerivation {
     deriveHardenedChild(k4, index).key
   }
 
-  /** `expand(leaf, label, n) = HMAC-SHA512(leaf, label)[0..n]` for `1 <= n <= 64`. */
+  /** `expand(leaf, label, n) = HMAC-SHA512(leaf, label)[0..n]` for `1 <= n <= 64` and non-empty printable ASCII label (`0x20..0x7E`). */
   def expand(leaf: Array[Byte], label: String, n: Int): Array[Byte] = {
     require(leaf.length == 32, s"Expected 32-byte leaf, got ${leaf.length}")
+    require(label != null && label.nonEmpty, "expand label must be non-empty printable ASCII")
+    require(label.forall(c => c >= 0x20 && c <= 0x7e), "expand label must contain only printable ASCII (0x20..0x7E)")
     require(n >= 1 && n <= 64, s"expand length n must be in 1..64, got $n")
-    val out = hmacSha512(leaf, label.getBytes(StandardCharsets.UTF_8))
+    val out = hmacSha512(leaf, label.getBytes(StandardCharsets.US_ASCII))
     java.util.Arrays.copyOf(out, n)
   }
 
   /**
-    * Adapter for `ergo-quantum-vault` XMSS trees: derives a deterministic 32-byte master seed
-    * from an EIP-3 BIP39 seed under a non-colliding provisional scheme slot (default 100).
+    * Adapter for `ergo-quantum-vault` stateful XMSS trees: derives a deterministic 32-byte master seed
+    * from an EIP-3 BIP39 seed under an unallocated experimental scheme slot (`100` or `102..255`;
+    * explicitly excludes `101`, which is allocated to experimental Stateless Hybrid SLH-DSA).
     */
   def deriveQuantumVaultSeed(
       bip39Seed: Array[Byte],
@@ -115,7 +118,10 @@ object RuleBKeyDerivation {
       vaultIndex: Int = 0,
       scheme: Int = ProvisionalQuantumVaultScheme
   ): Array[Byte] = {
-    require(scheme < 1 || scheme > 3, "Reserved Rule B scheme")
+    require(
+      scheme == ProvisionalQuantumVaultScheme || (scheme >= 102 && scheme <= 255),
+      s"Experimental stateful vault Rule B scheme must be 100 or 102..255 (101 is allocated to Hybrid SLH-DSA), got $scheme"
+    )
     deriveLeaf(bip39Seed, account = account, scheme = scheme, use = 0, index = vaultIndex)
   }
 

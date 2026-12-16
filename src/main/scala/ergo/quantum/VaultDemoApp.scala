@@ -42,15 +42,19 @@ object VaultDemoApp {
       case "keygen"               => runKeygen(args.drop(1))
       case "verify-backup"        => runVerifyBackup(args.drop(1))
       case "node-parity"          => runNodeParity(args.drop(1))
-      case "export-vectors"        => runExportVectors()
-      case "export-rule-b-vectors" => runExportRuleBVectors()
-      case "export-js-tx-fixture"  => runExportJsTxFixture(args.drop(1))
-      case "verify-js-tx"          => runVerifyJsTx(args.drop(1))
-      case "print-audit-templates" => runPrintAuditTemplates()
-      case "bench-slhdsa-node"     => runBenchSlhDsaNode(args.drop(1))
+      case "export-vectors"              => runExportVectors()
+      case "export-rule-b-vectors"       => runExportRuleBVectors()
+      case "export-slhdsa-spend-vectors" => println(SlhDsaSpendVectors.exportVectorsJson())
+      case "export-js-tx-fixture"        => runExportJsTxFixture(args.drop(1))
+      case "verify-js-tx"                => runVerifyJsTx(args.drop(1))
+      case "verify-js-slhdsa-tx"         =>
+        if (args.length < 2) { System.err.println("Usage: verify-js-slhdsa-tx <bundle.json>"); sys.exit(1) }
+        SlhDsaSpendVectors.verifyJsBundle(args(1))
+      case "print-audit-templates"       => runPrintAuditTemplates()
+      case "bench-slhdsa-node"           => runBenchSlhDsaNode(args.drop(1))
       case other =>
         System.err.println(s"Unknown command: $other")
-        System.err.println("Usage: sbt \"run [demo | keygen | verify-backup | node-parity | export-vectors | export-rule-b-vectors | export-js-tx-fixture | verify-js-tx | print-audit-templates | bench-slhdsa-node [--quick] [--json]]\"")
+        System.err.println("Usage: sbt \"run [demo | keygen | verify-backup | node-parity | export-vectors | export-rule-b-vectors | export-slhdsa-spend-vectors | export-js-tx-fixture | verify-js-tx | verify-js-slhdsa-tx | print-audit-templates | bench-slhdsa-node [--quick] [--json]]\"")
         sys.exit(1)
     }
   }

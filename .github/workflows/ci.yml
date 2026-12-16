@@ -53,7 +53,13 @@ jobs:
           node-version: '22'
 
       - name: Run Scala tests and regenerate SLH-DSA observations
-        run: sbt test
+        id: scala_test
+        run: |
+          set -o pipefail
+          sbt test | tee /tmp/ci-sbt-test.log
+          SCALA_TESTS=$(sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' /tmp/ci-sbt-test.log | grep -Eo 'Total number of tests run: [0-9]+' | tail -n 1 | awk '{print $NF}')
+          test -n "$SCALA_TESTS"
+          echo "scala_tests=$SCALA_TESTS" >> "$GITHUB_OUTPUT"
 
       - name: Check the SLH-DSA core and vault policy proofs and replay the Sigma projections
         working-directory: formal
@@ -98,10 +104,26 @@ jobs:
           node scripts/verify-rule-b-vectors.mjs docs/rule-b-test-vectors.json /tmp/ci-rule-b.json
 
       - name: Verify Rule B wallet import SDK (schemes 1, 2, 3, 100, 101 + frozen stateless SLH-DSA templates + browser HD parity)
-        run: node scripts/test-rule-b-sdk.mjs
+        id: rule_b_sdk
+        run: |
+          set -o pipefail
+          node scripts/test-rule-b-sdk.mjs | tee /tmp/ci-rule-b-sdk.log
+          RULE_B_NEG=$(grep -Eo 'negativeCases=[0-9]+' /tmp/ci-rule-b-sdk.log | tail -n 1 | cut -d= -f2)
+          test -n "$RULE_B_NEG"
+          echo "rule_b_neg=$RULE_B_NEG" >> "$GITHUB_OUTPUT"
 
       - name: Run Rule B / EIP-0055 10-address stateless SLH-DSA HD CLI demo (two independent processes + browser parity)
         run: node scripts/demo-rule-b-hd-slhdsa.mjs
+
+      - name: Verify Pure-JS SLH-DSA-SHA2-128s wallet SDK (NIST ACVP, spend vectors & JS -> Scala SigmaPropVerifier)
+        run: |
+          sbt --error "run export-slhdsa-spend-vectors" > /tmp/ci-slhdsa-spend-vectors.json
+          node -e "const fs=require('fs'); const a=JSON.parse(fs.readFileSync('docs/slhdsa-spend-vectors-v1.json','utf8')); const raw=fs.readFileSync('/tmp/ci-slhdsa-spend-vectors.json','utf8'); const start=raw.indexOf('{'); const end=raw.lastIndexOf('}'); if (start < 0 || end < start) { console.error('Missing JSON object in /tmp/ci-slhdsa-spend-vectors.json'); process.exit(1); } const b=JSON.parse(raw.slice(start, end + 1)); if (JSON.stringify(a) !== JSON.stringify(b)) { console.error('Spend vector JSON drift vs committed docs/slhdsa-spend-vectors-v1.json'); process.exit(1); } console.log('SLHDSA_SPEND_VECTORS_PARITY=EXACT');"
+          node scripts/verify-slhdsa-wallet-sdk.mjs --emit-bundle /tmp/ci-js-slhdsa.json
+          sbt --error "run verify-js-slhdsa-tx /tmp/ci-js-slhdsa.json"
+
+      - name: Verify documentation links, explorer txIds, live counts, typography, and hygiene
+        run: node scripts/check-docs-consistency.mjs --scala-tests "${{ steps.scala_test.outputs.scala_tests }}" --rule-b-negatives "${{ steps.rule_b_sdk.outputs.rule_b_neg }}"
 
       - name: Smoke-test community SLH-DSA-SHA2-128s node benchmark CLI (Discourse + Locale.ROOT JSON + forked benchSlhDsa flag forwarding)
         run: |

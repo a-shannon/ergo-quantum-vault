@@ -142,13 +142,18 @@ async function main() {
     seed64: seed1,
   });
   assert.equal(stubFullRes.ok, true, stubFullRes.reason || "");
+  assert.equal(stubFullRes.authenticated, true);
+  assert.equal(stubFullRes.displayAddressAllowed, true);
   assert.equal(stubFullRes.scope, "section-5-full-authenticated");
   assert.equal(stubFullRes.seedVerified, true);
+  assert.equal(stubFullRes.coldSeedVerified, false);
   assert.equal(stubFullRes.p2sAddress, stubDerived.mainnetP2s);
   assert.equal(stubFullRes.stubErgoTreeHex, reconstructedStubHex);
 
   const stubBindOnly = verifyDescriptorImportV1(stubDesc, { seed64: seed1 });
   assert.equal(stubBindOnly.ok, true);
+  assert.equal(stubBindOnly.authenticated, false);
+  assert.equal(stubBindOnly.displayAddressAllowed, false);
   assert.equal(stubBindOnly.scope, "section-5-stub-binding-only");
   assert.equal(stubBindOnly.seedVerified, true);
 
@@ -437,7 +442,7 @@ async function main() {
     assert.equal(hybMissingClassical.ok, true);
     assert.equal(hybMissingClassical.scope, "section-5-stub-binding-only");
 
-    // Full wallet authentication requires seed64 + expectedNetwork + expectedClassicalPkHex + expectedEscapePqPkHashHex
+    // Full wallet authentication via expectedEscapePqPkHashHex OR direct coldSeed64 verification
     const hybFull = verifyDescriptorImportV1(hybDesc, {
       expectedNetwork: net,
       expectedClassicalPkHex: PINNED_608_VECTORS.hybrid.classicalPkHex,
@@ -445,10 +450,27 @@ async function main() {
       seed64: seed1,
     });
     assert.equal(hybFull.ok, true, hybFull.reason || "");
+    assert.equal(hybFull.authenticated, true);
+    assert.equal(hybFull.displayAddressAllowed, true);
     assert.equal(hybFull.scope, "section-5-full-authenticated");
     assert.equal(hybFull.seedVerified, true);
+    assert.equal(hybFull.coldSeedVerified, false);
     assert.equal(hybFull.stubErgoTreeHex, PINNED_SCHEME101_VECTORS[net].stub);
     assert.equal(hybFull.p2sAddress, PINNED_SCHEME101_VECTORS[net].p2s);
+
+    const hybFullColdSeed = verifyDescriptorImportV1(hybDesc, {
+      expectedNetwork: net,
+      expectedClassicalPkHex: PINNED_608_VECTORS.hybrid.classicalPkHex,
+      seed64: seed1,
+      coldSeed64: coldSeed,
+    });
+    assert.equal(hybFullColdSeed.ok, true, hybFullColdSeed.reason || "");
+    assert.equal(hybFullColdSeed.authenticated, true);
+    assert.equal(hybFullColdSeed.displayAddressAllowed, true);
+    assert.equal(hybFullColdSeed.scope, "section-5-full-authenticated");
+    assert.equal(hybFullColdSeed.seedVerified, true);
+    assert.equal(hybFullColdSeed.coldSeedVerified, true);
+    assert.equal(hybFullColdSeed.p2sAddress, PINNED_SCHEME101_VECTORS[net].p2s);
   }
 
   // 8c. Negative guards on Scheme 2 & Scheme 101 (explicit custody, BIP-32 path, varId=7, inline rejection, swapped keys, AST smuggling)
@@ -477,6 +499,9 @@ async function main() {
   expectFail(verifyDescriptorImportV1(validHyb, { expectedNetwork: "mainnet", expectedEscapePqPkHashHex: "ff".repeat(32), seed64: seed1 }), "hyb expectedEscapePqPkHashHex mismatch");
   expectFail(verifyDescriptorImportV1(validPure, { expectedClassicalPkHex: generatorG }), "expectedClassicalPkHex on non-101");
   expectFail(verifyDescriptorImportV1(validPure, { expectedEscapePqPkHashHex: coldEscHashHex }), "expectedEscapePqPkHashHex on non-101");
+  expectFail(verifyDescriptorImportV1(validPure, { coldSeed64: coldSeed }), "coldSeed64 on non-101");
+  expectFail(verifyDescriptorImportV1(validHyb, { expectedNetwork: "mainnet", expectedClassicalPkHex: generatorG, seed64: seed1, coldSeed64: seed1 }), "coldSeed64 identical to hot seed64");
+  expectFail(verifyDescriptorImportV1(validHyb, { expectedNetwork: "mainnet", expectedClassicalPkHex: generatorG, seed64: seed1, coldSeed64: wrongSeed }), "wrong coldSeed64");
 
   // 8d. Smuggled AST / Probe P1b, P1c, P3, P4b: MUST fail closed even WITHOUT seed64 and WITH seed64!
   const evilAstHex = "d10101";
@@ -537,6 +562,9 @@ async function main() {
   const brRoot = browserHd.deriveRoot(browserHd.bip39Seed(set1.mnemonic, set1.passphrase));
   assert.equal(browserHd.toHex(brRoot.key), set1.rootKeyHex);
   assert.equal(browserHd.toHex(brRoot.chainCode), set1.rootChainCodeHex);
+  expectThrows(() => browserHd.expand(brRoot.key, "", 32), "browserHd expand empty label");
+  expectThrows(() => browserHd.expand(brRoot.key, "bad\nlabel", 32), "browserHd expand control char");
+  expectThrows(() => browserHd.buildStatelessSlhDsaPureAstHex("aa".repeat(16), "mainnet"), "browserHd short primaryPqPkHex");
   // 9c. Exact pinned ergo-6.0.8.jar Pure Scheme 2 mainnet & testnet stub/P2S parity
   const brSeed1 = browserHd.bip39Seed(set1.mnemonic, set1.passphrase);
   for (const net of ["mainnet", "testnet"]) {
@@ -548,6 +576,106 @@ async function main() {
   }
   // 9d. Full 10-address generate/restore equivalence + deterministic Blake2b-256 batch fingerprint + fail-closed tamper probes
   const genBatch = browserHd.deriveScheme2SlhDsaBatch(browserHd.PUBLIC_TEST_MNEMONIC, { count: 10, network: "mainnet" });
+  assert.equal("bip39SeedHex" in genBatch, false, "deriveScheme2SlhDsaBatch must not leak raw bip39SeedHex");
+  for (const item of genBatch.items) {
+    for (const secretKey of ["leafHex", "leafHexes", "leaf", "seed48Hex", "skSeedHex", "skPrfHex", "secretHex", "vaultSeedHex", "bip39SeedHex"]) {
+      assert.equal(secretKey in item, false, `Browser HD address item must not expose secret field ${secretKey}`);
+    }
+  }
+  // Empty / whitespace-only mnemonic must be rejected in BOTH Node and Browser BIP39 derivation (parity with Scala)
+  assert.throws(() => bip39Seed("", ""), /must not be empty/);
+  assert.throws(() => bip39Seed("   ", ""), /must not be empty/);
+  assert.throws(() => browserHd.bip39Seed("", ""), /must not be empty/);
+  negativeCases += 3;
+
+  // Single-seed Hybrid Scheme 101 custody MUST be rejected even when coldSeed64 is NOT passed
+  const singleSeedHybPrimary = deriveScheme101SlhDsaPrimary(seed1, 0, 0);
+  const singleSeedHybBadEscape = deriveScheme101SlhDsaColdEscape(seed1, 0, 0);
+  const singleSeedHybDesc = buildStatelessSlhDsaHybridStubDescriptor(
+    generatorG,
+    singleSeedHybPrimary.publicKeyHex,
+    singleSeedHybBadEscape.publicKeyHashHex,
+    { network: "mainnet", account: 0, index: 0, escapeKeyCustody: "separate-cold-seed" }
+  );
+  const singleSeedRes = verifyDescriptorImportV1(singleSeedHybDesc, {
+    expectedNetwork: "mainnet",
+    seed64: seed1,
+    expectedClassicalPkHex: generatorG,
+    expectedEscapePqPkHashHex: singleSeedHybBadEscape.publicKeyHashHex,
+  });
+  expectFail(
+    singleSeedRes,
+    "single-seed Hybrid Scheme 101 custody detected via hot seed64 negative derivation"
+  );
+  assert.match(singleSeedRes.reason || "", /hot seed64 cold-escape path/);
+
+  // Pre-activation Layer 2 native SLH-DSA (`ergo-slhdsa-native-v1` / ErgoTree v4+ `0xBA`) MUST fail closed
+  // regardless of descriptor label, case, schemeId, or hash-only import, unless nativeSlhDsaActivated=true!
+  const dummyV4InlineTreeHex = "14010100d17300"; // header 0x14 => treeVersion = (0x14 & 0x07) = 4
+  const dummyV4InlineHashHex = pq.toHex(pq.blake2b256(fromHexStrict(dummyV4InlineTreeHex)));
+  const nativeV4Desc = {
+    ...s2Desc,
+    expectedErgoTreeHashHex: dummyV4InlineHashHex,
+    schemeParams: { vaultType: "stateless-slhdsa-native", templateId: "ergo-slhdsa-native-v1" },
+  };
+  const nativePreActRes = verifyDescriptorImportV1(nativeV4Desc, {
+    expectedErgoTreeHex: dummyV4InlineTreeHex,
+    seed64: seed1,
+  });
+  expectFail(nativePreActRes, "pre-activation ergo-slhdsa-native-v1 refused without nativeSlhDsaActivated=true");
+  assert.match(nativePreActRes.reason || "", /pre-activation.*0xBA/i);
+
+  // Bypass 1: Unlabeled inline Scheme 2 carrying a v4 ErgoTree header MUST fail closed pre-activation
+  const unlabeledV4Desc = { ...s2Desc, expectedErgoTreeHashHex: dummyV4InlineHashHex };
+  const unlabeledV4Res = verifyDescriptorImportV1(unlabeledV4Desc, {
+    expectedErgoTreeHex: dummyV4InlineTreeHex,
+    seed64: seed1,
+  });
+  expectFail(unlabeledV4Res, "unlabeled inline Scheme 2 with ErgoTree v4 header refused pre-activation");
+  assert.match(unlabeledV4Res.reason || "", /ErgoTree v4/i);
+
+  // Bypass 2: Mixed-case native templateId label MUST fail closed pre-activation
+  const mixedCaseNativeDesc = {
+    ...s2Desc,
+    schemeParams: { vaultType: "Stateless-SLHDSA-Native", templateId: "Ergo-SLHDSA-Native-V1" },
+  };
+  const mixedCaseRes = verifyDescriptorImportV1(mixedCaseNativeDesc, {
+    expectedErgoTreeHex: dummyInlineTreeHex,
+    seed64: seed1,
+  });
+  expectFail(mixedCaseRes, "mixed-case native label refused pre-activation");
+  assert.match(mixedCaseRes.reason || "", /pre-activation.*0xBA/i);
+
+  // Bypass 3: Experimental schemeId 102 with native label / v4 header MUST fail closed pre-activation
+  const scheme102V4Desc = {
+    ...s2Desc,
+    schemeId: 102,
+    expectedErgoTreeHashHex: dummyV4InlineHashHex,
+    schemeParams: { templateId: "ergo-slhdsa-native-v1" },
+  };
+  const scheme102Res = verifyDescriptorImportV1(scheme102V4Desc, {
+    expectedErgoTreeHex: dummyV4InlineTreeHex,
+  });
+  expectFail(scheme102Res, "schemeId 102 native/v4 refused pre-activation");
+  assert.match(scheme102Res.reason || "", /pre-activation.*0xBA/i);
+
+  // Bypass 4: Hash-only inline Scheme 2 import (header version uninspectable) MUST fail closed pre-activation
+  const hashOnlyS2Res = verifyDescriptorImportV1(unlabeledV4Desc, {
+    expectedErgoTreeHashHex: dummyV4InlineHashHex,
+    seed64: seed1,
+  });
+  expectFail(hashOnlyS2Res, "hash-only inline Scheme 2 refused pre-activation");
+  assert.match(hashOnlyS2Res.reason || "", /expectedErgoTreeHex/i);
+
+  // Explicit opt-in after Layer 2 activation authorizes the verified v4 descriptor cleanly
+  const nativePostActRes = verifyDescriptorImportV1(nativeV4Desc, {
+    expectedErgoTreeHex: dummyV4InlineTreeHex,
+    seed64: seed1,
+    nativeSlhDsaActivated: true,
+  });
+  assert.equal(nativePostActRes.ok, true);
+  assert.equal(nativePostActRes.authenticated, true);
+  assert.equal(nativePostActRes.displayAddressAllowed, true);
   const rstBatch = browserHd.deriveScheme2SlhDsaBatch(browserHd.PUBLIC_TEST_MNEMONIC, { count: 10, network: "mainnet" });
   const eqOk = browserHd.verifyRestoreEquivalence(genBatch.items, rstBatch.items);
   assert.equal(eqOk.ok, true);

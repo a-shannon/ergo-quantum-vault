@@ -1,13 +1,14 @@
 package ergo.quantum
 
-import org.ergoplatform.ErgoAddressEncoder
+import org.ergoplatform.{ErgoAddressEncoder, ErgoBox, ErgoBoxCandidate, UnsignedErgoLikeTransaction, UnsignedInput}
 import scorex.crypto.hash.Blake2b256
 import scorex.util.encode.Base16
 import sigma.VersionContext
-import sigma.ast.ErgoTree
+import sigma.ast.{ErgoTree, SSigmaProp}
 import sigma.crypto.CryptoConstants
-import sigma.data.ProveDlog
-import sigma.serialization.GroupElementSerializer
+import sigma.data.{CSigmaProp, ProveDlog, SigmaBoolean}
+import sigma.interpreter.ContextExtension
+import sigma.serialization.{DataSerializer, GroupElementSerializer, SigmaSerializer}
 
 import java.math.BigInteger
 import java.nio.ByteBuffer
@@ -79,7 +80,7 @@ object TurnstileSeedWitness {
   final val MainnetBlocksPerDay: Int        = 720
   final val DefaultP2PRelayCapBytes: Int    = 98_304 // 96 KiB unchanged P2P relay
   final val Eip0045ChunkMaxBytes: Int       = 65_535
-  final val ZiskStirExpectedProofBytes: Int = 249_856 // 244.00 KiB expected
+  final val ZiskStirExpectedProofBytes: Int = 249_856 // 244.00 KiB scenario modeling assumption (EIP-0045 observed: 249,280 B)
   final val ZiskStirAtMostProofBytes: Int   = 299_712 // 292.69 KiB bare wire AtMost (5 chunks)
 
   private val Bip32SeedKey: Array[Byte] = "Bitcoin seed".getBytes(StandardCharsets.US_ASCII)
@@ -384,10 +385,16 @@ object TurnstileSeedWitness {
   }
 
   /**
-    * Constructs the non-circular stripped transaction preimage for `recoveryDigest` by dropping
-    * designated proof-chunk and Lane 3 credential `ContextExtension` variable slots (Rev 5
-    * Section 4.4: "Exclude proof and tag bytes from their own preimage") while retaining every
-    * non-excluded extension variable, input box ID, data input, output, fee, and token multiset.
+    * Constructs a proposed non-circular stripped transaction preimage for `recoveryDigest` by
+    * dropping designated proof-chunk and Lane 3 credential `ContextExtension` variable slots
+    * (Rev 5 Section 4.4: "Exclude proof and tag bytes from their own preimage") while retaining
+    * every non-excluded extension variable, input box ID, data input, output, fee, and token multiset.
+    *
+    * Proposed serialization deviation relative to legacy Ergo `bytesToSign`: wraps an explicit
+    * domain tag `ERGO_L1_STRIPPED_TX_V1` around the extension-free unsigned body plus canonical
+    * sorted non-excluded extension entries (`u32be` counts and byte lengths). A consensus-frozen
+    * Layer 1 implementation must either standardize this wrapper or serialize directly through
+    * Ergo's legacy `UnsignedErgoLikeTransactionSerializer` with excluded extension slots stripped.
     */
   def encodeStrippedTxPreimage(
       baseUnsignedBodyWithoutExtensions: Array[Byte],
@@ -557,6 +564,168 @@ object TurnstileSeedWitness {
       i += 1
     }
     Right(())
+  }
+
+  /** Canonical Sigma v6 `SigmaBoolean` serializer (34 bytes `0xcd || pk33` for `ProveDlog`). */
+  def serializeReducedSigmaBoolean(sb: SigmaBoolean): Array[Byte] = {
+    val w = SigmaSerializer.startWriter()
+    DataSerializer.serialize[SSigmaProp.type](CSigmaProp(sb), SSigmaProp, w)
+    w.toBytes
+  }
+
+  /**
+    * Full Rev 5 Section 4.1 / 4.4 Lane 3 transaction binding check: verifies 1-to-1 pubkey/pathCommit
+    * authority binding, exact 34-byte serialized reduced `SigmaBoolean` (`ProveDlog`) hashing in each
+    * `InputAuthRecord`, canonical 40-byte `destSpecHash || u64be(feeDebit)` allocations, per-input
+    * `maxFeePpm` and whole-tx `maxTxFeeNanoErg` caps, total fee conservation, and exact sweep-output
+    * destination script + value agreement against the real transaction outputs.
+    */
+  def verifyAuthorityAndDestinationBindings(
+      pub: Lane3PublicStatement,
+      coveredInputPropositions: Vector[Array[Byte]],
+      coveredInputValuesNano: Vector[Long],
+      authorityLeaves: Vector[Lane3AuthorityLeaf],
+      inputRecords: Seq[Layer1BreakGlassModel.InputAuthRecord],
+      expectedDestSpec: Layer1BreakGlassModel.DestSpec,
+      sweepOutput: ErgoBoxCandidate,
+      feeOutput: ErgoBoxCandidate
+  ): Either[String, Unit] = {
+    verifyAuthorityBindings(pub, coveredInputPropositions, authorityLeaves).left.foreach(err => return Left(err))
+    if (coveredInputValuesNano == null || coveredInputValuesNano.size != pub.leaves.size) {
+      return Left("coveredInputValuesNano count mismatch")
+    }
+    if (inputRecords == null || inputRecords.size != pub.leaves.size) {
+      return Left("inputRecords count mismatch")
+    }
+    if (expectedDestSpec == null || sweepOutput == null || feeOutput == null) {
+      return Left("Null destination spec or output candidate")
+    }
+    val expectedDestHash = expectedDestSpec.destSpecHash
+    var totalInputNano = BigInt(0)
+    var totalFeeDebitNano = BigInt(0)
+    var i = 0
+    while (i < pub.leaves.size) {
+      val rec = inputRecords(i)
+      val auth = authorityLeaves(i)
+      val inVal = coveredInputValuesNano(i)
+      if (inVal <= 0L) return Left(s"Non-positive input value at index $i")
+      totalInputNano += BigInt(inVal)
+      if (totalInputNano > BigInt(Long.MaxValue)) return Left("Aggregate input value exceeds signed 64-bit Long.MaxValue")
+      if (rec.inputIndex != i || rec.inputRole != 1.toByte) {
+        return Left(s"Unexpected inputIndex/inputRole in InputAuthRecord $i")
+      }
+      val reducedSigma34 = serializeReducedSigmaBoolean(
+        ProveDlog(GroupElementSerializer.fromBytes(pub.leaves(i).compressedPk))
+      )
+      if (reducedSigma34.length != 34) {
+        return Left(s"Expected 34-byte serialized reduced ProveDlog, got ${reducedSigma34.length}")
+      }
+      val expectedReducedHash = Blake2b256.hash(reducedSigma34)
+      if (!MessageDigest.isEqual(rec.reducedSigmaHash32, expectedReducedHash)) {
+        return Left(s"InputAuthRecord $i reducedSigmaHash32 does not match Blake2b256(34-byte ProveDlog)")
+      }
+      if (rec.leaves.size != 1 || rec.leaves.head.lane != 3.toByte) {
+        return Left(s"InputAuthRecord $i must declare a single Lane 3 authority leaf")
+      }
+      val expectedAuthBytes = auth.encodeRev5Leaf.fold(err => return Left(err), identity)
+      if (!MessageDigest.isEqual(rec.leaves.head.authority, expectedAuthBytes)) {
+        return Left(s"InputAuthRecord $i authority bytes do not match authorityLeaves($i)")
+      }
+      if (!MessageDigest.isEqual(auth.destSpecHash32, expectedDestHash)) {
+        return Left(s"Authority leaf $i destSpecHash32 does not match expectedDestSpec")
+      }
+      if (rec.allocation == null || rec.allocation.length != 40) {
+        return Left(s"InputAuthRecord $i allocation must be 40 bytes (destSpecHash || u64be(feeDebit))")
+      }
+      val allocDestHash = Arrays.copyOfRange(rec.allocation, 0, 32)
+      if (!MessageDigest.isEqual(allocDestHash, expectedDestHash)) {
+        return Left(s"InputAuthRecord $i allocation destSpecHash mismatch")
+      }
+      val feeDebit = ByteBuffer.wrap(rec.allocation, 32, 8).getLong
+      val maxPerInputPpmFee = (BigInt(inVal) * BigInt(expectedDestSpec.maxFeePpm)) / BigInt(1_000_000L)
+      if (feeDebit < 0L || feeDebit > inVal || BigInt(feeDebit) > maxPerInputPpmFee) {
+        return Left(s"InputAuthRecord $i feeDebit ($feeDebit) violates per-input balance or maxFeePpm bound ($maxPerInputPpmFee)")
+      }
+      totalFeeDebitNano += BigInt(feeDebit)
+      if (totalFeeDebitNano > BigInt(Long.MaxValue)) return Left("Aggregate feeDebit exceeds signed 64-bit Long.MaxValue")
+      i += 1
+    }
+    if (!MessageDigest.isEqual(feeOutput.ergoTree.bytes, QuantumVaultContracts.CanonicalMinerFeeErgoTree.bytes)) {
+      return Left("Fee output does not use canonical Ergo miner fee ErgoTree (Rev 5 Section 4.2)")
+    }
+    if (feeOutput.additionalTokens.nonEmpty) {
+      return Left("Fee output must be token-free (Rev 5 Section 4.2)")
+    }
+    if (totalFeeDebitNano != BigInt(feeOutput.value)) {
+      return Left(s"Sum of allocation feeDebits ($totalFeeDebitNano) does not equal feeOutput.value (${feeOutput.value})")
+    }
+    if (totalFeeDebitNano > BigInt(expectedDestSpec.maxTxFeeNanoErg)) {
+      return Left(s"Total fee ($totalFeeDebitNano) exceeds DestSpec.maxTxFeeNanoErg (${expectedDestSpec.maxTxFeeNanoErg})")
+    }
+    val maxPpmFee = (totalInputNano * BigInt(expectedDestSpec.maxFeePpm)) / BigInt(1_000_000L)
+    if (totalFeeDebitNano > maxPpmFee) {
+      return Left(s"Total fee ($totalFeeDebitNano) exceeds DestSpec.maxFeePpm bound ($maxPpmFee)")
+    }
+    if (!MessageDigest.isEqual(sweepOutput.ergoTree.bytes, expectedDestSpec.propositionBytes)) {
+      return Left("Sweep output propositionBytes do not match expectedDestSpec.propositionBytes (output redirection)")
+    }
+    val expectedSweepVal = totalInputNano - totalFeeDebitNano
+    if (expectedSweepVal <= 0 || expectedSweepVal > BigInt(Long.MaxValue) || BigInt(sweepOutput.value) != expectedSweepVal) {
+      return Left(s"Sweep output value (${sweepOutput.value}) does not match totalInputNano - fee ($expectedSweepVal)")
+    }
+    Right(())
+  }
+
+  /**
+    * Combined end-to-end Rev 5 Section 4.1/4.2/4.4 Lane 3 sweep verifier:
+    *   1. Recomputes the exact stripped unsigned transaction preimage from the real `ErgoBox` inputs
+    *      and `ErgoBoxCandidate` outputs (excluding only `excludedProofSlots`).
+    *   2. Recomputes `canonicalAuthRecord` and `recoveryDigest` and asserts bit-exact equality with
+    *      `pub.recoveryDigest` (preventing inconsistent tx-context vs statement verification).
+    *   3. Runs `verifyAuthorityAndDestinationBindings` (1-to-1 pubkey/pathCommit, 34-byte reduced
+    *      `SigmaBoolean`, 40-byte canonical allocations, checked BigInt sums, canonical token-free
+    *      fee output, fee caps, and sweep output script/value agreement).
+    *   4. Runs `verifyLane3BatchOracle(pub, wit)` confirming the seed witness & `authTag`.
+    */
+  def verifyCompleteLane3SweepTransaction(
+      networkPrefix: Byte,
+      genesisHeaderId32: Array[Byte],
+      pub: Lane3PublicStatement,
+      wit: Lane3PrivateWitness,
+      coveredInputs: Vector[ErgoBox],
+      inputExtensions: Vector[Vector[ContextVarEntry]],
+      excludedProofSlots: Set[Byte],
+      authorityLeaves: Vector[Lane3AuthorityLeaf],
+      inputRecords: Seq[Layer1BreakGlassModel.InputAuthRecord],
+      expectedDestSpec: Layer1BreakGlassModel.DestSpec,
+      outputs: Vector[ErgoBoxCandidate]
+  ): Either[String, Unit] = {
+    if (coveredInputs == null || outputs == null || outputs.size != 2 || pub == null || wit == null) {
+      return Left("Invalid inputs, outputs (expected sweep + canonical fee), statement, or witness")
+    }
+    val unsignedTx = new UnsignedErgoLikeTransaction(
+      coveredInputs.map(b => new UnsignedInput(b.id, ContextExtension.empty)),
+      Vector.empty,
+      outputs
+    )
+    val stripped = encodeStrippedTxPreimage(unsignedTx.messageToSign, inputExtensions, excludedProofSlots)
+      .fold(err => return Left(err), identity)
+    val authRecord = Layer1BreakGlassModel.encodeCanonicalAuthRecord(genesisHeaderId32, inputRecords, Seq.empty)
+    val recomputedDigest = computeRecoveryDigest(networkPrefix, stripped, authRecord)
+    if (!MessageDigest.isEqual(recomputedDigest, pub.recoveryDigest)) {
+      return Left("Recomputed transaction/authRecord recoveryDigest does not match statement pub.recoveryDigest")
+    }
+    verifyAuthorityAndDestinationBindings(
+      pub,
+      coveredInputs.map(_.ergoTree.bytes),
+      coveredInputs.map(_.value),
+      authorityLeaves,
+      inputRecords,
+      expectedDestSpec,
+      outputs(0),
+      outputs(1)
+    ).left.foreach(err => return Left(err))
+    verifyLane3BatchOracle(pub, wit)
   }
 
   /** Build a complete batched Lane 3 Turnstile statement and private witness for `1..64` P2PK keys from one seed `S`. */
@@ -761,9 +930,27 @@ object TurnstileSeedWitness {
   }
 
   /**
-    * Projects Ergo Mainnet migration capacity under `maxBlockSize = 1,271,009 B` (direct miner
-    * inclusion via `POST /mining/candidateWithTxs`, preserving the unchanged 96 KiB P2P relay
-    * ceiling per EIP-0045 `efa121b` 2026-12-09 guidance).
+    * Illustrative scenario wire-size parameters for Rev 5 Section 4.1 per-recovered-P2PK-input
+    * capacity modeling (NOT a formally proven consensus wire lower bound):
+    *   - `185 B`: exact `canonicalAuthRecord` input record (`37 + 104 + 44`, verified in `Layer1BreakGlassModelSpec`)
+    *   - `95 B`: scenario budget (`32 B` input boxId + `56 B` classical Schnorr prefix + `7 B` framing placeholder;
+    *     note that an empty Carrier A frame alone requires `11 B` before legacy proof-length and extension-count bytes)
+    * Explicitly excludes variable AVL+ lookup proof bytes, extra Carrier A / extension framing, and multi-chunk token outputs.
+    */
+  final val Rev5CanonicalAuthPerKeyBytes: Int       = Layer1BreakGlassModel.ExactRev5Lane3AuthRecordPerInputBytes // 185 B
+  final val Rev5InputBoxAndSchnorrBytes: Int        = 95
+  final val DefaultRev5PerKeyWireLowerBoundBytes: Int = Rev5CanonicalAuthPerKeyBytes + Rev5InputBoxAndSchnorrBytes // 280 B
+  final val DefaultRev5BaseTxOverheadBytes: Int     = 600
+
+  /**
+    * Computes an illustrative scenario projection of Ergo Mainnet migration capacity under
+    * `maxBlockSize = 1,271,009 B` (direct miner inclusion via `POST /mining/candidateWithTxs`,
+    * preserving the unchanged 96 KiB P2P relay ceiling per EIP-0045 `efa121b` 2026-12-09 guidance).
+    *
+    * Uses the itemized scenario wire model (`baseTxOverheadBytes = 600 B`, `6 B/chunk` placeholder,
+    * `perKeyWireBytes = 280 B` = exact `185 B` Rev 5 `canonicalAuthRecord` input record plus `95 B`
+    * scenario input/Schnorr budget; excludes variable AVL+ lookup proofs, full Carrier A header bytes,
+    * extra token-chunk outputs, and unmeasured private-witness STARK blinding overhead).
     *
     * When `maxVerifyCostPerTx` is `None`, `txsPerBlock` is wire-size-bounded under the explicit
     * assumption that `txsPerBlock * verifyStarkCost <= MainnetMaxBlockCost (8,001,091)` once
@@ -774,8 +961,8 @@ object TurnstileSeedWitness {
       totalAddresses: Int,
       batchSize: Int,
       proofBytes: Int,
-      baseTxOverheadBytes: Int = 400,
-      perKeyWireBytes: Int = 120,
+      baseTxOverheadBytes: Int = DefaultRev5BaseTxOverheadBytes,
+      perKeyWireBytes: Int = DefaultRev5PerKeyWireLowerBoundBytes,
       maxVerifyCostPerTx: Option[Int] = None
   ): MigrationProjection = {
     require(totalAddresses > 0 && batchSize >= 1 && batchSize <= MaxBatchKeys && proofBytes > 0)

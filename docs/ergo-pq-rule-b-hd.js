@@ -288,6 +288,9 @@
     if (typeof mnemonic !== "string" || typeof passphrase !== "string") {
       throw new Error("mnemonic and passphrase must be strings");
     }
+    if (mnemonic.trim().length === 0) {
+      throw new Error("mnemonic must not be empty");
+    }
     const pwd = utf8Bytes(mnemonic.normalize("NFKD"));
     const salt = utf8Bytes(("mnemonic" + passphrase).normalize("NFKD"));
     const mac = makeHmacSha512Context(pwd);
@@ -422,6 +425,9 @@
     if (!(leaf32 instanceof Uint8Array) || leaf32.length !== 32) {
       throw new Error("Expected 32-byte leaf");
     }
+    if (typeof labelAscii !== "string" || labelAscii.length === 0 || !/^[\x20-\x7e]+$/.test(labelAscii)) {
+      throw new Error("labelAscii must be non-empty printable ASCII (0x20..0x7E)");
+    }
     if (!Number.isInteger(lengthBytes) || lengthBytes < 1 || lengthBytes > 64) {
       throw new Error(`Invalid expand length: ${lengthBytes}`);
     }
@@ -532,6 +538,9 @@
 
   // --- Zero-Compiler Ergo `StatelessSlhDsaPureVault` (`64 B` Stub) P2S Reconstruction ---
   function buildStatelessSlhDsaPureAstHex(primaryPqPkHex, network = "mainnet") {
+    if (typeof primaryPqPkHex !== "string" || !/^[0-9a-fA-F]{64}$/.test(primaryPqPkHex)) {
+      throw new Error("primaryPqPkHex must be 64 hex characters (32 bytes)");
+    }
     if (network !== "mainnet" && network !== "testnet") {
       throw new Error(`Invalid Ergo network: ${network}`);
     }
@@ -592,7 +601,6 @@
     return {
       index,
       path: `pq/${ERGO_COIN_TYPE}'/${account}'/2'/0'/${index}'`,
-      leafHex: toHex(leaf),
       publicKeyHex,
       verifierAstHashHex,
       stubErgoTreeHex,
@@ -620,7 +628,6 @@
       schemeId: 2,
       use: 0,
       count,
-      bip39SeedHex: toHex(seed64),
       items
     };
   }

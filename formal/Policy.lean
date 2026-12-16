@@ -210,4 +210,49 @@ theorem vaultExact (sha blake : Hash) (shaWidth : HashWidth sha) (blakeWidth : H
     rw [Route.resolve, verifyExact sha shaWidth key signature message valid.1, bindKnown]
     cases verifySpec sha key signature message <;> rfl
 
+def passesWithoutDlog : Option Verdict → Prop
+  | some .allow | some (.prove _) => True
+  | some .deny | none => False
+
+theorem hybridOrdinaryWithoutDlog (sha blake : Hash) (shaWidth : HashWidth sha) (blakeWidth : HashWidth blake)
+    (mainnet : Bool) (keys : Keys) (witness : Witness) (tx : Tx)
+    (primarySize : keys.primary.length = 32) (bounds : Bounds tx) (ordinary : witness.mode = some 0#8) :
+    passesWithoutDlog ((Gen.route blake true mainnet keys witness tx).resolve (Gen.verify sha)) ↔
+      keys.classical.isSome = true ∧ ∃ signature, witness.signature = some signature ∧
+        signature.length = 7856 ∧
+        verifySpec sha keys.primary signature (messageSpec blake true mainnet 0#8 tx) = true := by
+  rw [vaultExact sha blake shaWidth blakeWidth true mainnet keys witness tx primarySize bounds]
+  cases signed : witness.signature with
+  | none => simp [policySpec, routeSpec, ordinary, chooseSpec, signed, passesWithoutDlog]
+  | some signature =>
+    by_cases sized : signature.length = 7856
+    · cases point : keys.classical <;>
+        cases verified : verifySpec sha keys.primary signature (messageSpec blake true mainnet 0#8 tx) <;>
+        simp [policySpec, routeSpec, ordinary, chooseSpec, signed, sized, point, verified, passesWithoutDlog]
+    · simp [policySpec, routeSpec, ordinary, chooseSpec, signed, sized, passesWithoutDlog]
+
+theorem hybridRecoveryWithoutDlog (sha blake : Hash) (shaWidth : HashWidth sha) (blakeWidth : HashWidth blake)
+    (mainnet : Bool) (keys : Keys) (witness : Witness) (tx : Tx)
+    (primarySize : keys.primary.length = 32) (bounds : Bounds tx) (recovery : witness.mode = some 1#8) :
+    passesWithoutDlog ((Gen.route blake true mainnet keys witness tx).resolve (Gen.verify sha)) ↔
+      ∃ key signature, witness.escape = some key ∧ witness.signature = some signature ∧
+        key.length = 32 ∧ blake key = keys.commitment ∧ signature.length = 7856 ∧
+        verifySpec sha key signature (messageSpec blake true mainnet 1#8 tx) = true := by
+  rw [vaultExact sha blake shaWidth blakeWidth true mainnet keys witness tx primarySize bounds]
+  cases signed : witness.signature with
+  | none => simp [policySpec, routeSpec, recovery, chooseSpec, signed, passesWithoutDlog]
+  | some signature =>
+    cases revealed : witness.escape with
+    | none => simp [policySpec, routeSpec, recovery, chooseSpec, signed, revealed, passesWithoutDlog]
+    | some key =>
+      by_cases sized : signature.length = 7856
+      · by_cases committed : key.length = 32 ∧ blake key = keys.commitment
+        · cases verified : verifySpec sha key signature (messageSpec blake true mainnet 1#8 tx) <;>
+            simp [policySpec, routeSpec, recovery, chooseSpec, signed, revealed, sized,
+              committed.1, committed.2, verified, passesWithoutDlog]
+        · simp [policySpec, routeSpec, recovery, chooseSpec, signed, revealed, sized, committed,
+            passesWithoutDlog]
+          exact fun length digest => (committed ⟨length, digest⟩).elim
+      · simp [policySpec, routeSpec, recovery, chooseSpec, signed, sized, passesWithoutDlog]
+
 end Slh

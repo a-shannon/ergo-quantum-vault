@@ -79,7 +79,7 @@ domains. The checks apply before any narrowing could discard high bits.
 `Gen`, `Proof`, `Layout`, `Wots`, `Chain`, `CoreGen`, `Assembly`, `Paths`,
 `Verifier`, `Vault`, `PolicyGen`, `Policy`, `StubGen` and `Stub` against `propext`,
 `Classical.choice` and `Quot.sound`. It rejects local axiom declarations and
-requires `#print axioms` for 90 named theorems and eight projections of the
+requires `#print axioms` for 93 named theorems and eight projections of the
 `Bounds` hypotheses. Only
 internal names, generated equations and constructor lemmas (`sizeOf_spec`,
 `inj`, `injEq`) are exempt from listing, not from dependency checks.
@@ -402,6 +402,34 @@ Out-of-domain evaluation errors are not modeled as authorization denials.
   `ReplayBlake.lean` follows RFC 7693 sections 2 and 3 for unkeyed 32-byte
   output and a low 64-bit byte counter. Seven zero-filled cases cover empty
   input and the 128- and 256-byte boundaries. Neither hash is a proof axiom.
+
+### If Schnorr provides no protection
+
+What must still pass if every discrete-log proof can be supplied?
+[`passesWithoutDlog`](Policy.lean) accepts both `some (.prove point)` and
+`some .allow`. It rejects `some .deny` and `none`. This changes how we read
+the result, not the script, the key checks or the transaction message.
+
+Under the same input bounds, primary key size and hash widths as
+`vaultExact`, the following equivalences hold for the generated Hybrid
+route on either network. Both require a supplied 7,856-byte signature.
+
+| Mode | Necessary and sufficient conditions in the model |
+| --- | --- |
+| 0, `hybridOrdinaryWithoutDlog` | A non-identity classical point is present and `verifySpec` accepts the signature under the primary key for the Hybrid mode 0 message of this transaction. |
+| 1, `hybridRecoveryWithoutDlog` | The supplied 32-byte recovery key matches the BLAKE2b commitment and `verifySpec` accepts its signature for the Hybrid mode 1 message. No classical proof is needed in this mode even normally. |
+
+For the wrapper, [`stubHybridOrdinaryWithoutDlog`](Stub.lean) assumes
+`decoded` for the expected program. If the wrapper passes in mode 0,
+either extension 7 contains those exact bytes and the ordinary conditions
+hold, or different submitted bytes have the same digest. The proof does
+not assume collision resistance to discard the second case.
+
+These are local decisions. A mode 2 input can delegate and a mode 3
+renewal can pass without a local signature. `firstBatchRoute` rules out
+such a successful early stop at the head of a batch, not on every input.
+Verifier acceptance does not prove who signed, key independence, or
+resistance to forgery. In particular, both signed modes use SLH-DSA.
 
 ## Wrapper
 

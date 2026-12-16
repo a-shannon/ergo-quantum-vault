@@ -53,4 +53,24 @@ theorem stubAlternative (blake : Hash) (expected : Bytes) (extension : Nat → O
       intro different
       exact passed (stubMismatch blake _ raw extension execute found different)
 
+theorem stubHybridOrdinaryWithoutDlog (sha blake : Hash) (shaWidth : HashWidth sha) (blakeWidth : HashWidth blake)
+    (mainnet : Bool) (keys : Keys) (witness : Witness) (tx : Tx)
+    (primarySize : keys.primary.length = 32) (bounds : Bounds tx) (ordinary : witness.mode = some 0#8)
+    (expected : Bytes) (extension : Nat → Option Bytes) (execute : Bytes → Option Verdict)
+    (decoded : execute expected = (Gen.route blake true mainnet keys witness tx).resolve (Gen.verify sha))
+    (passed : passesWithoutDlog (Gen.stub blake (blake expected) extension execute)) :
+    (extension 7 = some expected ∧ keys.classical.isSome = true ∧
+      ∃ signature, witness.signature = some signature ∧ signature.length = 7856 ∧
+        verifySpec sha keys.primary signature (messageSpec blake true mainnet 0#8 tx) = true) ∨
+    ∃ other, extension 7 = some other ∧ other ≠ expected ∧ blake other = blake expected := by
+  have notDenied : Gen.stub blake (blake expected) extension execute ≠ some .deny := by
+    intro denied
+    rw [denied] at passed
+    exact passed
+  rcases stubAlternative blake expected extension execute notDenied with ⟨found, result⟩ | collision
+  · rw [result, decoded] at passed
+    exact .inl ⟨found, (hybridOrdinaryWithoutDlog sha blake shaWidth blakeWidth mainnet keys witness tx
+      primarySize bounds ordinary).mp passed⟩
+  · exact .inr collision
+
 end Slh

@@ -95,12 +95,15 @@ import Stub
 #print axioms Slh.checkedRoute
 #print axioms Slh.firstBatchRoute
 #print axioms Slh.vaultExact
+#print axioms Slh.hybridOrdinaryWithoutDlog
+#print axioms Slh.hybridRecoveryWithoutDlog
 #print axioms Slh.stubDispatch
 #print axioms Slh.stubMissing
 #print axioms Slh.stubMismatch
 #print axioms Slh.stubMatch
 #print axioms Slh.stubVaultExact
 #print axioms Slh.stubAlternative
+#print axioms Slh.stubHybridOrdinaryWithoutDlog
 
 open Lean
 

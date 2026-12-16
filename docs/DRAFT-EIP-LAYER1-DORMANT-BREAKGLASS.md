@@ -12,6 +12,31 @@ Every block MUST satisfy legacy consensus, the active recovery predicates and th
 
 For high-value migrations, generate an independent 24-word PQ seed. A uniform 12-word legacy mnemonic without a separate secret has 128 bits of entropy and an idealized single-target Grover bound of about 2^64 trials. Deriving a 64-byte seed does not increase that entropy. [Rule B, Section 6 item 4](DRAFT-EIP-RULE-B-KEY-DERIVATION.md#6-security-considerations--hardware-wallet-boundary)
 
+### Evidence for reviewing readiness (informative)
+
+The question for a ballot is whether the affected spending conditions can
+still distinguish an authorized signer. A classical advance against
+`secp256k1` and a quantum advance could both warrant review. Neither a
+specific machine architecture nor a public announcement is a prerequisite.
+
+* An asymptotic improvement alone calls for tracking. A leading term at
+  256 bits is not an end-to-end resource estimate. A lower bound for one
+  method does not rule out others.
+* Reassess the migration window if independent reviewers can reproduce a
+  concrete resource estimate for the actual curve. Include memory, time,
+  hardware assumptions and uncertainty. Compare the credible timescale
+  with deployment, enrollment cutoff and settlement in Section 2, using
+  the actual deployment state. Do not assume dormant rules are installed.
+* A verified positive canary signal warrants immediate review even if no
+  method has been disclosed. Check the original unknown-log derivation
+  and rule out rent or an alternative spending path. Silence is not a
+  safety signal. Refresh the authority census and check recovery readiness
+  separately from exposure.
+
+None of these observations changes a validation rule, casts a vote or
+arms recovery. The [Hybrid model](../formal/README.md#if-schnorr-provides-no-protection)
+concerns a voluntary vault, not legacy P2PK boxes or the Layer 1 registry.
+
 ## 2. Deployment and arming
 
 ### 2.1 Independent feature gates

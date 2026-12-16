@@ -8,6 +8,13 @@ The [contract source](../src/main/scala/ergo/quantum/StatelessSlhDsaVaults.scala
 
 ## Read the claims first
 
+For a narrower question, [give every Schnorr proof a free pass](README.md#if-schnorr-provides-no-protection).
+Does the ordinary Hybrid payment still need the primary SLH-DSA signature?
+Check both directions of `hybridOrdinaryWithoutDlog`, then compare the key
+and message with `hybridRecoveryWithoutDlog`. The latter requires the
+committed recovery key, not the primary key. For the wrapper, check both
+alternatives in `stubHybridOrdinaryWithoutDlog`, including a possible hash collision.
+
 | Question | Lean statement | What to check independently |
 | --- | --- | --- |
 | Does the extracted verifier return the specified Boolean? | [`verifyExact`](Verifier.lean) equates `Gen.verify` with `verifySpec` for a 32-byte key and a hash with 32-byte outputs. | Compare `reconstruction` with [FIPS 205](https://doi.org/10.6028/NIST.FIPS.205), especially byte order, address encoding and the final root comparison. The standard was transcribed into Lean, not imported as a verified specification. |
@@ -20,7 +27,7 @@ The proofs do not establish the security of the hash functions or signature sche
 
 Record `git rev-parse HEAD` and start in a clean checkout. Follow [the commands in the proof guide](README.md#reproduce-from-the-repository-root). Run the Scala step before the Lean replays: it produces their inputs. The focused suites check that the four generated Lean files match the committed versions byte for byte. To run the entire Scala suite, use `sbt test` as well.
 
-At this revision the axiom audit checks 90 named theorems and eight projections. The core replay compares 5,121 synthetic cases and 16 ACVP cases. The policy replay includes 28 wrapper comparisons. None of those counts represents transactions accepted by a network.
+At this revision the axiom audit checks 93 named theorems and eight projections. The core replay compares 5,121 synthetic cases and 16 ACVP cases. The policy replay includes 28 wrapper comparisons. None of those counts represents transactions accepted by a network.
 
 ## Follow one transaction across implementations
 

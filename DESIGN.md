@@ -185,3 +185,12 @@ Scoped strictly to `Single-Device Hash Vault` (inline or stub-wrapped, ERG-only 
 ### 3.3 Zero-Fork Hash-Pinned Stub-Tree (`stubHashPinnedVaultScript`, `64 B`)
 
 Wraps a standalone serialized verifier AST (`ValueSerializer.serialize(tree.toProposition(replaceConstants = true))`, `1,214 B` for `L5-256` depth-10) in a `64 B` stub that verifies `blake2b256(getVar[Coll[Byte]](7)) == verifierScriptHash` before running `executeFromVar[SigmaProp](7)` (`verifierVarId` restricted to `4..126`, reserving `0..3` for vault witnesses and `127` for Ergo storage rent). This shrinks the resting `L5-256` `ErgoBox` from `1,577 B` to `177 B` (`94`-char mainnet P2S address, `-88.78%` 4-year rent exposure). **Prerequisite:** the verifier AST bytes are not on chain before the first spend and must be backed up and hash-verified with the vault descriptor prior to funding.
+
+---
+
+## 4. Stateless `SLH-DSA-SHA2-128s` Vaults & Layer 1 Reference Model
+
+In addition to the ten stateful bespoke WOTS+/XMSS families specified in Sections 1-3 above, this repository includes the core stateless post-quantum migration components documented in [docs/PQ-MIGRATION-ARCHITECTURE.md](docs/PQ-MIGRATION-ARCHITECTURE.md):
+
+- **Zero-Fork Stateless NIST FIPS 205 `SLH-DSA-SHA2-128s` Vaults (`StatelessSlhDsaVaults.scala`):** Pure (`ergo-slhdsa-pure-v1`, EIP-0055 Scheme `2`, `1,660 B` AST behind `64 B` stub) and Separate-Cold-Escape Hybrid (`ergo-slhdsa-hybrid-v1`, Experimental Scheme `101`, `1,799 B` AST behind `64 B` stub) with `0` NFT, `0` registers, `0` leaf counter, Mode `0/1/2/3` ABI, Pure-JS wallet SDK (`scripts/ergo-pq-slhdsa-wallet.mjs`), and Lean 4 model proofs (`formal/REVIEW.md`). See [docs/WALLET-INTEGRATION-SLHDSA.md](docs/WALLET-INTEGRATION-SLHDSA.md).
+- **Offline Layer 1 Break-Glass Reference Model (`Layer1BreakGlassModel.scala`):** Executable Scala reference model for [Layer 1 Rev 5](docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md) covering canonical `Manifest M[h]`, the asymmetric arm/disarm ratchet, three real `BatchAVLProver` trees (`reg01`/`regPin`/`regMiner`), 16-block checkpoints, rollback, FIPS 205 `0x01`/`0x03`/`0x02`/`0x04`/`0x05` operations, reduced-`SigmaBoolean` shadowing classification, Rev 5 `185 B` Lane 3 auth record sizing, and Lane 4 `D(v)` reconciliation.

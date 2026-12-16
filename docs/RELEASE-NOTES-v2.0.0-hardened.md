@@ -1,5 +1,7 @@
 # Release Notes - `v2.0.0-hardened`
 
+> **Historical Release Snapshot:** These notes record the `v2.0.0-hardened` milestone only (its test counts, such as `36/36` across `10` suites, reflect that historical tag). For the current architecture, stateless `SLH-DSA-SHA2-128s` vaults, Layer 1 executable model, wallet SDKs, and live repository totals (`107/107` tests across `22` suites), see [PQ-MIGRATION-ARCHITECTURE.md](PQ-MIGRATION-ARCHITECTURE.md) and [SECURITY_AUDIT_PACK.md](../SECURITY_AUDIT_PACK.md).
+
 > **Pre-Mainnet Status:** This release is a hardened reference implementation, cross-language benchmark suite, and EIP specification package for Ergo post-quantum custody. Independent human cryptographic and contract audits remain required prior to mainnet funds.
 
 ---
@@ -67,7 +69,7 @@ Verified serialized `ErgoBox` + `ErgoLikeTransaction` bytes directly through off
     - `txId`: `4787c2a04c1bb202942752ce3172956b1b1f30f2fafdf10d68a8583c1779f99c`
     - `boxId`: `66fb3c228758b24e8259141d3373b68fe7ac1fe10e29276f20a386c6ace8e50c` (`0.01 ERG`, `creationHeight = 1,931,673`)
     - `ergoTree`: `0008cd02b93ee506177a0565ef2627e0f7fc253a6870cc935eb399c188e072c135dd7416`
-    - Any spend of this box prior to storage-rent eligibility (block `#2,982,873`) is an objective, oracle-free on-chain proof that `secp256k1` ECDLP has been broken.
+    - A verified non-rent Schnorr spend of this box during the rent-free window (through block `#2,982,872` inclusive; first storage-rent-eligible height is `#2,982,873`) is a public positive signal warranting immediate review of `secp256k1` security; silence is never a safety signal.
 - **Companion Draft Specifications (`docs/`):**
   - [`docs/DRAFT-EIP-RULE-B-KEY-DERIVATION.md`](DRAFT-EIP-RULE-B-KEY-DERIVATION.md)
   - [`docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md`](DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md)

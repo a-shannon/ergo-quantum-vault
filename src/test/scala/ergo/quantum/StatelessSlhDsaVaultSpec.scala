@@ -519,4 +519,70 @@ class StatelessSlhDsaVaultSpec extends AnyFunSuite {
     }
     assert(passedEmptyCtx == 2 && failedEmptyCtx == 1 && rejectedNonEmptyCtx == 1)
   }
+
+  test("5. Multi-token concurrent deposits, Mode 2 consolidation, split change, Mode 3 token refresh & ergo#2251 box-size boundary") {
+    val (stubTree, _, ast, _) = buildPureStubVault(primaryKp.pkBytes, mainnet = true)
+    val tokA = Blake2b256.hash("l1-dest-tok-A".getBytes(StandardCharsets.US_ASCII))
+    val tokB = Blake2b256.hash("l1-dest-tok-B".getBytes(StandardCharsets.US_ASCII))
+    val tokC = Blake2b256.hash("l1-dest-tok-C".getBytes(StandardCharsets.US_ASCII))
+
+    // Three concurrent deposits carrying overlapping and distinct tokens arrive independently at the same 64 B Pure stub address
+    val dep0 = makeBox(3 * ERG, stubTree, H - 4, "mt_dep0", Seq(tokA -> 100L, tokB -> 50L))
+    val dep1 = makeBox(4 * ERG, stubTree, H - 10, "mt_dep1", Seq(tokA -> 25L, tokC -> 7L))
+    val dep2 = makeBox(5 * ERG, stubTree, H - 20, "mt_dep2", Seq(tokB -> 30L))
+
+    // Mode 2 consolidation + token-preserving payment + multi-token change back to the same Pure stub address (1 SLH-DSA sig)
+    val payOut = new ErgoBoxCandidate(
+      2 * ERG,
+      payTree,
+      H,
+      Colls.fromItems((Digest32Coll @@ tokA.toColl, 40L), (Digest32Coll @@ tokB.toColl, 10L)),
+      Map.empty
+    )
+    val changeOut = new ErgoBoxCandidate(
+      10 * ERG - 2000000L,
+      stubTree,
+      H,
+      Colls.fromItems((Digest32Coll @@ tokA.toColl, 85L), (Digest32Coll @@ tokB.toColl, 70L), (Digest32Coll @@ tokC.toColl, 7L)),
+      Map.empty
+    )
+    val mtIns  = Vector(dep0, dep1, dep2) // Youngest box at INPUTS(0)
+    val mtOuts = Vector(payOut, changeOut, feeOut)
+    val mtDig  = computeTxDigest(PureDomainMainnet, 0.toByte, dep0, mtIns, Vector.empty, mtOuts)
+    val mtSig  = NativePqBenchmarks.SlhDsaSha2_128s.signDeterministic(primaryKp, mtDig)
+    val mtExts = Vector(extPure(mtSig, ast), extDel(ast), extDel(ast))
+    val (mtOk, mtCost, _) = verifyTx(H, mtIns, Vector.empty, mtOuts, mtExts)
+    assert(mtOk, "Multi-token 3-UTXO Pure consolidation + split change must succeed with 1 SLH-DSA sig")
+    assert(mtCost < 150000L, s"Unexpected multi-token batch cost: $mtCost")
+
+    // Mode 3 solo 3-yr rent refresh preserving all 3 tokens
+    val agedMt = makeBox(
+      10 * ERG,
+      stubTree,
+      H - StatelessSlhDsaVaults.DefaultStorageRentAge,
+      "mt_aged",
+      Seq(tokA -> 85L, tokB -> 70L, tokC -> 7L)
+    )
+    val agedRef = new ErgoBoxCandidate(10 * ERG - 2000000L, stubTree, H, agedMt.additionalTokens, Map.empty)
+    assert(verifyTx(H, Vector(agedMt), Vector.empty, Vector(agedRef, feeOut), Vector(extRef(ast)))._1)
+
+    // Pin exact serialized ErgoBox sizes vs ergo#2251 32-bit storage-rent imul overflow limits (1,717 B @ 1.25M, 858 B @ 2.5M)
+    def fullBoxBytes(tokCount: Int, amt: Long): Int = {
+      val toks = (0 until tokCount).map(i => (Blake2b256.hash(s"rent-tok-$i".getBytes(StandardCharsets.US_ASCII)), amt))
+      val b    = makeBox(10 * ERG, stubTree, H, s"rent_box_${tokCount}_$amt", toks)
+      val w    = sigma.serialization.SigmaSerializer.startWriter()
+      ErgoBox.sigmaSerializer.serialize(b, w)
+      w.toBytes.length
+    }
+    assert(fullBoxBytes(0, 1L) == 107, "Empty 64 B Pure stub box must be 107 B")
+    // With 1-byte VLQ amounts (e.g. NFTs, 33 B/token): 48 tokens = 1,691 B <= 1,717 B; 49 tokens = 1,724 B > 1,717 B
+    assert(fullBoxBytes(48, 1L) == 1_691 && fullBoxBytes(48, 1L) <= Layer1BreakGlassModel.IntMaxSafeRentBytesAt1250k)
+    assert(fullBoxBytes(49, 1L) == 1_724 && fullBoxBytes(49, 1L) > Layer1BreakGlassModel.IntMaxSafeRentBytesAt1250k)
+    // With 2-byte VLQ amounts (1,000 units, 34 B/token): 47 tokens = 1,705 B <= 1,717 B; 48 tokens = 1,739 B > 1,717 B
+    assert(fullBoxBytes(47, 1000L) == 1_705 && fullBoxBytes(47, 1000L) <= Layer1BreakGlassModel.IntMaxSafeRentBytesAt1250k)
+    assert(fullBoxBytes(48, 1000L) == 1_739 && fullBoxBytes(48, 1000L) > Layer1BreakGlassModel.IntMaxSafeRentBytesAt1250k)
+    // At 2,500,000 nanoERG/B governance max (858 B limit): 22 tokens (2-byte amt) = 855 B <= 858 B; 23 = 889 B > 858 B
+    assert(fullBoxBytes(22, 1000L) == 855 && fullBoxBytes(22, 1000L) <= Layer1BreakGlassModel.IntMaxSafeRentBytesAt2500k)
+    assert(fullBoxBytes(23, 1000L) == 889 && fullBoxBytes(23, 1000L) > Layer1BreakGlassModel.IntMaxSafeRentBytesAt2500k)
+  }
 }

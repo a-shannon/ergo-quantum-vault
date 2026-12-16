@@ -58,7 +58,6 @@ function deriveWithNodeReference() {
     items.push({
       index: i,
       path: `pq/429'/${ACCOUNT}'/2'/0'/${i}'`,
-      leafHex: derived.leafHex,
       publicKeyHex: derived.publicKeyHex,
       verifierAstHashHex: desc.verifierAstHashHex,
       stubErgoTreeHex,
@@ -70,7 +69,6 @@ function deriveWithNodeReference() {
     engine: "node-reference",
     pid: process.pid,
     elapsedMs: Number((performance.now() - t0).toFixed(1)),
-    bip39SeedHex: Buffer.from(seed64).toString("hex"),
     items,
   };
 }
@@ -87,11 +85,9 @@ function deriveWithBrowserEngine() {
     engine: "browser-pure-js",
     pid: process.pid,
     elapsedMs: Number((performance.now() - t0).toFixed(1)),
-    bip39SeedHex: res.bip39SeedHex,
     items: res.items.map(it => ({
       index: it.index,
       path: it.path,
-      leafHex: it.leafHex,
       publicKeyHex: it.publicKeyHex,
       verifierAstHashHex: it.verifierAstHashHex,
       stubErgoTreeHex: it.stubErgoTreeHex,
@@ -135,8 +131,14 @@ const run3 = runIsolatedProcess("restore", "browser");
 
 assert.notEqual(run1.pid, run2.pid, "Run 1 and Run 2 must execute in distinct OS processes");
 assert.notEqual(run2.pid, run3.pid, "Run 2 and Run 3 must execute in distinct OS processes");
-assert.equal(run1.bip39SeedHex, run2.bip39SeedHex, "BIP-39 seed mismatch across independent runs");
-assert.equal(run1.bip39SeedHex, run3.bip39SeedHex, "BIP-39 seed mismatch between Node and browser engine");
+assert.equal("bip39SeedHex" in run3, false, "Browser HD batch must not expose raw bip39SeedHex");
+for (const run of [run1, run2, run3]) {
+  for (const it of run.items) {
+    for (const k of ["leafHex", "leafHexes", "leaf", "seed48Hex", "secretHex", "vaultSeedHex"]) {
+      assert.equal(k in it, false, `HD address output must not expose secret ${k}`);
+    }
+  }
+}
 
 const restoreCheck = browserHd.verifyRestoreEquivalence(run1.items, run2.items);
 const browserParityCheck = browserHd.verifyRestoreEquivalence(run1.items, run3.items);

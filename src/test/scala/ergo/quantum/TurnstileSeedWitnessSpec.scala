@@ -1,9 +1,17 @@
 package ergo.quantum
 
+import org.ergoplatform._
 import org.scalatest.funsuite.AnyFunSuite
+import scorex.crypto.hash.Blake2b256
+import scorex.util.bytesToId
 import scorex.util.encode.Base16
+import sigma.Colls
 import sigma.crypto.CryptoConstants
+import sigma.data.ProveDlog
+import sigma.interpreter.ContextExtension
+import sigma.serialization.{ErgoTreeSerializer, GroupElementSerializer}
 
+import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 
 /**
@@ -183,14 +191,40 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
     )
     val salts = leaves.indices.map(i => WotsPlus.randomBytes(32, 9000L + i)).toVector
 
-    // Non-circular ContextExtension stripping (proof chunks in vars 10..14 excluded from recoveryDigest)
-    val baseBody       = "ergo-unsigned-sweep-body-no-ext-v1".getBytes(StandardCharsets.UTF_8)
+    // Build REAL ErgoBox inputs, ErgoBoxCandidate outputs, and UnsignedErgoLikeTransaction
+    val derivedPks = leaves.map(l => deriveLeafNode(seed, l).toOption.get.compressedPubKey)
+    val coveredProps = derivedPks.map(p2pkErgoTreeBytes)
+    val realInputs = coveredProps.zipWithIndex.map { case (propBytes, idx) =>
+      val tree = ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(propBytes)
+      new ErgoBoxCandidate(10_000_000_000L, tree, 2_000_000 - 100 - idx, Colls.emptyColl, Map.empty)
+        .toBox(bytesToId(Blake2b256.hash(s"turnstile-in-$idx".getBytes(StandardCharsets.US_ASCII))), idx.toShort)
+    }
+    val destTreeBytes = StatelessSlhDsaVaults.buildPureStubVault(
+      NativePqBenchmarks.SlhDsaSha2_128s.keygenFromSeed48(
+        RuleBKeyDerivation.expand(RuleBKeyDerivation.deriveLeaf(seed, 0, 2, 0, 0), "slh-dsa-sha2-128s", 48)
+      ).pkBytes,
+      mainnet = true
+    )._2
+    val destTree = ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(destTreeBytes)
+    val realOutputs = Vector(
+      new ErgoBoxCandidate(50_000_000_000L - 2_000_000L, destTree, 2_000_000, Colls.emptyColl, Map.empty),
+      new ErgoBoxCandidate(2_000_000L, QuantumVaultContracts.CanonicalMinerFeeErgoTree, 2_000_000, Colls.emptyColl, Map.empty)
+    )
+    val baseUnsignedTx = new UnsignedErgoLikeTransaction(
+      realInputs.map(b => new UnsignedInput(b.id, ContextExtension.empty)),
+      Vector.empty,
+      realOutputs
+    )
+    val baseBody       = baseUnsignedTx.messageToSign
     val excludedSlots  = Set(10.toByte, 11.toByte, 12.toByte, 13.toByte, 14.toByte)
     val nonExcludedExt = ContextVarEntry(1.toByte, "app-param-v1".getBytes(StandardCharsets.UTF_8))
 
-    val extAttemptA = Vector(Vector(nonExcludedExt, ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x11.toByte))))
-    val extAttemptB = Vector(Vector(nonExcludedExt, ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x22.toByte)), ContextVarEntry(14.toByte, Array.fill[Byte](32)(0x33.toByte))))
-    val extMutated  = Vector(Vector(ContextVarEntry(1.toByte, "app-param-tampered".getBytes(StandardCharsets.UTF_8)), ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x11.toByte))))
+    val extAttemptA = Vector(Vector(nonExcludedExt, ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x11.toByte)))) ++
+      Vector.fill(realInputs.size - 1)(Vector.empty[ContextVarEntry])
+    val extAttemptB = Vector(Vector(nonExcludedExt, ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x22.toByte)), ContextVarEntry(14.toByte, Array.fill[Byte](32)(0x33.toByte)))) ++
+      Vector.fill(realInputs.size - 1)(Vector.empty[ContextVarEntry])
+    val extMutated  = Vector(Vector(ContextVarEntry(1.toByte, "app-param-tampered".getBytes(StandardCharsets.UTF_8)), ContextVarEntry(10.toByte, Array.fill[Byte](64)(0x11.toByte)))) ++
+      Vector.fill(realInputs.size - 1)(Vector.empty[ContextVarEntry])
 
     val strippedA = encodeStrippedTxPreimage(baseBody, extAttemptA, excludedSlots).toOption.get
     val strippedB = encodeStrippedTxPreimage(baseBody, extAttemptB, excludedSlots).toOption.get
@@ -198,12 +232,34 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
     assert(java.util.Arrays.equals(strippedA, strippedB), "Excluded proof chunks must not alter stripped preimage")
     assert(!java.util.Arrays.equals(strippedA, strippedM), "Single-fault non-excluded ContextExtension var must alter stripped preimage")
 
-    // Canonical auth record covers only destSpecHash + pathCommits (explicitly excluding proof bytes and authTag)
-    val destSpecHash = WotsPlus.randomBytes(32, 7777L)
-    val authRecord   = "canonical-auth-record-without-proof-or-tag-v1".getBytes(StandardCharsets.UTF_8) ++ destSpecHash
-    val digestA      = computeRecoveryDigest(0x00.toByte, strippedA, authRecord)
-    val digestB      = computeRecoveryDigest(0x00.toByte, strippedB, authRecord)
-    val digestM      = computeRecoveryDigest(0x00.toByte, strippedM, authRecord)
+    // Build REAL Rev 5 Layer1BreakGlassModel.DestSpec + InputAuthRecord + canonicalAuthRecord
+    val destSpec     = Layer1BreakGlassModel.DestSpec(0x00.toByte, destTreeBytes, Seq.empty, maxFeePpm = 1000, maxTxFeeNanoErg = 10_000_000L)
+    val destSpecHash = destSpec.destSpecHash
+    val pathCommits  = leaves.zip(salts).map { case (l, s) => computePathCommit(s, l) }
+    val authLeaves   = derivedPks.zip(pathCommits).map { case (pk, pc) => Lane3AuthorityLeaf(pk, destSpecHash, pc) }
+    val perInputFeeDebit = 2_000_000L / derivedPks.size // 400,000 nanoERG x 5 inputs = exact 2,000,000 nanoERG fee output
+    val inputRecords = derivedPks.indices.map { i =>
+      val reducedSigma34 = serializeReducedSigmaBoolean(
+        ProveDlog(GroupElementSerializer.fromBytes(derivedPks(i)))
+      )
+      assert(reducedSigma34.length == 34, s"Serialized ProveDlog must be 34 bytes, got ${reducedSigma34.length}")
+      assert(java.util.Arrays.equals(reducedSigma34, coveredProps(i).drop(2)), "34-byte ProveDlog must match P2PK ErgoTree minus 2-byte header/type prefix")
+      // Canonical Rev 5 Section 4.1 40-byte allocation: destSpecHash (32 B) || u64be(feeDebit)
+      val alloc = ByteBuffer.allocate(40).put(destSpecHash).putLong(perInputFeeDebit).array()
+      Layer1BreakGlassModel.InputAuthRecord(
+        inputIndex = i,
+        reducedSigmaHash32 = Blake2b256.hash(reducedSigma34),
+        inputRole = 1.toByte,
+        leaves = Seq(Layer1BreakGlassModel.LeafDecl(Seq.empty, 3.toByte, authLeaves(i).encodeRev5Leaf.toOption.get)),
+        allocation = alloc
+      )
+    }
+    assert(inputRecords.forall(_.encode.length == Layer1BreakGlassModel.ExactRev5Lane3AuthRecordPerInputBytes))
+    val genesisHeaderId = Blake2b256.hash("ergo-mainnet-genesis-test".getBytes(StandardCharsets.US_ASCII))
+    val authRecord = Layer1BreakGlassModel.encodeCanonicalAuthRecord(genesisHeaderId, inputRecords, Seq.empty)
+    val digestA    = computeRecoveryDigest(0x00.toByte, strippedA, authRecord)
+    val digestB    = computeRecoveryDigest(0x00.toByte, strippedB, authRecord)
+    val digestM    = computeRecoveryDigest(0x00.toByte, strippedM, authRecord)
     assert(java.security.MessageDigest.isEqual(digestA, digestB), "Excluded proof chunks must produce identical recoveryDigest")
     assert(!java.security.MessageDigest.isEqual(digestA, digestM), "Non-excluded ContextExtension tamper must alter recoveryDigest")
 
@@ -213,10 +269,47 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
     assert(pub.applicationPayload.length == 99 + 65 * leaves.size)
     assert(verifyLane3BatchOracle(pub.copy(recoveryDigest = digestM), wit).isLeft)
 
-    // Rev 5 Lane 3 authority-leaf + covered P2PK input 1-to-1 binding check
-    val coveredProps = pub.leaves.map(l => p2pkErgoTreeBytes(l.compressedPk))
-    val authLeaves   = pub.leaves.map(l => Lane3AuthorityLeaf(l.compressedPk, destSpecHash, l.pathCommit))
+    // Full Rev 5 Lane 3 combined end-to-end sweep verifier (recomputes recoveryDigest from actual tx + canonicalAuthRecord + destination + canonical token-free fee + STARK witness)
+    val inputValues = realInputs.map(_.value)
     assert(verifyAuthorityBindings(pub, coveredProps, authLeaves).isRight)
+    assert(
+      verifyCompleteLane3SweepTransaction(
+        0x00.toByte, genesisHeaderId, pub, wit, realInputs, extAttemptA, excludedSlots, authLeaves, inputRecords, destSpec, realOutputs
+      ).isRight
+    )
+    // Excluded proof-chunk mutation still passes combined verifier; non-excluded ext mutation fails digest match
+    assert(
+      verifyCompleteLane3SweepTransaction(
+        0x00.toByte, genesisHeaderId, pub, wit, realInputs, extAttemptB, excludedSlots, authLeaves, inputRecords, destSpec, realOutputs
+      ).isRight
+    )
+    assert(
+      verifyCompleteLane3SweepTransaction(
+        0x00.toByte, genesisHeaderId, pub, wit, realInputs, extMutated, excludedSlots, authLeaves, inputRecords, destSpec, realOutputs
+      ).isLeft
+    )
+    // Non-canonical miner fee script OR token-bearing fee output MUST fail closed (Rev 5 Section 4.2)
+    val nonCanonFee = new ErgoBoxCandidate(2_000_000L, destTree, 2_000_000, Colls.emptyColl, Map.empty)
+    assert(
+      verifyAuthorityAndDestinationBindings(
+        pub, coveredProps, inputValues, authLeaves, inputRecords, destSpec, realOutputs(0), nonCanonFee
+      ).isLeft,
+      "Non-canonical fee output script must be rejected"
+    )
+    val dummyTokBytes = Blake2b256.hash("fee-tok".getBytes(StandardCharsets.US_ASCII))
+    val tokenFee = new ErgoBoxCandidate(
+      2_000_000L,
+      QuantumVaultContracts.CanonicalMinerFeeErgoTree,
+      2_000_000,
+      Colls.fromItems((sigma.data.Digest32Coll @@ Colls.fromArray(dummyTokBytes), 1L)),
+      Map.empty
+    )
+    assert(
+      verifyAuthorityAndDestinationBindings(
+        pub, coveredProps, inputValues, authLeaves, inputRecords, destSpec, realOutputs(0), tokenFee
+      ).isLeft,
+      "Token-bearing fee output must be rejected"
+    )
     assert(authLeaves.head.encodeRev5Leaf.toOption.get.length == 97)
     // Swapping two covered inputs breaks 1-to-1 binding
     assert(verifyAuthorityBindings(pub, coveredProps.reverse, authLeaves).isLeft)
@@ -224,9 +317,51 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
     val badCommit = authLeaves.head.pathCommit.clone()
     badCommit(0) = (badCommit(0) ^ 0x01).toByte
     assert(verifyAuthorityBindings(pub, coveredProps, authLeaves.updated(0, authLeaves.head.copy(pathCommit = badCommit))).isLeft)
+    // Wrong feeDebit sum in allocation breaks binding
+    val badAlloc = ByteBuffer.allocate(40).put(destSpecHash).putLong(perInputFeeDebit + 1L).array()
+    assert(
+      verifyAuthorityAndDestinationBindings(
+        pub, coveredProps, inputValues, authLeaves, inputRecords.updated(0, inputRecords.head.copy(allocation = badAlloc)), destSpec, realOutputs(0), realOutputs(1)
+      ).isLeft
+    )
 
-    // Front-running check: changing destination output changes recoveryDigest and invalidates authTag
-    val attackerDigest = computeRecoveryDigest(0x00.toByte, strippedA, "attacker-dest".getBytes(StandardCharsets.UTF_8))
+    // Front-running / actual output-redirection check: redirecting the real sweep output to an attacker SLH-DSA vault
+    val attackerTreeBytes = StatelessSlhDsaVaults.buildPureStubVault(
+      NativePqBenchmarks.SlhDsaSha2_128s.keygenFromSeed48(
+        RuleBKeyDerivation.expand(RuleBKeyDerivation.deriveLeaf(seed, 0, 2, 0, 99), "slh-dsa-sha2-128s", 48)
+      ).pkBytes,
+      mainnet = true
+    )._2
+    val attackerTree = ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(attackerTreeBytes)
+    val attackerOutputs = Vector(
+      new ErgoBoxCandidate(50_000_000_000L - 2_000_000L, attackerTree, 2_000_000, Colls.emptyColl, Map.empty),
+      realOutputs(1)
+    )
+    // 1) Keeping original DestSpec/authLeaves against redirected sweep output MUST fail destination binding
+    assert(
+      verifyAuthorityAndDestinationBindings(
+        pub, coveredProps, inputValues, authLeaves, inputRecords, destSpec, attackerOutputs(0), attackerOutputs(1)
+      ).isLeft,
+      "Redirecting sweep output to an attacker script must fail destination binding"
+    )
+    // 2) Rewriting DestSpec + canonicalAuthRecord + stripped tx body to the attacker script invalidates STARK authTag
+    val attackerDestSpec = Layer1BreakGlassModel.DestSpec(0x00.toByte, attackerTreeBytes, Seq.empty, maxFeePpm = 1000, maxTxFeeNanoErg = 10_000_000L)
+    val attackerUnsignedTx = new UnsignedErgoLikeTransaction(
+      realInputs.map(b => new UnsignedInput(b.id, ContextExtension.empty)),
+      Vector.empty,
+      attackerOutputs
+    )
+    val attackerStripped = encodeStrippedTxPreimage(attackerUnsignedTx.messageToSign, extAttemptA, excludedSlots).toOption.get
+    val attackerAlloc    = ByteBuffer.allocate(40).put(attackerDestSpec.destSpecHash).putLong(perInputFeeDebit).array()
+    val attackerRecord   = Layer1BreakGlassModel.encodeCanonicalAuthRecord(
+      genesisHeaderId,
+      inputRecords.map(r => r.copy(
+        leaves = r.leaves.map(ld => ld.copy(authority = Lane3AuthorityLeaf(derivedPks(r.inputIndex), attackerDestSpec.destSpecHash, pathCommits(r.inputIndex)).encodeRev5Leaf.toOption.get)),
+        allocation = attackerAlloc
+      )),
+      Seq.empty
+    )
+    val attackerDigest = computeRecoveryDigest(0x00.toByte, attackerStripped, attackerRecord)
     assert(verifyLane3BatchOracle(pub.copy(recoveryDigest = attackerDigest), wit).isLeft)
 
     // Cross-network replay check: testnet networkPrefix (0x10) vs mainnet (0x00)
@@ -325,22 +460,29 @@ class TurnstileSeedWitnessSpec extends AnyFunSuite {
     assert(wMixedProf.distinctProfiles == 2 && wMixedProf.distinctAccounts == 2)
     assert(wMixedProf.totalMidstateSha512Comps == 42L && wMixedProf.totalNaiveSha512Comps == 48L && wMixedProf.secp256k1ScalarMuls == 6)
 
-    // Mainnet migration projections excluding at least the largest of the 29 tracked CEX addresses (Gate.io 5.32M ERG,
-    // part of 9.50M ERG / 12.21% combined across 29 tracked CEX addresses): 9,921 non-omnibus whale upper bound;
-    // 127,375 illustrative 87.79% seed-eligible cohort. M=1 is the unclustered baseline; M>1 is conditional on seed clustering.
+    // Mainnet migration scenario estimates (600 B base + 6 B/chunk + 280 B/key scenario model,
+    // before variable AVL+ proofs, full Carrier A header bytes, and private-witness blinding):
+    // 9,921 non-omnibus whale upper bound; 127,375 illustrative 87.79% seed-eligible cohort.
+    // M=1 is the unclustered baseline; M>1 is conditional on seed clustering.
     val whale1        = projectMainnetMigration(9_921, batchSize = 1,  proofBytes = ZiskStirExpectedProofBytes)
+    val whale1AtMost  = projectMainnetMigration(9_921, batchSize = 1,  proofBytes = ZiskStirAtMostProofBytes)
     val whale16       = projectMainnetMigration(9_921, batchSize = 16, proofBytes = ZiskStirExpectedProofBytes)
     val whale16AtMost = projectMainnetMigration(9_921, batchSize = 16, proofBytes = ZiskStirAtMostProofBytes)
+    val elig32Exp     = projectMainnetMigration(127_375, batchSize = 32, proofBytes = ZiskStirExpectedProofBytes)
     val elig32AtMost  = projectMainnetMigration(127_375, batchSize = 32, proofBytes = ZiskStirAtMostProofBytes)
+    val elig64AtMost  = projectMainnetMigration(127_375, batchSize = 64, proofBytes = ZiskStirAtMostProofBytes)
     val costBoundCase = projectMainnetMigration(9_921, batchSize = 16, proofBytes = ZiskStirExpectedProofBytes, maxVerifyCostPerTx = Some(4_000_000))
 
-    assert(whale1.proofChunkCount == 4 && elig32AtMost.proofChunkCount == 5)
+    assert(whale1.proofChunkCount == 4 && elig32AtMost.proofChunkCount == 5 && elig64AtMost.proofChunkCount == 5)
     assert(!whale1.fits96KiBP2PRelay, "244 KiB STARK exceeds 96 KiB P2P relay -> requires direct miner inclusion")
-    assert(whale1.txsPerBlock == 5 && whale1.blocksRequired == 1985L)
-    assert(whale16.addressesPerBlock == 80 && whale16.blocksRequired == 125L && whale16.amortizedProofBytesPerAddr == 15616)
-    assert(whale16AtMost.addressesPerBlock == 64 && whale16AtMost.blocksRequired == 156L && whale16AtMost.amortizedProofBytesPerAddr == 18732)
-    assert(elig32AtMost.txsPerBlock == 4 && elig32AtMost.addressesPerBlock == 128 && elig32AtMost.blocksRequired == 996L)
-    assert(costBoundCase.sizeBoundTxsPerBlock == 5 && costBoundCase.costBoundTxsPerBlock.contains(2) && costBoundCase.txsPerBlock == 2)
+    assert(whale1.txWireBytes == 250_760 && whale1.txsPerBlock == 5 && whale1.blocksRequired == 1985L)
+    assert(whale1AtMost.txWireBytes == 300_622 && whale1AtMost.txsPerBlock == 4 && whale1AtMost.blocksRequired == 2481L)
+    assert(whale16.txWireBytes == 254_960 && whale16.txsPerBlock == 4 && whale16.addressesPerBlock == 64 && whale16.blocksRequired == 156L && whale16.amortizedProofBytesPerAddr == 15616)
+    assert(whale16AtMost.txWireBytes == 304_822 && whale16AtMost.txsPerBlock == 4 && whale16AtMost.addressesPerBlock == 64 && whale16AtMost.blocksRequired == 156L && whale16AtMost.amortizedProofBytesPerAddr == 18732)
+    assert(elig32Exp.txWireBytes == 259_440 && elig32Exp.txsPerBlock == 4 && elig32Exp.addressesPerBlock == 128 && elig32Exp.blocksRequired == 996L)
+    assert(elig32AtMost.txWireBytes == 309_302 && elig32AtMost.txsPerBlock == 4 && elig32AtMost.addressesPerBlock == 128 && elig32AtMost.blocksRequired == 996L)
+    assert(elig64AtMost.txWireBytes == 318_262 && elig64AtMost.txsPerBlock == 3 && elig64AtMost.addressesPerBlock == 192 && elig64AtMost.blocksRequired == 664L)
+    assert(costBoundCase.sizeBoundTxsPerBlock == 4 && costBoundCase.costBoundTxsPerBlock.contains(2) && costBoundCase.txsPerBlock == 2)
 
     info(
       f"[TURNSTILE LANE 3] M=1 midstate=${wSeed1.totalMidstateSha512Comps} (naive=${wSeed1.totalNaiveSha512Comps}) vs PBKDF2=${wMnemonic1Short.totalMidstateSha512Comps} (${wMnemonic1Short.totalMidstateSha512Comps.toDouble / wSeed1.totalMidstateSha512Comps}%.1fx) | " +

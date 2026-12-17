@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ergo Post-Quantum Migration Simulator (Mainnet Census #1,931,740)</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121a30;
+      --border: #253358;
+      --text: #e6edf7;
+      --muted: #9eb0cf;
+      --accent: #4cc9f0;
+      --ok: #38d39f;
+      --warn: #f6bd60;
+      --danger: #f28482;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 18px 48px; }
+    h1 { font-size: 1.65rem; margin: 0 0 8px; }
+    h2 { font-size: 1.15rem; margin: 24px 0 10px; color: var(--accent); }
+    p.lead { color: var(--muted); margin: 0 0 18px; }
+    .banner {
+      background: #162242;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.92rem;
+      margin-bottom: 18px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 0.82rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-val { font-size: 1.55rem; font-weight: 700; margin-top: 4px; color: var(--ok); }
+    .kpi-sub { font-size: 0.84rem; color: var(--muted); margin-top: 3px; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    label { display: block; font-size: 0.86rem; color: var(--muted); margin-bottom: 5px; }
+    select, input[type="range"], input[type="number"] {
+      width: 100%;
+      background: #0d1426;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 0.92rem;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.9rem; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #1c2c52;
+      color: var(--accent);
+    }
+    .pill-warn { background: #3b2d14; color: var(--warn); }
+    .pill-danger { background: #3f1a1c; color: var(--danger); }
+    a { color: var(--accent); }
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.84rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Ergo Mainnet Post-Quantum Migration Simulator</h1>
+    <p class="lead">
+      Offline, zero-dependency calculator pinned to the archived Ergo Mainnet Block <strong>#1,931,740</strong> census
+      (<code>145,091</code> non-empty P2PK addresses holding <code>77,810,269.12 ERG</code>, <code>93.02%</code> of non-protocol supply)
+      and epoch <strong>#1,934,336</strong> consensus limits (<code>1,271,009 B</code> / <code>8,001,091</code> cost, <code>720</code> blocks/day).
+    </p>
+
+    <div class="banner">
+      <strong>Key eUTXO insight:</strong> Proactive pre-Q-Day migration spends compact <strong>legacy Schnorr P2PK inputs</strong>
+      (<code>56 B</code> proof) into Layer 0 (<code>64 B</code> stub) or Layer 2 (<code>104 B</code> <code>0xBA</code>) boxes, modeling
+      homogeneous UTXO-per-address capacity floors (note: the archived top 20 addresses alone hold <code>&gt;= 402</code> boxes, so
+      test <code>4-20</code> UTXOs/addr alongside the <code>1</code>-UTXO lower bound). Layer 2 (<code>0xBA</code>) boosts
+      <em>post-migration steady-state</em> throughput (<code>2.05x</code> more tx/block, <code>~5.8x</code> lower projected node cost).
+      Exact CLI parity: <code>node scripts/ergo-pq-migration-simulator.mjs</code>.
+    </div>
+
+    <div class="card">
+      <div class="controls">
+        <div>
+          <label for="cohortSel">Target P2PK Cohort</label>
+          <select id="cohortSel">
+            <option value="top100">Top 100 Whales (100 addrs | 46.36% P2PK)</option>
+            <option value="top1000">Top 1,000 Addrs (1,000 addrs | 76.85% P2PK)</option>
+            <option value="whales9922" selected>Top 9,922 Whales (&gt;= 363.73 ERG | 96.69% P2PK)</option>
+            <option value="ge10">All &gt;= 10 ERG (39,810 addrs)</option>
+            <option value="ge1">All &gt;= 1 ERG (65,964 addrs)</option>
+            <option value="all">All Non-Empty P2PK (145,091 addrs | 100%)</option>
+          </select>
+        </div>
+        <div>
+          <label for="shareSlider">Migration Block-Capacity Share: <strong id="shareLabel">10%</strong></label>
+          <input id="shareSlider" type="range" min="5" max="100" step="5" value="10" />
+        </div>
+        <div>
+          <label for="utxoSel">Average UTXOs Consolidated / Address</label>
+          <select id="utxoSel">
+            <option value="1" selected>1 UTXO / address (baseline)</option>
+            <option value="2">2 UTXOs / address (1 consolidation tx)</option>
+            <option value="4">4 UTXOs / address (1 consolidation tx)</option>
+            <option value="10">10 UTXOs / address (1 consolidation tx)</option>
+            <option value="20">20 UTXOs / address (1 consolidation tx)</option>
+            <option value="65">65 UTXOs / address (2 consolidation txs)</option>
+          </select>
+        </div>
+        <div>
+          <label for="targetSel">Destination Vault Template</label>
+          <select id="targetSel">
+            <option value="layer0-stub64" selected>Layer 0 Pure/Hybrid SLH-DSA (64 B stub, live today)</option>
+            <option value="layer2-0xba">Layer 2 Native 0xBA SLH-DSA (104 B, future soft fork)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <div class="kpi-label">Proactive Migration Time</div>
+          <div class="kpi-val" id="kpiTime">-</div>
+          <div class="kpi-sub" id="kpiBlocks">-</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Min Free Block Headroom Left for DeFi</div>
+          <div class="kpi-val" id="kpiFree">-</div>
+          <div class="kpi-sub" id="kpiTxBlk">-</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Total Migration Fees (0.0011 ERG/tx)</div>
+          <div class="kpi-val" id="kpiFees">-</div>
+          <div class="kpi-sub" id="kpiData">-</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Peacetime Layer 1 0x01 Enrollment (Optimistic Pre-AVL Upper Bound, 0.002 ERG/tx)</div>
+          <div class="kpi-val" id="kpiEnroll">-</div>
+          <div class="kpi-sub" id="kpiEnrollSub">-</div>
+          <div class="kpi-sub">Optimistic upper bound: in the regMiner marker experiment at 26,560 entries (~26.5k+), Rev 5's 24,576 B Extension framing cap binds below 64 writes/blk (24,809 B rejected; 60 writes fit at 23,394 B; 0x01 enrollment proof sizes unmeasured), and mandatory 0x05 rent events take priority.</div>
+        </div>
+      </div>
+    </div>
+
+    <h2>Post-Migration Steady-State Network Capacity (Measured / Projected)</h2>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Spending Profile</th>
+            <th class="num">Tx Size</th>
+            <th class="num">Node Cost</th>
+            <th class="num">Max Tx/Blk</th>
+            <th>Bottleneck</th>
+            <th class="num">Tx/Day (Selected Share)</th>
+            <th class="num">Free Cost % Left</th>
+          </tr>
+        </thead>
+        <tbody id="steadyBody"></tbody>
+      </table>
+    </div>
+
+    <h2>Emergency Reference Bounds (If Unmigrated at Q-Day Under Layer 1 Rev 5)</h2>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Emergency Path</th>
+            <th>Scope</th>
+            <th class="num">Blocks (100% Cap)</th>
+            <th class="num">Duration</th>
+            <th>Key Operational Boundary</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="pill">Lane 1 (0x01 Pre-Enrolled)</span></td>
+            <td>Enrolled legacy P2PK boxes</td>
+            <td class="num">TBD (node proto)</td>
+            <td class="num">TBD</td>
+            <td>Rev 5 Sec. 4.1 adds auth records and registry proofs (&gt; 8,209 B before framing/proofs; &lt;= 154 tx/blk ceiling at 100% block)</td>
+          </tr>
+          <tr>
+            <td><span class="pill">Lane 3 (Optional STARK M=16)</span></td>
+            <td>9,921 non-omnibus upper bound</td>
+            <td class="num">156</td>
+            <td class="num">5.2 h</td>
+            <td>Conditional wire-only projection (common seeds required; excludes extra proof overhead; disabled until EIP-0045 Part II ZK + QROM)</td>
+          </tr>
+          <tr>
+            <td><span class="pill pill-warn">Lane 3 (Optional STARK M=64)</span></td>
+            <td>127,375 illustrative count</td>
+            <td class="num">664</td>
+            <td class="num">22.1 h</td>
+            <td>Illustrative value-share count (not proven seed eligibility; common seeds required; wire-only AtMost 292.7 KiB; excludes CEX HSMs)</td>
+          </tr>
+          <tr>
+            <td><span class="pill pill-danger">Lane 4 (Declining Drip D(v))</span></td>
+            <td>Gate.io 5,266,624.31 ERG box</td>
+            <td class="num">38,349,600</td>
+            <td class="num">~145.8 years</td>
+            <td>52,896 periods of 725 blocks; KuCoin Rank #2 ceiling &lt;= 40,608.35 ERG (1.64%)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <footer>
+      Source data: <a href="MAINNET-PQ-CENSUS-2026-SNAPSHOT.json">MAINNET-PQ-CENSUS-2026-SNAPSHOT.json</a> |
+      Architecture: <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/docs/PQ-MIGRATION-ARCHITECTURE.md" target="_blank" rel="noopener">PQ-MIGRATION-ARCHITECTURE.md</a> |
+      Maintainer Brief: <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/docs/MAINTAINER-DECISION-BRIEF.md" target="_blank" rel="noopener">MAINTAINER-DECISION-BRIEF.md</a> |
+      <a href="index.html">Back to Browser Vault Lab</a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var PARAMS = {
+        maxBlockSizeBytes: 1271009,
+        maxBlockCost: 8001091,
+        blocksPerDay: 720,
+        blocksPerHour: 30,
+        legacyP2pk1In2OutBytes: 253,
+        legacyP2pk1In2OutCost: 13406,
+        legacyP2pkPerExtraInputBytes: 90,
+        legacyP2pkPerExtraInputCost: 2810,
+        layer0StubOutputDeltaBytes: 28,
+        layer2NativeOutputDeltaBytes: 68,
+        layer1MaxRegistryWritesPerBlock: 64,
+        layer1EnrollmentTxBytes: 8500,
+        layer1EnrollmentTxCost: 25000
+      };
+
+      var COHORTS = {
+        top100: { addresses: 100, pct: "46.36% P2PK" },
+        top1000: { addresses: 1000, pct: "76.85% P2PK" },
+        whales9922: { addresses: 9922, pct: "96.69% P2PK" },
+        ge10: { addresses: 39810, pct: "sum not separately reported in snapshot" },
+        ge1: { addresses: 65964, pct: "sum not separately reported in snapshot" },
+        all: { addresses: 145091, pct: "100.00% P2PK" }
+      };
+
+      var STEADY = [
+        { label: "Legacy P2PK Schnorr (Baseline, Shor-vulnerable)", txBytes: 253, nodeCost: 13406 },
+        { label: "Layer 0 Pure SLH-DSA (64 B stub, live today)", txBytes: 9724, nodeCost: 104400 },
+        { label: "Layer 0 Hybrid Mode 0 (64 B stub, live today)", txBytes: 9919, nodeCost: 106569 },
+        { label: "Layer 0 Pure Mode 2 Batch (40 UTXOs -> 1)", txBytes: 76065, nodeCost: 335146 },
+        { label: "Layer 2 Native 0xBA SLH-DSA (104 B, soft fork)", txBytes: 8106, nodeCost: 18036 },
+        { label: "Experimental Zero-Fork SHRINCS (UXMSS leaf 0)", txBytes: 3171, nodeCost: 28495 },
+        { label: "Experimental Zero-Fork SHRINCS (Stateless fallback)", txBytes: 8400, nodeCost: 79073 }
+      ];
+
+      function cap(txBytes, nodeCost, share) {
+        var sizeBudget = Math.floor(PARAMS.maxBlockSizeBytes * share);
+        var costBudget = Math.floor(PARAMS.maxBlockCost * share);
+        var maxBySize = Math.floor(sizeBudget / txBytes);
+        var maxByCost = Math.floor(costBudget / nodeCost);
+        var txPerBlock = Math.min(maxBySize, maxByCost);
+        var bottleneck = maxByCost < maxBySize ? "cost" : (maxBySize < maxByCost ? "size" : "tied");
+        var usedCostPct = (txPerBlock * nodeCost * 100) / PARAMS.maxBlockCost;
+        var usedSizePct = (txPerBlock * txBytes * 100) / PARAMS.maxBlockSizeBytes;
+        return {
+          txPerBlock: txPerBlock,
+          bottleneck: bottleneck,
+          freeCostNum: Number((100 - usedCostPct).toFixed(2)),
+          freeSizeNum: Number((100 - usedSizePct).toFixed(2)),
+          freeCostPct: (100 - usedCostPct).toFixed(2),
+          freeSizePct: (100 - usedSizePct).toFixed(2),
+          txPerDay: txPerBlock * PARAMS.blocksPerDay
+        };
+      }
+
+      function fmtTime(blocks) {
+        var hours = blocks / PARAMS.blocksPerHour;
+        if (hours < 24) return hours.toFixed(1) + " hours";
+        return (blocks / PARAMS.blocksPerDay).toFixed(2) + " days";
+      }
+
+      function setText(id, val) {
+        document.getElementById(id).textContent = val;
+      }
+
+      function render() {
+        var cohortKey = document.getElementById("cohortSel").value;
+        var sharePct = Number(document.getElementById("shareSlider").value);
+        var share = sharePct / 100;
+        var utxos = Number(document.getElementById("utxoSel").value);
+        var target = document.getElementById("targetSel").value;
+        setText("shareLabel", sharePct + "%");
+
+        var cohort = COHORTS[cohortKey];
+        var delta = target === "layer0-stub64" ? PARAMS.layer0StubOutputDeltaBytes : PARAMS.layer2NativeOutputDeltaBytes;
+        var fullChunks = Math.floor(utxos / 40);
+        var rem = utxos % 40;
+        var groups = [];
+        if (fullChunks > 0) groups.push({ inputs: 40, txCount: cohort.addresses * fullChunks });
+        if (rem > 0) groups.push({ inputs: rem, txCount: cohort.addresses });
+
+        var totalTxs = 0;
+        var totalBlocks = 0;
+        var totalBytes = 0;
+        var minFreeCost = 100;
+        var minFreeSize = 100;
+        var rateParts = [];
+        for (var i = 0; i < groups.length; i++) {
+          var g = groups[i];
+          var txBytes = PARAMS.legacyP2pk1In2OutBytes + delta + (g.inputs - 1) * PARAMS.legacyP2pkPerExtraInputBytes;
+          var nodeCost = PARAMS.legacyP2pk1In2OutCost + (g.inputs - 1) * PARAMS.legacyP2pkPerExtraInputCost;
+          var c = cap(txBytes, nodeCost, share);
+          totalTxs += g.txCount;
+          totalBlocks += Math.ceil(g.txCount / c.txPerBlock);
+          totalBytes += g.txCount * txBytes;
+          if (c.freeCostNum < minFreeCost) minFreeCost = c.freeCostNum;
+          if (c.freeSizeNum < minFreeSize) minFreeSize = c.freeSizeNum;
+          rateParts.push(c.txPerBlock + " tx/blk (" + g.inputs + "-in, " + c.bottleneck + ")");
+        }
+
+        setText("kpiTime", fmtTime(totalBlocks));
+        setText("kpiBlocks", totalBlocks.toLocaleString("en-US") + " blocks (" + cohort.addresses.toLocaleString("en-US") + " addrs, " + cohort.pct + ")");
+        setText("kpiFree", minFreeCost.toFixed(2) + "% cost / " + minFreeSize.toFixed(2) + "% size");
+        setText("kpiTxBlk", rateParts.join(" + "));
+        setText("kpiFees", (totalTxs * 0.0011).toFixed(2) + " ERG");
+        setText("kpiData", totalTxs.toLocaleString("en-US") + " txs | " + (totalBytes / (1024 * 1024)).toFixed(2) + " MiB chain data");
+
+        var regCap = Math.floor(PARAMS.layer1MaxRegistryWritesPerBlock * share);
+        var enrollWireCap = cap(PARAMS.layer1EnrollmentTxBytes, PARAMS.layer1EnrollmentTxCost, share);
+        var enrollPerBlk = Math.min(regCap, enrollWireCap.txPerBlock);
+        var enrollBlocks = enrollPerBlk > 0 ? Math.ceil(cohort.addresses / enrollPerBlk) : 0;
+        setText("kpiEnroll", enrollPerBlk > 0 ? fmtTime(enrollBlocks) : "N/A (share too small)");
+        setText(
+          "kpiEnrollSub",
+          enrollPerBlk > 0
+            ? enrollPerBlk + " writes/blk (" + enrollBlocks.toLocaleString("en-US") + " blks, " + (cohort.addresses * 0.002).toFixed(2) + " ERG @ 0.002/tx)"
+            : "0 writes/blk at " + sharePct + "% share"
+        );
+
+        var tbody = document.getElementById("steadyBody");
+        while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+        for (var j = 0; j < STEADY.length; j++) {
+          var s = STEADY[j];
+          var c100 = cap(s.txBytes, s.nodeCost, 1.0);
+          var cSel = cap(s.txBytes, s.nodeCost, share);
+          var tr = document.createElement("tr");
+          var cells = [
+            { text: s.label, num: false },
+            { text: s.txBytes.toLocaleString("en-US") + " B", num: true },
+            { text: s.nodeCost.toLocaleString("en-US"), num: true },
+            { text: String(c100.txPerBlock), num: true },
+            { text: c100.bottleneck, num: false },
+            { text: cSel.txPerDay.toLocaleString("en-US"), num: true },
+            { text: cSel.freeCostPct + "%", num: true }
+          ];
+          for (var k = 0; k < cells.length; k++) {
+            var td = document.createElement("td");
+            if (cells[k].num) td.className = "num";
+            td.textContent = cells[k].text;
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
+      }
+
+      document.getElementById("cohortSel").addEventListener("change", render);
+      document.getElementById("shareSlider").addEventListener("input", render);
+      document.getElementById("utxoSel").addEventListener("change", render);
+      document.getElementById("targetSel").addEventListener("change", render);
+      render();
+    })();
+  </script>
+</body>
+</html>

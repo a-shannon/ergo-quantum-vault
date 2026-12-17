@@ -298,13 +298,24 @@ const walletSpecText = readDoc("docs/WALLET-INTEGRATION-SLHDSA.md");
 const ruleBSpecText = readDoc("docs/DRAFT-EIP-RULE-B-KEY-DERIVATION.md");
 const evidenceLogText = readDoc("docs/EVIDENCE-LOG.md");
 const releaseNotesText = readDoc("docs/RELEASE-NOTES-v2.0.0-hardened.md");
+const maintainerBriefText = readDoc("docs/MAINTAINER-DECISION-BRIEF.md");
+const walletQuickstartText = readDoc("docs/WALLET-QUICKSTART-CHECKLIST.md");
 
 const readmeLines = readmeText.split(/\r?\n/).length;
 if (readmeLines > 130) {
   errors.push(`README.md exceeds concise front-door budget (${readmeLines} > 130 lines)`);
 }
-if (!readmeText.includes("docs/PQ-MIGRATION-ARCHITECTURE.md") || !readmeText.includes("docs/WALLET-INTEGRATION-SLHDSA.md")) {
-  errors.push("README.md must link both docs/PQ-MIGRATION-ARCHITECTURE.md and docs/WALLET-INTEGRATION-SLHDSA.md");
+for (const reqLink of [
+  "docs/PQ-MIGRATION-ARCHITECTURE.md",
+  "docs/WALLET-INTEGRATION-SLHDSA.md",
+  "docs/MAINTAINER-DECISION-BRIEF.md",
+  "docs/ECOSYSTEM-DEFI-FALLOUT-MATRIX.md",
+  "docs/WALLET-QUICKSTART-CHECKLIST.md",
+  "docs/migration-simulator.html",
+]) {
+  if (!readmeText.includes(reqLink)) {
+    errors.push(`README.md must link ${reqLink}`);
+  }
 }
 
 // Extract and cross-check Scala test total across docs (and against --scala-tests if supplied by CI)
@@ -313,6 +324,11 @@ const scalaTestMatches = [
   { file: "README.md (highlights)", m: /`(\d+)\/\1` Scala tests across `(\d+)` suites/.exec(readmeText) },
   { file: "SECURITY_AUDIT_PACK.md", m: /\*\*(\d+) \/ \1\*\* ScalaTest cases passed across (\d+) suites/.exec(auditPackText) },
   { file: "docs/RELEASE-NOTES-v2.0.0-hardened.md", m: /`(\d+)\/\1` tests across `(\d+)` suites/.exec(releaseNotesText) },
+  { file: "docs/MAINTAINER-DECISION-BRIEF.md (spot check)", m: /Runs all (\d+) Scala tests across (\d+) suites/.exec(maintainerBriefText) },
+];
+const scalaTestCountOnlyMatches = [
+  { file: "docs/MAINTAINER-DECISION-BRIEF.md (TL;DR)", m: /`sbt test` \((\d+) tests/.exec(maintainerBriefText) },
+  { file: "docs/WALLET-QUICKSTART-CHECKLIST.md", m: /`sbt test` \(`(\d+)` tests\)/.exec(walletQuickstartText) },
 ];
 const foundScalaCounts = new Set();
 for (const entry of scalaTestMatches) {
@@ -326,6 +342,17 @@ for (const entry of scalaTestMatches) {
   if (suitesN !== suiteCount) {
     errors.push(`${entry.file}: cites ${suitesN} Scala suites, actual Spec.scala count is ${suiteCount}`);
   }
+  if (cliScalaTests !== null && testsN !== cliScalaTests) {
+    errors.push(`${entry.file}: cites ${testsN} Scala tests, live CI run executed ${cliScalaTests}`);
+  }
+}
+for (const entry of scalaTestCountOnlyMatches) {
+  if (!entry.m) {
+    errors.push(`${entry.file}: missing expected Scala test count pattern`);
+    continue;
+  }
+  const testsN = Number.parseInt(entry.m[1], 10);
+  foundScalaCounts.add(testsN);
   if (cliScalaTests !== null && testsN !== cliScalaTests) {
     errors.push(`${entry.file}: cites ${testsN} Scala tests, live CI run executed ${cliScalaTests}`);
   }
@@ -417,6 +444,32 @@ if (!fs.existsSync(spendVecPath)) {
   for (const leakKey of ["seed48Hex", "skSeedHex", "skPrfHex", "bip39SeedHex", "leafHex", "leafHexes", "leaf", "secretHex", "vaultSeedHex"]) {
     if (raw.includes(`"${leakKey}"`)) {
       errors.push(`docs/slhdsa-spend-vectors-v1.json must not embed secret key '${leakKey}'`);
+    }
+  }
+}
+
+// 5. Validate committed upstream sigma-rust Hybrid Mode 0 co-signing bundle (pure-ASCII & zero secrets)
+const rustBundlePath = path.join(repoRoot, "docs", "upstream-sigma-rust-hybrid-cosign-bundle-v1.json");
+if (!fs.existsSync(rustBundlePath)) {
+  errors.push("Missing docs/upstream-sigma-rust-hybrid-cosign-bundle-v1.json");
+} else {
+  const raw = fs.readFileSync(rustBundlePath, "utf8");
+  for (let i = 0; i < raw.length; i++) {
+    if (raw.charCodeAt(i) > 0x7f) {
+      errors.push(`docs/upstream-sigma-rust-hybrid-cosign-bundle-v1.json contains non-ASCII char at offset ${i}`);
+      break;
+    }
+  }
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed.cases) || parsed.cases.length !== 2) {
+    errors.push(`docs/upstream-sigma-rust-hybrid-cosign-bundle-v1.json expected 2 cases, got ${parsed.cases?.length}`);
+  }
+  if (parsed.upstreamSigmaRustCommit !== "e8689340518030c023ab8ba0bfd831ab6682512e") {
+    errors.push("docs/upstream-sigma-rust-hybrid-cosign-bundle-v1.json missing exact pinned upstreamSigmaRustCommit");
+  }
+  for (const leakKey of ["seed48Hex", "skSeedHex", "skPrfHex", "bip39SeedHex", "leafHex", "leafHexes", "leaf", "secretHex", "vaultSeedHex"]) {
+    if (raw.includes(`"${leakKey}"`)) {
+      errors.push(`docs/upstream-sigma-rust-hybrid-cosign-bundle-v1.json must not embed secret key '${leakKey}'`);
     }
   }
 }

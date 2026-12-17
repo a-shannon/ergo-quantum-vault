@@ -210,3 +210,106 @@ export function verifyDescriptorImportV1(
   d: unknown,
   options?: DescriptorImportOptions
 ): DescriptorImportResult;
+
+export type ClassicalErgoDialect = "canonical-eip3" | "pre-1627-eip3" | "pre-eip3-legacy";
+export const CLASSICAL_ERGO_DIALECTS: readonly ClassicalErgoDialect[];
+export const RECOVERY_CARD_FORMAT_V1: "ergo-pq-recovery-card/v1";
+
+export interface ClassicalDerivationOptions {
+  dialect?: ClassicalErgoDialect;
+  account?: number;
+  change?: 0 | 1;
+  index?: number;
+}
+
+/** Public-only classical key derivation (returns the 66-hex compressed SEC1 public key, never a scalar). */
+export function deriveClassicalErgoPublicKeyHex(seed64: Uint8Array, options?: ClassicalDerivationOptions): string;
+export function classicalDerivationPathFor(options?: ClassicalDerivationOptions): string;
+
+export interface StatelessSlhDsaVerifierAstInfo {
+  vaultKind: "pure" | "hybrid";
+  network: "mainnet" | "testnet";
+  primaryPqPkHex: string;
+  classicalPkHex: string | null;
+  escapePqPkHashHex: string | null;
+  verifierAstHashHex: string;
+  stubErgoTreeHex: string;
+}
+export function parseStatelessSlhDsaVerifierAst(
+  astBytesOrHex: Uint8Array | string,
+  options: { vaultKind: "pure" | "hybrid"; network?: "mainnet" | "testnet" }
+): StatelessSlhDsaVerifierAstInfo;
+
+export interface Scheme101RecoveryCandidate {
+  account: number;
+  index: number;
+  dialect: ClassicalErgoDialect;
+  equivalentDialects: ClassicalErgoDialect[];
+  change: 0 | 1;
+  classicalDerivationPath: string;
+  classicalPkHex: string;
+  primaryPqPkHex: string;
+  escapePqPkHashHex: string;
+  stubErgoTreeHex: string;
+  p2sAddress: string;
+  verifierAstHashHex: string;
+}
+/**
+ * Public-only Scheme 101 candidate enumeration. Supply `coldSeed64` (offline recovery device) or
+ * `escapePqPkHashHexByPath` (`{ "account/index": hash }` exported from the cold device).
+ */
+export function recoverScheme101Candidates(params: {
+  hotSeed64: Uint8Array;
+  coldSeed64?: Uint8Array;
+  escapePqPkHashHexByPath?: Record<string, string>;
+  network?: "mainnet" | "testnet";
+  accounts?: number[];
+  gapLimit?: number;
+  dialects?: ClassicalErgoDialect[];
+  changes?: Array<0 | 1>;
+}): Scheme101RecoveryCandidate[];
+
+export interface SpentInputRecord {
+  boxId?: string;
+  spendingProof?: { proofBytes?: string; extension?: Record<string, string> };
+  extension?: Record<string, string>;
+}
+export type RecoverAstFromChainResult =
+  | {
+      found: true;
+      vaultKind: "pure" | "hybrid";
+      network: "mainnet" | "testnet";
+      inputIndex: number;
+      verifierAstBytesHex: string;
+      verifierAstHashHex: string;
+      classicalPkHex: string | null;
+      primaryPqPkHex: string | null;
+      escapePqPkHashHex: string | null;
+    }
+  | { found: false; reason: string };
+export function recoverAstFromChain(
+  expectedStubHex: string,
+  spentInputs: SpentInputRecord[],
+  options: { vaultKind: "pure" | "hybrid"; network?: "mainnet" | "testnet" }
+): RecoverAstFromChainResult;
+
+export interface Scheme101RecoveryCardV1 {
+  format: "ergo-pq-recovery-card/v1";
+  network: "mainnet" | "testnet";
+  account: number;
+  index: number;
+  templateId: "ergo-slhdsa-hybrid-v1";
+  p2sAddress: string;
+  stubErgoTreeHex: string;
+  verifierAstHashHex: string;
+  classicalPkHex: string;
+  primaryPqPkHex: string;
+  escapePqPkHashHex: string;
+  classicalDerivationPath: string | null;
+}
+export function buildScheme101RecoveryCard(descriptor: ErgoPqDescriptorV1): Scheme101RecoveryCardV1;
+export function verifyScheme101RecoveryCard(
+  card: unknown
+):
+  | { ok: true; verifierAstBytesHex: string; verifierAstHashHex: string; stubErgoTreeHex: string; p2sAddress: string; reason: null }
+  | { ok: false; reason: string };

@@ -42,6 +42,20 @@ import java.util.Arrays
   *         device (NEVER from the same hot wallet mnemonic as `classicalPk` and `primaryPqPk`).
   *         Under Rule B, derive `primaryPqPk` under isolated `scheme = 101` (`pq/429'/account'/101'/0'/index'`).
   *         Once Mode `1` reveals `escapePqPk` on chain, sweep all remaining UTXOs at that address.
+  *       * **H3 Threat Model (either-seed spend authority):** the dual signature of Mode `0` is a
+  *         single-primitive CRYPTOGRAPHIC defense (a break of ECDLP alone, or of SLH-DSA alone, does not
+  *         authorize Mode `0`). It is NOT a two-device PHYSICAL defense by itself: a thief holding
+  *         `S_hot` (which derives both `classicalPk` and `primaryPqPk` in the default layout) can spend
+  *         through Mode `0`, and a thief holding `S_cold` alone can spend immediately through Mode `1`
+  *         (no timelock). Spend authority is therefore "either seed". Wallets SHOULD keep `classicalPk`
+  *         on separate hardware (for example a Ledger EIP-3 key that never shares a device with the
+  *         `primaryPqPk` signer) and protect `S_cold` with a BIP39 passphrase or SLIP-39 shares.
+  *         A future v2 template may add a timelocked or announce-then-cancel escape (Mode `1` usable only
+  *         after a public delay during which a Mode `0` spend cancels it); this v1 template has none.
+  *       * **Recovery dependency:** the cold mnemonic alone cannot rebuild this AST (it also commits
+  *         `classicalPk` and `primaryPqPk` from `S_hot`). Retain a public recovery card
+  *         (`classicalPk`, `primaryPqPk`, `escapePqPkHash`) or rely on an AST already revealed in
+  *         var `7` of a prior spend; without one of them, losing `S_hot` makes Mode `1` unreachable.
   *       * Mode `2` & Mode `3`: identical batch delegation and solo rent refresh invariants as Pure.
   *
   *   - **Mandatory R3 Operational Rules:**
@@ -55,16 +69,22 @@ import java.util.Arrays
   *          Wallets MUST NOT pre-sign unconfirmed child transactions chained off non-Schnorr `tx.id`s;
   *          track outputs by content until confirmed.
   *       2. **Small-UTXO / Fee Policy:** Mode 3 enforces `succ.value >= 2,000,000` nanoERG (`0.002 ERG`)
-  *          and max fee `0.002 ERG`. At Ergo's default `0.001 ERG` relay fee, boxes below `0.003 ERG`
-  *          cannot fund a relayed Mode 3 refresh; enforce a minimum vault deposit (`>= 0.01 ERG`
-  *          recommended) or consolidate before year 4 (`1,051,200` blocks). For `~9.9 KB` spends
-  *          (or large multi-UTXO batches), scale miner fees proportionally to transaction bytes.
+  *          and `succ.value >= SELF.value - 2,000,000` (on-chain fee bound `<= 0.002 ERG`; restricting a
+  *          non-zero fee to `0.001..0.002 ERG` is wallet builder policy). At Ergo's default `0.001 ERG`
+  *          relay fee, boxes below `0.003 ERG` cannot fund a relayed Mode 3 refresh; enforce a minimum
+  *          vault deposit (`>= 0.01 ERG` recommended) or consolidate before year 4 (`1,051,200` blocks).
+  *          For `~9.9 KB` spends (or large multi-UTXO batches), scale miner fees proportionally to
+  *          transaction bytes. Mode 3 accepts an input box carrying third-party `R4..R9` and emits an
+  *          empty-register successor, so register stuffing by depositors cannot brick a vault box.
   *       3. **Batch Ordering:** Place the youngest vault box (`creationHeight` closest to `HEIGHT`)
   *          at `INPUTS(0)` so Mode 2's `< 1,051,200` non-expiry check cannot fail on an aged box.
-  *       4. **NIST Security Category Policy (R4):** `SLH-DSA-SHA2-128s` is NIST Category 1 (`n = 16`,
-  *          128-bit classical / ~64-bit Grover single-target preimage, matching EIP-0055 Scheme 2
-  *          and native opcode `0xBA`), distinct from this repository's `L5-256` (`n = 32`) default
-  *          for bespoke stateful WOTS+/XMSS contracts.
+  *       4. **NIST Security Category Policy (R4):** `SLH-DSA-SHA2-128s` is NIST Category 1 (`n = 16`):
+  *          breaking it must be at least as hard as AES-128 key search, against classical and quantum
+  *          adversaries, under NIST's cost model that bounds quantum circuit depth (`MAXDEPTH`).
+  *          Grover-style search parallelizes poorly under that bound, so Category 1 must not be read
+  *          as "64-bit security". This matches EIP-0055 Scheme 2 and native opcode `0xBA`, and is
+  *          distinct from this repository's `L5-256` (`n = 32`) default for bespoke stateful
+  *          WOTS+/XMSS contracts.
   */
 object StatelessSlhDsaVaults {
 

@@ -1277,3 +1277,514 @@ export function verifyDescriptorImportV1(d, options = {}) {
     reason: null,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Scheme 101 dual-seed recovery helpers (public-only outputs)
+// ---------------------------------------------------------------------------
+
+/** Supported classical Ergo BIP32 `secp256k1` derivation dialects for Scheme 101 recovery scans. */
+export const CLASSICAL_ERGO_DIALECTS = Object.freeze(["canonical-eip3", "pre-1627-eip3", "pre-eip3-legacy"]);
+export const RECOVERY_CARD_FORMAT_V1 = "ergo-pq-recovery-card/v1";
+
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const BIP32_SEED_KEY = Buffer.from("Bitcoin seed", "ascii");
+const BIP44_PURPOSE = 44;
+const STUB_ERGO_TREE_HEX_RE = /^1b3e020e20[0-9a-f]{64}0100d801d601e3070e95ede6720193cbe472017300d40807d17301$/;
+
+function bytesToBigInt(bytes) {
+  let x = 0n;
+  for (let i = 0; i < bytes.length; i++) x = (x << 8n) | BigInt(bytes[i]);
+  return x;
+}
+
+function scalarToFixed32(k) {
+  const out = Buffer.alloc(32);
+  let x = k;
+  for (let i = 31; i >= 0; i--) {
+    out[i] = Number(x & 0xffn);
+    x >>= 8n;
+  }
+  return out;
+}
+
+/** Shortest unsigned big-endian encoding (pre-`#1627` `BigIntegers.asUnsignedByteArray` behaviour). */
+function scalarToShortestUnsigned(k) {
+  const fixed = scalarToFixed32(k);
+  let off = 0;
+  while (off < 31 && fixed[off] === 0) off++;
+  return fixed.subarray(off);
+}
+
+function u32be(n) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(n >>> 0, 0);
+  return b;
+}
+
+function compressedPubFromScalar(k) {
+  const ecdh = crypto.createECDH("secp256k1");
+  ecdh.setPrivateKey(scalarToFixed32(k));
+  return Buffer.from(ecdh.getPublicKey(undefined, "compressed"));
+}
+
+function bip32MasterNode(seed64) {
+  if (!(seed64 instanceof Uint8Array) || seed64.length !== 64) {
+    throw new Error("Expected 64-byte BIP39 seed");
+  }
+  const i = hmacSha512(BIP32_SEED_KEY, seed64);
+  const k = bytesToBigInt(i.subarray(0, 32));
+  if (k <= 0n || k >= SECP256K1_N) throw new Error("BIP32 master scalar out of [1, n-1]");
+  return { k, chainCode: Buffer.from(i.subarray(32, 64)), depth: 0 };
+}
+
+function bip32ChildNode(parent, index, hardened, dialect) {
+  if (!Number.isInteger(index) || index < 0 || index >= HARDENED_BIT) {
+    throw new Error(`BIP32 child index must be an integer in 0..2^31-1, got ${index}`);
+  }
+  let data;
+  if (hardened) {
+    const keyBytes =
+      dialect === "pre-1627-eip3" && parent.depth > 0
+        ? scalarToShortestUnsigned(parent.k)
+        : scalarToFixed32(parent.k);
+    data = Buffer.concat([Buffer.of(0x00), keyBytes, u32be((index | HARDENED_BIT) >>> 0)]);
+  } else {
+    data = Buffer.concat([compressedPubFromScalar(parent.k), u32be(index)]);
+  }
+  const i = hmacSha512(parent.chainCode, data);
+  const il = bytesToBigInt(i.subarray(0, 32));
+  if (il >= SECP256K1_N) throw new Error("BIP32 CKD produced IL >= n (refusing to skip to another index)");
+  const k = (il + parent.k) % SECP256K1_N;
+  if (k === 0n) throw new Error("BIP32 CKD produced a zero scalar (refusing to skip to another index)");
+  return { k, chainCode: Buffer.from(i.subarray(32, 64)), depth: parent.depth + 1 };
+}
+
+function normalizeClassicalPathOptions(options) {
+  if (!isPlainObject(options) || hasUnsafeKeys(options)) {
+    throw new Error("Classical derivation options must be a plain object");
+  }
+  const dialect = options.dialect ?? "canonical-eip3";
+  const account = options.account ?? 0;
+  const change = options.change ?? 0;
+  const index = options.index ?? 0;
+  if (!CLASSICAL_ERGO_DIALECTS.includes(dialect)) {
+    throw new Error(`Unknown classical dialect '${dialect}' (expected one of ${CLASSICAL_ERGO_DIALECTS.join(", ")})`);
+  }
+  if (!Number.isInteger(account) || account < 0 || account >= HARDENED_BIT) {
+    throw new Error("account must be an integer in 0..2^31-1");
+  }
+  if (change !== 0 && change !== 1) {
+    throw new Error("change must be 0 or 1");
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= HARDENED_BIT) {
+    throw new Error("index must be an integer in 0..2^31-1");
+  }
+  if (dialect === "pre-eip3-legacy" && (account !== 0 || change !== 0)) {
+    throw new Error("pre-eip3-legacy dialect is defined only for account = 0, change = 0 (m for index 0, m/index otherwise)");
+  }
+  return { dialect, account, change, index };
+}
+
+/** Human-readable BIP32 path for a classical dialect tuple (public metadata only). */
+export function classicalDerivationPathFor({ dialect = "canonical-eip3", account = 0, change = 0, index = 0 } = {}) {
+  const o = normalizeClassicalPathOptions({ dialect, account, change, index });
+  if (o.dialect === "pre-eip3-legacy") return o.index === 0 ? "m" : `m/${o.index}`;
+  return `m/44'/429'/${o.account}'/${o.change}/${o.index}`;
+}
+
+/**
+ * Derive the compressed SEC1 `secp256k1` public key (66 hex) of a classical Ergo wallet address
+ * for one of the three historical dialects. Returns the PUBLIC key only (no scalar, no chain code).
+ *
+ *   - `"canonical-eip3"`: `m/44'/429'/account'/change/index`, hardened edges use `0x00 || ser256(k)`.
+ *   - `"pre-1627-eip3"`: same path, but derived (depth >= 1) parent scalars are serialized at their
+ *     shortest unsigned width on hardened edges (pre-`#1627` Sigma `ExtendedSecretKey`); the depth-0
+ *     master scalar keeps its full 32 bytes.
+ *   - `"pre-eip3-legacy"`: 2019 `usePreEip3Derivation` (`index = 0` -> master `m`, `index >= 1` -> `m/index`).
+ *
+ * Fails closed on `IL >= n` or a zero child scalar; never advances to another index.
+ */
+export function deriveClassicalErgoPublicKeyHex(seed64, options = {}) {
+  const o = normalizeClassicalPathOptions(options);
+  const m = bip32MasterNode(seed64);
+  let node;
+  if (o.dialect === "pre-eip3-legacy") {
+    node = o.index === 0 ? m : bip32ChildNode(m, o.index, false, o.dialect);
+  } else {
+    const k44 = bip32ChildNode(m, BIP44_PURPOSE, true, o.dialect);
+    const k429 = bip32ChildNode(k44, ERGO_COIN_TYPE, true, o.dialect);
+    const kAcc = bip32ChildNode(k429, o.account, true, o.dialect);
+    const kCh = bip32ChildNode(kAcc, o.change, false, o.dialect);
+    node = bip32ChildNode(kCh, o.index, false, o.dialect);
+  }
+  return toHex(compressedPubFromScalar(node.k));
+}
+
+function parseCollByteConstantHex(hex) {
+  if (typeof hex !== "string" || !/^([0-9a-f]{2})+$/i.test(hex)) return null;
+  const b = Buffer.from(hex, "hex");
+  if (b[0] !== 0x0e) return null;
+  let len = 0;
+  let shift = 0;
+  let pos = 1;
+  while (true) {
+    if (pos >= b.length || shift > 28) return null;
+    const byte = b[pos++];
+    len += (byte & 0x7f) * 2 ** shift;
+    if ((byte & 0x80) === 0) break;
+    shift += 7;
+  }
+  if (pos + len !== b.length) return null;
+  return Uint8Array.from(b.subarray(pos));
+}
+
+/**
+ * Parse a stateless `SLH-DSA-SHA2-128s` standalone verifier AST and confirm it is byte-identical to the
+ * canonical frozen template for `(vaultKind, network)`. Returns the embedded PUBLIC keys only.
+ * Throws on wrong length, wrong domain tag, or any non-template byte.
+ */
+export function parseStatelessSlhDsaVerifierAst(astBytesOrHex, { vaultKind, network = "mainnet" } = {}) {
+  const ast = astBytesOrHex instanceof Uint8Array ? astBytesOrHex : fromHexStrict(astBytesOrHex, "verifierAstBytesHex");
+  if (network !== "mainnet" && network !== "testnet") {
+    throw new Error(`Invalid Ergo network: ${network}`);
+  }
+  let expectedLen;
+  let domOff;
+  let domAscii;
+  if (vaultKind === "pure") {
+    expectedLen = STATELESS_SLHDSA_PURE_AST_LEN;
+    domOff = STATELESS_SLHDSA_PURE_DOM_OFF;
+    domAscii = `ergo-slhdsa-pure-vault/v1/${network}`;
+  } else if (vaultKind === "hybrid") {
+    expectedLen = STATELESS_SLHDSA_HYBRID_AST_LEN;
+    domOff = STATELESS_SLHDSA_HYBRID_DOM_OFF;
+    domAscii = `ergo-slhdsa-hybrid-vault/v1/${network}`;
+  } else {
+    throw new Error(`Invalid vaultKind '${vaultKind}' (expected 'pure' or 'hybrid')`);
+  }
+  if (ast.length !== expectedLen) {
+    throw new Error(`verifier AST length (${ast.length} B) does not match ${vaultKind} template (${expectedLen} B)`);
+  }
+  const dom = Buffer.from(domAscii, "ascii");
+  if (Buffer.compare(Buffer.from(ast.subarray(domOff, domOff + dom.length)), dom) !== 0) {
+    throw new Error(`verifier AST does not carry the expected ${vaultKind}/${network} domain tag (${domAscii})`);
+  }
+  const astHex = toHex(ast);
+  let parsed;
+  let rebuiltHex;
+  if (vaultKind === "pure") {
+    const primaryPqPkHex = toHex(ast.subarray(STATELESS_SLHDSA_PURE_PK_OFF, STATELESS_SLHDSA_PURE_PK_OFF + 32));
+    rebuiltHex = buildStatelessSlhDsaPureAstHex(primaryPqPkHex, network);
+    parsed = { vaultKind, network, primaryPqPkHex, classicalPkHex: null, escapePqPkHashHex: null };
+  } else {
+    const classicalPkHex = toHex(ast.subarray(STATELESS_SLHDSA_HYBRID_CLS_OFF, STATELESS_SLHDSA_HYBRID_CLS_OFF + 33));
+    const escapePqPkHashHex = toHex(ast.subarray(STATELESS_SLHDSA_HYBRID_ESC_OFF, STATELESS_SLHDSA_HYBRID_ESC_OFF + 32));
+    const primaryPqPkHex = toHex(ast.subarray(STATELESS_SLHDSA_HYBRID_PK_OFF, STATELESS_SLHDSA_HYBRID_PK_OFF + 32));
+    rebuiltHex = buildStatelessSlhDsaHybridAstHex(classicalPkHex, primaryPqPkHex, escapePqPkHashHex, network);
+    parsed = { vaultKind, network, primaryPqPkHex, classicalPkHex, escapePqPkHashHex };
+  }
+  if (rebuiltHex !== astHex) {
+    throw new Error(`verifier AST is not byte-identical to the canonical ${vaultKind} template`);
+  }
+  const verifierAstHashHex = pq.toHex(pq.blake2b256(ast));
+  return {
+    ...parsed,
+    verifierAstHashHex,
+    stubErgoTreeHex: buildStubErgoTreeHex(verifierAstHashHex, 7),
+  };
+}
+
+function resolveEscapeHashLookup(coldSeed64, escapePqPkHashHexByPath) {
+  if (coldSeed64 !== undefined && coldSeed64 !== null) {
+    if (!(coldSeed64 instanceof Uint8Array) || coldSeed64.length !== 64) {
+      throw new Error("coldSeed64 must be a 64-byte Uint8Array or Buffer");
+    }
+    return (account, index) => deriveScheme101SlhDsaColdEscape(coldSeed64, account, index).publicKeyHashHex;
+  }
+  if (!isPlainObject(escapePqPkHashHexByPath) || hasUnsafeKeys(escapePqPkHashHexByPath)) {
+    throw new Error("Provide coldSeed64 (offline recovery device) or escapePqPkHashHexByPath { \"account/index\": hash } exported from the cold device");
+  }
+  for (const [k, v] of Object.entries(escapePqPkHashHexByPath)) {
+    if (!/^(0|[1-9]\d*)\/(0|[1-9]\d*)$/.test(k) || !isHexOfLengths(v, [64])) {
+      throw new Error(`escapePqPkHashHexByPath entry '${k}' must map "account/index" to a 64-hex Blake2b-256 hash`);
+    }
+  }
+  return (account, index) => {
+    const v = escapePqPkHashHexByPath[`${account}/${index}`];
+    return v === undefined ? null : v.toLowerCase();
+  };
+}
+
+/**
+ * Enumerate every public Scheme 101 Hybrid vault candidate reachable from a hot seed (classical key +
+ * isolated primary PQ key) and an independent cold escape source, across classical dialects, accounts,
+ * change branches and a gap limit. Returns PUBLIC fields only, ready for an explorer UTXO scan of
+ * `stubErgoTreeHex` / `p2sAddress`. Candidates whose classical key coincides across dialects are merged
+ * (the first dialect is reported in `dialect`, all equivalent ones in `equivalentDialects`).
+ *
+ * Supply either `coldSeed64` (offline recovery device holding both mnemonics) or
+ * `escapePqPkHashHexByPath` (`{ "account/index": escapePqPkHashHex }`) exported from the cold device.
+ */
+export function recoverScheme101Candidates({
+  hotSeed64,
+  coldSeed64,
+  escapePqPkHashHexByPath,
+  network = "mainnet",
+  accounts = [0],
+  gapLimit = 5,
+  dialects = [...CLASSICAL_ERGO_DIALECTS],
+  changes = [0],
+} = {}) {
+  if (!(hotSeed64 instanceof Uint8Array) || hotSeed64.length !== 64) {
+    throw new Error("hotSeed64 must be a 64-byte Uint8Array or Buffer");
+  }
+  if (coldSeed64 instanceof Uint8Array && Buffer.compare(Buffer.from(coldSeed64), Buffer.from(hotSeed64)) === 0) {
+    throw new Error("coldSeed64 must differ from hotSeed64 (single-seed Scheme 101 custody is forbidden)");
+  }
+  if (network !== "mainnet" && network !== "testnet") {
+    throw new Error(`Invalid Ergo network: ${network}`);
+  }
+  if (!Number.isInteger(gapLimit) || gapLimit < 1 || gapLimit > 1000) {
+    throw new Error("gapLimit must be an integer in 1..1000");
+  }
+  if (!Array.isArray(accounts) || accounts.length === 0 || accounts.length > 100) {
+    throw new Error("accounts must be a non-empty array (at most 100 entries)");
+  }
+  if (!Array.isArray(dialects) || dialects.length === 0) {
+    throw new Error("dialects must be a non-empty array");
+  }
+  if (!Array.isArray(changes) || changes.length === 0) {
+    throw new Error("changes must be a non-empty array of 0 and/or 1");
+  }
+  for (const a of accounts) {
+    if (!Number.isInteger(a) || a < 0 || a >= HARDENED_BIT) throw new Error("accounts entries must be integers in 0..2^31-1");
+  }
+  for (const d of dialects) {
+    if (!CLASSICAL_ERGO_DIALECTS.includes(d)) throw new Error(`Unknown classical dialect '${d}'`);
+  }
+  for (const c of changes) {
+    if (c !== 0 && c !== 1) throw new Error("changes entries must be 0 or 1");
+  }
+  const escapeLookup = resolveEscapeHashLookup(coldSeed64, escapePqPkHashHexByPath);
+
+  const candidates = [];
+  const byStub = new Map();
+  for (const account of [...new Set(accounts)]) {
+    for (let index = 0; index < gapLimit; index++) {
+      const escapePqPkHashHex = escapeLookup(account, index);
+      if (escapePqPkHashHex === null) continue;
+      const primaryPqPkHex = deriveScheme101SlhDsaPrimary(hotSeed64, account, index).publicKeyHex;
+      for (const dialect of [...new Set(dialects)]) {
+        for (const change of [...new Set(changes)]) {
+          if (dialect === "pre-eip3-legacy" && (account !== 0 || change !== 0)) continue;
+          let classicalPkHex;
+          try {
+            classicalPkHex = deriveClassicalErgoPublicKeyHex(hotSeed64, { dialect, account, change, index });
+          } catch {
+            continue; // invalid BIP32 edge for this tuple: never substitute another index
+          }
+          const astHex = buildStatelessSlhDsaHybridAstHex(classicalPkHex, primaryPqPkHex, escapePqPkHashHex, network);
+          const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(astHex, "astHex")));
+          const stubErgoTreeHex = buildStubErgoTreeHex(verifierAstHashHex, 7);
+          const existing = byStub.get(stubErgoTreeHex);
+          if (existing) {
+            if (!existing.equivalentDialects.includes(dialect)) existing.equivalentDialects.push(dialect);
+            continue;
+          }
+          const rec = {
+            account,
+            index,
+            dialect,
+            equivalentDialects: [dialect],
+            change,
+            classicalDerivationPath: classicalDerivationPathFor({ dialect, account, change, index }),
+            classicalPkHex,
+            primaryPqPkHex,
+            escapePqPkHashHex,
+            stubErgoTreeHex,
+            p2sAddress: encodeP2SAddress(stubErgoTreeHex, network),
+            verifierAstHashHex,
+          };
+          byStub.set(stubErgoTreeHex, rec);
+          candidates.push(rec);
+        }
+      }
+    }
+  }
+  return candidates;
+}
+
+function extractVar7Hex(rec) {
+  if (!rec || typeof rec !== "object") return undefined;
+  const ext =
+    (rec.spendingProof && typeof rec.spendingProof === "object" && rec.spendingProof.extension) ||
+    rec.extension;
+  if (!ext || typeof ext !== "object") return undefined;
+  return ext["7"];
+}
+
+/**
+ * Recover the standalone verifier AST of a stub vault from previously spent inputs (explorer/node
+ * records with `spendingProof.extension["7"]` or `extension["7"]`). Every candidate is decoded as a
+ * Sigma `Coll[Byte]` constant (`0e || vlq(len) || ast`), length- and domain-checked for
+ * `(vaultKind, network)`, and accepted only if `buildStubErgoTreeHex(blake2b256(ast)) === expectedStubHex`.
+ */
+export function recoverAstFromChain(expectedStubHex, spentInputs, { vaultKind, network = "mainnet" } = {}) {
+  const stub = String(expectedStubHex || "").trim().toLowerCase();
+  if (!STUB_ERGO_TREE_HEX_RE.test(stub)) {
+    return { found: false, reason: "expectedStubHex is not a canonical 64 B verifierVarId=7 stub ErgoTree" };
+  }
+  if (vaultKind !== "pure" && vaultKind !== "hybrid") {
+    return { found: false, reason: `Invalid vaultKind '${vaultKind}' (expected 'pure' or 'hybrid')` };
+  }
+  if (network !== "mainnet" && network !== "testnet") {
+    return { found: false, reason: `Invalid Ergo network: ${network}` };
+  }
+  if (!Array.isArray(spentInputs) || spentInputs.length === 0) {
+    return { found: false, reason: "spentInputs must be a non-empty array of spent input records" };
+  }
+  const expectedLen = vaultKind === "pure" ? STATELESS_SLHDSA_PURE_AST_LEN : STATELESS_SLHDSA_HYBRID_AST_LEN;
+  const domAscii = `ergo-slhdsa-${vaultKind}-vault/v1/${network}`;
+  const domOff = vaultKind === "pure" ? STATELESS_SLHDSA_PURE_DOM_OFF : STATELESS_SLHDSA_HYBRID_DOM_OFF;
+  const dom = Buffer.from(domAscii, "ascii");
+  const rejections = [];
+  for (let i = 0; i < spentInputs.length; i++) {
+    const v7 = extractVar7Hex(spentInputs[i]);
+    if (v7 === undefined) {
+      rejections.push(`input[${i}]: no extension var 7`);
+      continue;
+    }
+    const ast = parseCollByteConstantHex(v7);
+    if (ast === null) {
+      rejections.push(`input[${i}]: var 7 is not a well-formed Coll[Byte] constant`);
+      continue;
+    }
+    if (ast.length !== expectedLen) {
+      rejections.push(`input[${i}]: AST length ${ast.length} B != ${expectedLen} B`);
+      continue;
+    }
+    if (Buffer.compare(Buffer.from(ast.subarray(domOff, domOff + dom.length)), dom) !== 0) {
+      rejections.push(`input[${i}]: AST domain tag mismatch for ${vaultKind}/${network}`);
+      continue;
+    }
+    const verifierAstHashHex = pq.toHex(pq.blake2b256(ast));
+    if (buildStubErgoTreeHex(verifierAstHashHex, 7) !== stub) {
+      rejections.push(`input[${i}]: blake2b256(AST) does not match expectedStubHex`);
+      continue;
+    }
+    let publicKeys = { classicalPkHex: null, primaryPqPkHex: null, escapePqPkHashHex: null };
+    try {
+      const p = parseStatelessSlhDsaVerifierAst(ast, { vaultKind, network });
+      publicKeys = {
+        classicalPkHex: p.classicalPkHex,
+        primaryPqPkHex: p.primaryPqPkHex,
+        escapePqPkHashHex: p.escapePqPkHashHex,
+      };
+    } catch {
+      // Hash-pinned AST is authoritative for spending even if it is not the canonical template.
+    }
+    return {
+      found: true,
+      vaultKind,
+      network,
+      inputIndex: i,
+      verifierAstBytesHex: toHex(ast),
+      verifierAstHashHex,
+      ...publicKeys,
+    };
+  }
+  return {
+    found: false,
+    reason: `No spent input carried a var 7 AST matching expectedStubHex (${rejections.slice(0, 4).join("; ")})`,
+  };
+}
+
+/**
+ * Build a strictly public Scheme 101 recovery card from an `ergo-pq-descriptor/v1` Hybrid descriptor.
+ * The card holds the three public AST parameters (`classicalPkHex`, `primaryPqPkHex`,
+ * `escapePqPkHashHex`), so the `1,799 B` verifier AST can be rebuilt with the cold mnemonic alone if the
+ * hot mnemonic is lost. Fails closed unless the descriptor's AST, hash and stub reconstruct exactly.
+ */
+export function buildScheme101RecoveryCard(descriptor) {
+  if (!isPlainObject(descriptor) || hasUnsafeKeys(descriptor)) {
+    throw new Error("descriptor must be a plain object");
+  }
+  if (descriptor.schemeId !== 101 || !isPlainObject(descriptor.schemeParams) ||
+      descriptor.schemeParams.templateId !== STATELESS_SLHDSA_HYBRID_TEMPLATE_ID) {
+    throw new Error(`Recovery cards are defined only for Scheme 101 '${STATELESS_SLHDSA_HYBRID_TEMPLATE_ID}' descriptors`);
+  }
+  if (descriptor.isStubWrapped !== true || descriptor.verifierVarId !== 7) {
+    throw new Error("Scheme 101 recovery card requires a stub-wrapped descriptor with verifierVarId = 7");
+  }
+  const network = descriptor.network;
+  if (network !== "mainnet" && network !== "testnet") throw new Error(`Invalid Ergo network: ${network}`);
+  const { account, index } = descriptor;
+  if (!Number.isInteger(account) || account < 0 || account >= HARDENED_BIT ||
+      !Number.isInteger(index) || index < 0 || index >= HARDENED_BIT) {
+    throw new Error("descriptor account/index must be integers in 0..2^31-1");
+  }
+  const classicalPkHex = String(descriptor.schemeParams.classicalPkHex || "").toLowerCase();
+  const escapePqPkHashHex = String(descriptor.schemeParams.escapePqPkHashHex || "").toLowerCase();
+  const primaryPqPkHex = String(descriptor.expectedPublicKeyHex || "").toLowerCase();
+  const astHex = buildStatelessSlhDsaHybridAstHex(classicalPkHex, primaryPqPkHex, escapePqPkHashHex, network);
+  const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(astHex, "astHex")));
+  const stubErgoTreeHex = buildStubErgoTreeHex(verifierAstHashHex, 7);
+  if (typeof descriptor.verifierAstBytesHex !== "string" || descriptor.verifierAstBytesHex.toLowerCase() !== astHex) {
+    throw new Error("descriptor.verifierAstBytesHex does not match the AST rebuilt from its public parameters");
+  }
+  if (String(descriptor.verifierAstHashHex || "").toLowerCase() !== verifierAstHashHex) {
+    throw new Error("descriptor.verifierAstHashHex does not match blake2b256(rebuilt AST)");
+  }
+  if (String(descriptor.expectedErgoTreeHashHex || "").toLowerCase() !== pq.toHex(pq.blake2b256(fromHexStrict(stubErgoTreeHex)))) {
+    throw new Error("descriptor.expectedErgoTreeHashHex does not match the rebuilt 64 B stub");
+  }
+  const classicalDerivationPath = descriptor.schemeParams.classicalDerivationPath ?? null;
+  if (classicalDerivationPath !== null && !isValidBip32Path(classicalDerivationPath)) {
+    throw new Error("descriptor classicalDerivationPath must be a bounded BIP-32 path or null");
+  }
+  return {
+    format: RECOVERY_CARD_FORMAT_V1,
+    network,
+    account,
+    index,
+    templateId: STATELESS_SLHDSA_HYBRID_TEMPLATE_ID,
+    p2sAddress: encodeP2SAddress(stubErgoTreeHex, network),
+    stubErgoTreeHex,
+    verifierAstHashHex,
+    classicalPkHex,
+    primaryPqPkHex,
+    escapePqPkHashHex,
+    classicalDerivationPath,
+  };
+}
+
+/**
+ * Verify a Scheme 101 recovery card and rebuild its `1,799 B` verifier AST (public operation).
+ * Returns `{ ok: true, verifierAstBytesHex, stubErgoTreeHex, p2sAddress }` or `{ ok: false, reason }`.
+ */
+export function verifyScheme101RecoveryCard(card) {
+  try {
+    if (!isPlainObject(card) || hasUnsafeKeys(card) || card.format !== RECOVERY_CARD_FORMAT_V1) {
+      return { ok: false, reason: `card must be a plain '${RECOVERY_CARD_FORMAT_V1}' object` };
+    }
+    if (card.templateId !== STATELESS_SLHDSA_HYBRID_TEMPLATE_ID) {
+      return { ok: false, reason: "card templateId must be ergo-slhdsa-hybrid-v1" };
+    }
+    const astHex = buildStatelessSlhDsaHybridAstHex(card.classicalPkHex, card.primaryPqPkHex, card.escapePqPkHashHex, card.network);
+    const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(astHex, "astHex")));
+    const stubErgoTreeHex = buildStubErgoTreeHex(verifierAstHashHex, 7);
+    if (String(card.verifierAstHashHex || "").toLowerCase() !== verifierAstHashHex) {
+      return { ok: false, reason: "card verifierAstHashHex does not match the rebuilt AST" };
+    }
+    if (String(card.stubErgoTreeHex || "").toLowerCase() !== stubErgoTreeHex) {
+      return { ok: false, reason: "card stubErgoTreeHex does not match the rebuilt stub" };
+    }
+    const p2sAddress = encodeP2SAddress(stubErgoTreeHex, card.network);
+    if (card.p2sAddress !== p2sAddress) {
+      return { ok: false, reason: "card p2sAddress does not match the rebuilt stub" };
+    }
+    return { ok: true, verifierAstBytesHex: astHex, verifierAstHashHex, stubErgoTreeHex, p2sAddress, reason: null };
+  } catch (e) {
+    return { ok: false, reason: e.message };
+  }
+}

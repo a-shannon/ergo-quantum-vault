@@ -12,7 +12,12 @@
  *      `ergo#2251` `<= 858 B` own-stub cap, monotonic output heights, `R4: ""` rejection, `digestMode`
  *      restriction `{0, 1}`, malformed hex `verifySlhDsaSha2_128s -> false`, empty `""` msg support,
  *      Mode 3 `1`-nanoERG fee & wrong-network AST rejection, 5 signature bit-flips, and zero secret
- *      fields including `leafHex`/`leaf`/`secretHex`).
+ *      fields including `leafHex`/`leaf`/`secretHex`), plus builder and verifier hardening guards: consensus
+ *      `ErgoBox.id` recomputation rejecting an indexer that hides a token behind a genuine `boxId`
+ *      (Pure Mode 0, Hybrid Mode 0, Hybrid Mode 1, Mode 3, full dataInputs), default `maxFeeNano` cap,
+ *      strict `maxOwnStubOutputBytes` / `minAnchorRemainingBlocks` parsing, default signer
+ *      self-verification, conservative fee estimation, EIP-12 co-sign extension parity, and offline
+ *      `verifyStatelessSlhDsaTx` verification (incl. real upstream sigma-rust Hybrid Mode 0 bundles).
  *   4. Optional `--emit-bundle <path>` emitting a 6-case JSON transaction bundle (`5` accept + `1` reject)
  *      for direct consensus verification by Scala `SigmaPropVerifier` (`sbt "run verify-js-slhdsa-tx <path>"`).
  *
@@ -26,6 +31,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
+import * as ruleBModule from "./ergo-pq-rule-b.mjs";
+import * as slhDsaWalletModule from "./ergo-pq-slhdsa-wallet.mjs";
 import {
   bip39Seed,
   buildStatelessSlhDsaHybridAstHex,
@@ -36,20 +43,25 @@ import {
 } from "./ergo-pq-rule-b.mjs";
 import {
   CONSENSUS_STORAGE_PERIOD,
+  DEFAULT_MAX_FEE_NANO,
   DEFAULT_STORAGE_RENT_REFRESH_AGE,
   HYBRID_DOMAIN_MAINNET,
   MINER_FEE_ERGO_TREE_HEX,
   PURE_DOMAIN_MAINNET,
+  RECOMMENDED_ANCHOR_AGE_MARGIN_BLOCKS,
+  assertEip12CosignExtensionParity,
   buildStatelessSlhDsaHybridEscapeTx,
   buildStatelessSlhDsaHybridMode0Tx,
   buildStatelessSlhDsaPureSpendTx,
   buildStatelessSlhDsaRentRefreshTx,
   computeErgoBoxIdHex,
   computeStatelessSlhDsaTxDigest,
+  estimateStatelessSlhDsaFee,
   keygenSlhDsaSha2_128s,
   serializeBoxCandidateBytesWithoutRefForDigest,
   signSlhDsaSha2_128s,
   verifySlhDsaSha2_128s,
+  verifyStatelessSlhDsaTx,
 } from "./ergo-pq-slhdsa-wallet.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -381,7 +393,7 @@ function main() {
   const flippedByte = (parseInt(origExt1.slice(-2), 16) ^ 0x01).toString(16).padStart(2, "0");
   tamperedTx.inputs[0].spendingProof.extension["1"] = origExt1.slice(0, -2) + flippedByte;
 
-  // 6. Comprehensive negative & >2^53 builder guards (15 guards)
+  // 6. Comprehensive negative & >2^53 builder guards (27 guards: G1-G15 baseline + G16-G27 hardening)
   let guardCount = 0;
 
   // G1: Values & token amounts > 2^53 rejected in default number mode, preserved bit-exact in string mode
@@ -623,6 +635,278 @@ function main() {
   );
   guardCount += 1;
 
+  // G16-G19 (H1, critical): an indexer that omits a token from an input box JSON while keeping the genuine
+  // boxId is REJECTED by consensus ErgoBox.id recomputation in Pure Mode 0, Hybrid Mode 0, Hybrid Mode 1 and Mode 3.
+  const omitToken = (box, keepTokenId) => ({ ...box, assets: box.assets.filter((a) => a.tokenId === keepTokenId) });
+  const omittedPure = omitToken(jsMt0, tokA); // real boxId, tokB hidden
+  assert.notEqual(omittedPure.assets.length, jsMt0.assets.length);
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({
+      seed48: pureMat.seed48Hex,
+      height: H,
+      vaultInputs: [omittedPure],
+      outputs: [
+        { value: 3 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [{ tokenId: tokA, amount: 100 }], additionalRegisters: {} },
+        feeOut,
+      ],
+      deterministic: true,
+    }),
+    /PureMode0: vaultInputs\[0\]\.boxId .* does not match consensus ErgoBox\.id/
+  );
+  const { transactionId: _pureNoTx, ...pureNoTxId } = jsPure0;
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [pureNoTxId], outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], deterministic: true }),
+    /transactionId \(required to recompute consensus ErgoBox\.id\)/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [{ ...jsPure0, index: undefined }], outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], deterministic: true }),
+    /index must be an integer in 0\.\.65535/
+  );
+  guardCount += 1;
+
+  const jsHybTok = makeBox(10 * ERG, hybStubHex, H - 7, "js_hyb_tok", [{ tokenId: tokA, amount: 7 }, { tokenId: tokB, amount: 9 }]);
+  const omittedHyb = omitToken(jsHybTok, tokA);
+  const hybTokOuts = [
+    { value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [{ tokenId: tokA, amount: 7 }], additionalRegisters: {} },
+    feeOut,
+  ];
+  assert.throws(
+    () => buildStatelessSlhDsaHybridMode0Tx({
+      primarySeed48: hybPrimMat.seed48Hex,
+      classicalPkHex,
+      escapePqPkHashHex: hybEscMat.publicKeyHashHex,
+      height: H,
+      vaultInputs: [omittedHyb],
+      outputs: hybTokOuts,
+      deterministic: true,
+    }),
+    /HybridMode0: vaultInputs\[0\]\.boxId .* does not match consensus ErgoBox\.id/
+  );
+  guardCount += 1;
+
+  assert.throws(
+    () => buildStatelessSlhDsaHybridEscapeTx({
+      escapeColdSeed48: hybEscMat.seed48Hex,
+      classicalPkHex,
+      primaryPqPkHex: hybPrimMat.publicKeyHex,
+      escapeKeyCustody: "separate-cold-seed",
+      height: H,
+      vaultInputs: [omittedHyb],
+      outputs: hybTokOuts,
+      deterministic: true,
+    }),
+    /HybridMode1: vaultInputs\[0\]\.boxId .* does not match consensus ErgoBox\.id/
+  );
+  guardCount += 1;
+
+  assert.throws(
+    () => buildStatelessSlhDsaRentRefreshTx({ vaultKind: "pure", height: H, vaultBox: omitToken(jsOld, tokA), verifierAstBytesHex: pureAstHex, feeNano: 1_000_000n }),
+    /vaultBox\.boxId .* does not match consensus ErgoBox\.id/
+  );
+  const { index: _oldNoIdx, ...oldNoIndex } = jsOld;
+  assert.throws(
+    () => buildStatelessSlhDsaRentRefreshTx({ vaultKind: "pure", height: H, vaultBox: oldNoIndex, verifierAstBytesHex: pureAstHex, feeNano: 1_000_000n }),
+    /vaultBox\.index must be an integer/
+  );
+  guardCount += 1;
+
+  // G20: full dataInput boxes are consensus-verified in Pure Mode 0 and Hybrid Mode 1 (boxId-only strings still accepted)
+  const goodData = makeBox(1 * ERG, payTreeHex, H - 30, "js_data_full");
+  const pureWithData = buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], dataInputs: [goodData], outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], deterministic: true });
+  assert.deepEqual(pureWithData.tx.dataInputs, [{ boxId: goodData.boxId }]);
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], dataInputs: [{ ...goodData, value: 2 * ERG }], outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], deterministic: true }),
+    /dataInputs\[0\]\.boxId .* does not match consensus ErgoBox\.id/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaHybridEscapeTx({ escapeColdSeed48: hybEscMat.seed48Hex, classicalPkHex, primaryPqPkHex: hybPrimMat.publicKeyHex, escapeKeyCustody: "separate-cold-seed", height: H, vaultInputs: [jsHyb0], dataInputs: [{ ...goodData, value: 2 * ERG }], outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], deterministic: true }),
+    /dataInputs\[0\]\.boxId .* does not match consensus ErgoBox\.id/
+  );
+  guardCount += 1;
+
+  // G21: default maxFeeNano (0.1 ERG) blocks change-bug fee drains; explicit maxFeeNano / allowHighFee opt in
+  assert.equal(DEFAULT_MAX_FEE_NANO, 100_000_000n);
+  const drainOuts = [
+    { value: 10 * ERG - 200_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} },
+    { value: 150_000_000, ergoTree: MINER_FEE_ERGO_TREE_HEX, creationHeight: H, assets: [], additionalRegisters: {} },
+    { value: 50_000_000, ergoTree: MINER_FEE_ERGO_TREE_HEX, creationHeight: H, assets: [], additionalRegisters: {} },
+  ];
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], outputs: drainOuts, deterministic: true }),
+    /total miner fee \(200000000 nanoERG\) exceeds maxFeeNano/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaHybridEscapeTx({ escapeColdSeed48: hybEscMat.seed48Hex, classicalPkHex, primaryPqPkHex: hybPrimMat.publicKeyHex, escapeKeyCustody: "separate-cold-seed", height: H, vaultInputs: [jsHyb0], outputs: drainOuts, deterministic: true }),
+    /exceeds maxFeeNano/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], outputs: drainOuts, allowHighFee: "yes", deterministic: true }),
+    /allowHighFee must be a boolean/
+  );
+  assert.equal(buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], outputs: drainOuts, maxFeeNano: 200_000_000n, deterministic: true }).mode, 0);
+  assert.equal(buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], outputs: drainOuts, allowHighFee: true, deterministic: true }).mode, 0);
+  guardCount += 1;
+
+  // G22: maxOwnStubOutputBytes is parsed strictly (a string "858", NaN, 0, negative or fractional value never disables #2251 protection)
+  for (const badCap of ["858", Number.NaN, 0, -1, 858.5, Infinity, null]) {
+    assert.throws(
+      () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], outputs: [{ value: 6 * ERG, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, { value: 4 * ERG - 2_000_000, ergoTree: pureStubHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], maxOwnStubOutputBytes: badCap, deterministic: true }),
+      /maxOwnStubOutputBytes must be a safe integer number >= 1/,
+      `maxOwnStubOutputBytes=${String(badCap)} must be rejected`
+    );
+  }
+  guardCount += 1;
+
+  // G23: minAnchorRemainingBlocks margin on the Mode 2 anchor (strict non-negative safe integer); anchorRemainingBlocks reported
+  assert.equal(RECOMMENDED_ANCHOR_AGE_MARGIN_BLOCKS, 720);
+  assert.equal(pureBatch.anchorRemainingBlocks, CONSENSUS_STORAGE_PERIOD - 3);
+  assert.equal(pureSingle.anchorRemainingBlocks, null);
+  const nearExpiry = makeBox(5 * ERG, pureStubHex, H - CONSENSUS_STORAGE_PERIOD + 100, "js_near_expiry");
+  const nearOuts = [{ value: 15 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut];
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [nearExpiry, jsPure0], outputs: nearOuts, minAnchorRemainingBlocks: RECOMMENDED_ANCHOR_AGE_MARGIN_BLOCKS, deterministic: true }),
+    /only 100 blocks left before Mode 2 expiry/
+  );
+  for (const badMargin of ["720", -1, 1.5, Number.NaN]) {
+    assert.throws(
+      () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [nearExpiry, jsPure0], outputs: nearOuts, minAnchorRemainingBlocks: badMargin, deterministic: true }),
+      /minAnchorRemainingBlocks must be a safe integer number >= 0/
+    );
+  }
+  const exactBoundary = buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [nearExpiry, jsPure0], outputs: nearOuts, deterministic: true });
+  assert.equal(exactBoundary.anchorRemainingBlocks, 100);
+  guardCount += 1;
+
+  // G24 (M4): signSlhDsaSha2_128s self-verifies by default and withholds a faulty signature
+  const faultyKp = { ...pureKp, pkRoot: Uint8Array.from(pureKp.pkRoot), pkBytes: Uint8Array.from(pureKp.pkBytes) };
+  faultyKp.pkRoot[0] ^= 0x01;
+  faultyKp.pkBytes[16] ^= 0x01;
+  assert.throws(() => signSlhDsaSha2_128s(faultyKp, "00", { deterministic: true }), /self-verification failed/);
+  const unchecked = signSlhDsaSha2_128s(faultyKp, "00", { deterministic: true, verifySelf: false });
+  assert.equal(verifySlhDsaSha2_128s(faultyKp.pkBytes, "00", unchecked), false, "verifySelf:false must return the unverified faulty signature");
+  guardCount += 1;
+
+  // G25 (M1): conservative fee estimator anchored on measured wire sizes, covering every Scala-exported spend vector
+  const estPure = estimateStatelessSlhDsaFee({ vaultKind: "pure", mode: 0 });
+  assert.equal(estPure.estimatedTxBytes, 9724);
+  assert.equal(estPure.recommendedFeeNano, 1_458_600n);
+  assert.equal(estimateStatelessSlhDsaFee({ vaultKind: "hybrid", mode: 0 }).estimatedTxBytes, 9919);
+  assert.equal(estimateStatelessSlhDsaFee({ vaultKind: "hybrid", mode: 1 }).estimatedTxBytes, 9898);
+  const est40 = estimateStatelessSlhDsaFee({ vaultKind: "pure", mode: 0, inputCount: 40 });
+  assert.ok(est40.estimatedTxBytes >= 76_065 && est40.exceedsRelayCap === false, "40-UTXO Pure batch estimate must cover the measured 76,065 B");
+  assert.equal(estimateStatelessSlhDsaFee({ vaultKind: "pure", mode: 0, inputCount: 60 }).exceedsRelayCap, true);
+  const estM3 = estimateStatelessSlhDsaFee({ vaultKind: "hybrid", mode: 3, outputCount: 2 });
+  assert.equal(estM3.recommendedFeeNano, 1_000_000n);
+  assert.equal(estM3.consensusMaxFeeNano, 2_000_000n);
+  assert.equal(estimateStatelessSlhDsaFee({ vaultKind: "pure", mode: 3, feePerByteNano: 10_000n }).recommendedFeeNano, 2_000_000n);
+  for (const c of vec.positiveCases) {
+    const kind = c.schemeId === 2 ? "pure" : "hybrid";
+    const est = estimateStatelessSlhDsaFee({
+      vaultKind: kind,
+      mode: c.digestMode === null ? 3 : c.digestMode,
+      inputCount: c.inputs.length,
+      outputCount: c.outputs.length,
+      dataInputCount: c.dataInputs.length,
+      extraBytes: c.outputs.reduce(
+        (s, o) => s + 40 * (o.assets || []).length + Object.values(o.additionalRegisters || {}).reduce((r, h) => r + h.length / 2, 0),
+        0
+      ),
+    });
+    assert.ok(est.estimatedTxBytes >= c.scalaWireBytes, `[${c.id}] fee estimate ${est.estimatedTxBytes} B must be >= Scala wire ${c.scalaWireBytes} B`);
+  }
+  assert.throws(() => estimateStatelessSlhDsaFee({ vaultKind: "pure", mode: 1 }), /Mode 1 cold escape exists only for the hybrid vault/);
+  assert.throws(() => estimateStatelessSlhDsaFee({ vaultKind: "pure", mode: 2 }), /mode must be 0, 1 or 3/);
+  assert.throws(() => estimateStatelessSlhDsaFee({ vaultKind: "pure", mode: 3, inputCount: 2 }), /Mode 3 rent refresh requires inputCount = 1/);
+  assert.throws(() => estimateStatelessSlhDsaFee({ vaultKind: "pure", mode: 0, inputCount: "2" }), /inputCount must be a safe integer/);
+  guardCount += 1;
+
+  // G26: assertEip12CosignExtensionParity (connector stripping/altering/adding extension keys, reordering inputs, altering outputs)
+  const simulateCosign = (unsignedTx) => ({
+    inputs: unsignedTx.inputs.map((i, idx) => ({ boxId: i.boxId, spendingProof: { proofBytes: idx === 0 ? "ab".repeat(56) : "", extension: { ...i.extension } } })),
+    dataInputs: unsignedTx.dataInputs.map((d) => ({ boxId: d.boxId })),
+    outputs: unsignedTx.outputs.map((o) => ({ ...o, boxId: "cd".repeat(32) })),
+  });
+  const parityOk = assertEip12CosignExtensionParity(hybMode0.unsignedTx, simulateCosign(hybMode0.unsignedTx));
+  assert.equal(parityOk.ok, true);
+  const stripped = simulateCosign(hybMode0.unsignedTx);
+  delete stripped.inputs[0].spendingProof.extension;
+  assert.throws(() => assertEip12CosignExtensionParity(hybMode0.unsignedTx, stripped), /stripped the ContextExtension/);
+  const altered = simulateCosign(hybMode0.unsignedTx);
+  altered.inputs[0].spendingProof.extension["1"] = altered.inputs[0].spendingProof.extension["1"].slice(0, -2) + "00";
+  assert.throws(() => assertEip12CosignExtensionParity(hybMode0.unsignedTx, altered), /ContextExtension changed during signing/);
+  const added = simulateCosign(hybMode0.unsignedTx);
+  added.inputs[0].spendingProof.extension["99"] = "0200";
+  assert.throws(() => assertEip12CosignExtensionParity(hybMode0.unsignedTx, added), /ContextExtension changed during signing/);
+  const outAltered = simulateCosign(hybMode0.unsignedTx);
+  outAltered.outputs[0] = { ...outAltered.outputs[0], ergoTree: "0008cd" + "02".padEnd(66, "1") };
+  assert.throws(() => assertEip12CosignExtensionParity(hybMode0.unsignedTx, outAltered), /outputs\[0\] bytesWithoutRef changed|Invalid|ergoTree/);
+  const twoIn = buildStatelessSlhDsaHybridMode0Tx({ primarySeed48: hybPrimMat.seed48Hex, classicalPkHex, escapePqPkHashHex: hybEscMat.publicKeyHashHex, height: H, vaultInputs: [jsHyb1, jsHyb0], outputs: [{ value: 25 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], deterministic: true });
+  assertNoSecretFields(twoIn, "hybMode0TwoIn");
+  const reordered = simulateCosign(twoIn.unsignedTx);
+  reordered.inputs.reverse();
+  assert.throws(() => assertEip12CosignExtensionParity(twoIn.unsignedTx, reordered), /reordered or replaced/);
+  guardCount += 1;
+
+  // G27: verifyStatelessSlhDsaTx offline verification (positives across Modes 0/1/2/3 + real upstream sigma-rust co-signed Hybrid Mode 0)
+  const vPure = verifyStatelessSlhDsaTx({ signedTx: pureSingle.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  assert.equal(vPure.ok, true, vPure.reason);
+  assert.equal(vPure.mode, 0);
+  assert.equal(vPure.txDigestHex, pureSingle.txDigestHex);
+  const vBatch = verifyStatelessSlhDsaTx({ signedTx: pureBatch.tx, inputBoxes: [jsMt0, jsMt1, jsMt2], height: H, vaultKind: "pure" });
+  assert.equal(vBatch.ok, true, vBatch.reason);
+  assert.equal(vBatch.anchorRemainingBlocks, CONSENSUS_STORAGE_PERIOD - 3);
+  const vRefresh = verifyStatelessSlhDsaTx({ signedTx: pureRefresh.tx, inputBoxes: [jsOld], height: H, vaultKind: "pure" });
+  assert.equal(vRefresh.ok, true, vRefresh.reason);
+  assert.equal(vRefresh.mode, 3);
+  const vEsc = verifyStatelessSlhDsaTx({ signedTx: hybEscape.tx, inputBoxes: [jsHyb1, jsHyb0], height: H, vaultKind: "hybrid" });
+  assert.equal(vEsc.ok, true, vEsc.reason);
+  assert.equal(vEsc.mode, 1);
+  const vData = verifyStatelessSlhDsaTx({ signedTx: pureWithData.tx, inputBoxes: [jsPure0], dataInputBoxes: [goodData], height: H, vaultKind: "pure" });
+  assert.equal(vData.ok, true, vData.reason);
+  const upstream = JSON.parse(fs.readFileSync(path.join(repoRoot, "docs", "upstream-sigma-rust-hybrid-cosign-bundle-v1.json"), "utf8"));
+  for (const uc of upstream.cases) {
+    const vUp = verifyStatelessSlhDsaTx({ signedTx: uc.tx, inputBoxes: uc.inputBoxes, height: uc.height, vaultKind: "hybrid" });
+    assert.equal(vUp.ok, true, `[${uc.id}] ${vUp.reason}`);
+    assert.equal(vUp.mode, 0);
+    assert.equal(vUp.requiresSchnorrCoSign, true);
+    assert.equal(vUp.classicalSchnorrVerified, false);
+    assertNoSecretFields(vUp, `verify-${uc.id}`);
+  }
+  const mustFail = (res, re, label) => {
+    assert.equal(res.ok, false, `${label} must fail`);
+    assert.match(res.reason, re, `${label}: unexpected reason ${res.reason}`);
+  };
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: tamperedTx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }), /does not verify/, "bit-flipped signature");
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: pureSingle.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure", network: "testnet" }), /domain tag/, "wrong network");
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: pureSingle.tx, inputBoxes: [jsPure0], height: H, vaultKind: "hybrid" }), /length/, "wrong vault kind");
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: pureBatch.tx, inputBoxes: [jsMt1, jsMt0, jsMt2], height: H, vaultKind: "pure" }), /reordered or substituted/, "reordered inputs");
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: pureBatch.tx, inputBoxes: [omittedPure, jsMt1, jsMt2], height: H, vaultKind: "pure" }), /does not match consensus ErgoBox\.id/, "indexer token omission");
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: pureBatch.tx, inputBoxes: [jsMt0, jsMt1, jsMt2], height: H + CONSENSUS_STORAGE_PERIOD, vaultKind: "pure" }), /expired/, "expired Mode 2 anchor");
+  const upNoProof = JSON.parse(JSON.stringify(upstream.cases[0].tx));
+  upNoProof.inputs[0].spendingProof.proofBytes = "";
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: upNoProof, inputBoxes: upstream.cases[0].inputBoxes, height: upstream.cases[0].height, vaultKind: "hybrid" }), /56 B classical Schnorr proofBytes/, "Hybrid Mode 0 without Schnorr proof");
+  const outTamper = JSON.parse(JSON.stringify(pureSingle.tx));
+  outTamper.outputs[0].ergoTree = "0008cd" + vec.fixtures.hybridScheme101Isolated.classicalPkSec1Hex.replace(/^02/, "03");
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: outTamper, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }), /does not verify/, "output redirection");
+  const refreshWithRegs = JSON.parse(JSON.stringify(pureRefresh.tx));
+  refreshWithRegs.outputs[0].additionalRegisters = { R4: "0402" };
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: refreshWithRegs, inputBoxes: [jsOld], height: H, vaultKind: "pure" }), /empty R4\.\.R9/, "Mode 3 successor registers");
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: pureRefresh.tx, inputBoxes: [jsOld], height: H - 1, vaultKind: "pure" }), /Mode 3 requires box age/, "Mode 3 early");
+  const escSwap = JSON.parse(JSON.stringify(hybEscape.tx));
+  escSwap.inputs[0].spendingProof.extension["2"] = "0e20" + hybPrimMat.publicKeyHex;
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: escSwap, inputBoxes: [jsHyb1, jsHyb0], height: H, vaultKind: "hybrid" }), /escapePqPkHash/, "Mode 1 escape key substitution");
+  guardCount += 1;
+
+  // Mode 3 strips third-party R4..R9 on the incoming box into an empty-register successor (no bricking)
+  const regBox = (() => {
+    const cand = { value: 10 * ERG, ergoTree: pureStubHex, creationHeight: H - DEFAULT_STORAGE_RENT_REFRESH_AGE, assets: [], additionalRegisters: { R4: "0402", R5: "0504", R6: "0e03616263", R7: "0101", R8: "0200", R9: "0406" } };
+    const txIdHex = pq.toHex(pq.blake2b256(Buffer.from("js_reg_m3", "ascii")));
+    return { boxId: computeErgoBoxIdHex(cand, txIdHex, 0), transactionId: txIdHex, index: 0, ...cand };
+  })();
+  const regRefresh = buildStatelessSlhDsaRentRefreshTx({ vaultKind: "pure", height: H, vaultBox: regBox, verifierAstBytesHex: pureAstHex, feeNano: 1_000_000n });
+  assert.deepEqual(regRefresh.tx.outputs[0].additionalRegisters, {});
+  assert.equal(verifyStatelessSlhDsaTx({ signedTx: regRefresh.tx, inputBoxes: [regBox], height: H, vaultKind: "pure" }).ok, true);
+
   assert.equal(buildStatelessSlhDsaHybridAstHex(classicalPkHex, hybPrimMat.publicKeyHex, hybEscMat.publicKeyHashHex, "mainnet").length, 1799 * 2);
 
   if (emitPath) {
@@ -698,8 +982,81 @@ function main() {
     fs.writeFileSync(emitPath, JSON.stringify(bundle, null, 2) + "\n", "utf8");
   }
 
+  // 7. Extract and execute the copy-paste JS snippet from docs/WALLET-QUICKSTART-CHECKLIST.md
+  //    so doc imports and parameter names can never drift out of sync with the live SDKs.
+  const quickstartPath = path.join(repoRoot, "docs", "WALLET-QUICKSTART-CHECKLIST.md");
+  const quickstartMd = fs.readFileSync(quickstartPath, "utf8");
+  const qsMatch = /```js\r?\n([\s\S]*?)```/.exec(quickstartMd);
+  assert.ok(qsMatch, "Missing ```js snippet in docs/WALLET-QUICKSTART-CHECKLIST.md");
+  const qsCode = qsMatch[1];
+  const ruleBExports = ruleBModule;
+  const walletExports = slhDsaWalletModule;
+  const importRe = /import\s*\{([\s\S]*?)\}\s*from\s*"([^"]+)";/g;
+  let impMatch;
+  let importBlocks = 0;
+  const boundScope = {};
+  while ((impMatch = importRe.exec(qsCode)) !== null) {
+    importBlocks += 1;
+    const names = impMatch[1]
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const modPath = impMatch[2];
+    const mod = modPath === "./scripts/ergo-pq-rule-b.mjs"
+      ? ruleBExports
+      : modPath === "./scripts/ergo-pq-slhdsa-wallet.mjs"
+        ? walletExports
+        : null;
+    assert.ok(mod, `Unexpected quickstart import path: ${modPath}`);
+    for (const name of names) {
+      assert.equal(typeof mod[name], "function", `Quickstart imports non-exported symbol '${name}' from ${modPath}`);
+      boundScope[name] = mod[name];
+    }
+  }
+  assert.equal(importBlocks, 2, "Quickstart snippet must import both Rule B and SLH-DSA wallet modules");
+  const qsBody = qsCode.replace(importRe, "");
+  const qsRunner = new Function(
+    ...Object.keys(boundScope),
+    "mnemonic",
+    "passphrase",
+    "currentHeight",
+    "pureVaultInputs",
+    "pureOutputs",
+    "classicalPkHex",
+    "escapePqPkHashHex",
+    "hybridVaultInputs",
+    "hybridOutputs",
+    `${qsBody}\nreturn { check, stub64Hex, pureRes, hybRes };`
+  );
+  const qsOut = qsRunner(
+    ...Object.values(boundScope),
+    vec.fixtures.primaryMnemonic,
+    "",
+    H,
+    [jsPure0],
+    [
+      { value: 6 * ERG, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} },
+      { value: 4 * ERG - 2_000_000, ergoTree: pureStubHex, creationHeight: H, assets: [], additionalRegisters: {} },
+      feeOut,
+    ],
+    classicalPkHex,
+    hybEscMat.publicKeyHashHex,
+    [jsHyb0],
+    [
+      { value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} },
+      feeOut,
+    ]
+  );
+  assert.equal(qsOut.check.authenticated, true);
+  assert.equal(qsOut.check.displayAddressAllowed, true);
+  assert.equal(qsOut.stub64Hex, pureStubHex);
+  assert.equal(qsOut.pureRes.requiresSchnorrCoSign, false);
+  assert.equal(qsOut.hybRes.requiresSchnorrCoSign, true);
+  assertNoSecretFields(qsOut.pureRes, "quickstartPureRes");
+  assertNoSecretFields(qsOut.hybRes, "quickstartHybRes");
+
   console.log(
-    `SLHDSA_WALLET_SDK_VERIFIED=PASS (acvp=4/4 spendVectors=${verifiedSpendVectors}/8 sigCases=${verifiedSigCases}/6 opensslDiff=${opensslDiffStatus} bitFlipRejects=5 builderNegativeGuards=${guardCount} secretLeakCheck=CLEAN)`
+    `SLHDSA_WALLET_SDK_VERIFIED=PASS (acvp=4/4 spendVectors=${verifiedSpendVectors}/8 sigCases=${verifiedSigCases}/6 opensslDiff=${opensslDiffStatus} bitFlipRejects=5 builderNegativeGuards=${guardCount} quickstartSnippet=PASS secretLeakCheck=CLEAN)`
   );
 }
 

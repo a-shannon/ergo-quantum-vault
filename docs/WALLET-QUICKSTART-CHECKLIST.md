@@ -170,6 +170,7 @@ Key hardware gates to check on device:
 1. Confirm Bolos app-manifest path whitelisting allows `429'` under custom seed key `"ergo-pq/v1"`.
 2. Confirm `SLH-DSA-SHA2-128s` streaming (`FORS` + `7` `XMSS` hypertree layers, `7,856 B` output) fits Ledger RAM/APDU framing.
 3. For future Layer 1 `0x01` peacetime enrollment, confirm on-screen display of the canonical `ERGO_L1_ENROLL01_V1` P2S sentinel address and ERG amount.
+4. For zero-fork `W_1shot-C` / `W_Kshot-C` leaves on a `<= 4 KB` RAM signer, follow the offline-tested, unaudited `Split-R*` host/device protocol (`C_max = 2^17`, `R_max <= 4`, `321` device hashes, `23.9x` cut, unchanged `528 B` signature) in [WALLET-INTEGRATION-SLHDSA.md Section 8.1](WALLET-INTEGRATION-SLHDSA.md#81-hardware-wallet--4-kb-ram-split-r-hostdevice-protocol).
 
 ---
 
@@ -178,4 +179,4 @@ Key hardware gates to check on device:
 ```bash
 node scripts/evaluate-all.mjs --wallet
 ```
-Runs EIP-0055 Rule B vector parity, `111` negative descriptor/pre-activation `0xBA`/recovery checks, `9/9` classical EIP-3 dialect vectors, Scheme `101` recovery, `10/10` cross-process + browser HD parity (zero secret leaks), Pure-JS `SLH-DSA-SHA2-128s` (`4/4` ACVP, `8/8` spend vectors, `31` builder guards, `fips205Mod15Oracle=10/10`, live quickstart snippet execution, plus OpenSSL `3.5+` differential on Node `26+`), Wallet-Mode PQ Readiness Scorecard (`scripts/ergo-pq-readiness-scorecard.mjs`, `21/21` tests), and documentation/claims consistency (~40s; emits pasteable `REPLICATION_LINE`). Add `--full` (~3-4 min) to also execute `sbt test` (`165` tests), JS -> Scala `SigmaPropVerifier` (`6/6`), and unmodified upstream `sigma-rust@e8689340` -> Scala `SigmaPropVerifier` (`2/2`).
+Runs EIP-0055 Rule B vector parity, `111` negative descriptor/pre-activation `0xBA`/recovery checks, `9/9` classical EIP-3 dialect vectors, Scheme `101` recovery, `10/10` cross-process + browser HD parity (zero secret leaks), Pure-JS `SLH-DSA-SHA2-128s` (`4/4` ACVP, `8/8` spend vectors, `31` builder guards, `fips205Mod15Oracle=10/10`, live quickstart snippet execution, plus OpenSSL `3.5+` differential on Node `26+`), Wallet-Mode PQ Readiness Scorecard (`scripts/ergo-pq-readiness-scorecard.mjs`, `21/21` tests), and documentation/claims consistency (~40s; emits pasteable `REPLICATION_LINE`). Add `--full` (~3-4 min) to also execute `sbt test` (`175` tests), JS -> Scala `SigmaPropVerifier` (`6/6`), and unmodified upstream `sigma-rust@e8689340` -> Scala `SigmaPropVerifier` (`2/2`).

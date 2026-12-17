@@ -4,6 +4,7 @@ import Lean.Util.CollectAxioms
 import Stub
 import Wave2Theorems
 import Wave4Theorems
+import Wave5Theorems
 
 #print axioms Slh.checkedOfBounds
 #print axioms Slh.addSafe
@@ -170,19 +171,65 @@ import Wave4Theorems
 #print axioms Slh.burnOnExpirePrincipalGain
 #print axioms Slh.burnOnExpireReachable
 
+#print axioms Slh.splitRCount
+#print axioms Slh.splitRHits
+#print axioms Slh.splitRTargetFactors
+#print axioms Slh.splitRMissFraction
+#print axioms Slh.splitRFailureProxies
+#print axioms Slh.splitRPowerBound
+#print axioms Slh.splitRFailureBounds
+#print axioms Slh.splitRCollisionScale
+#print axioms Slh.splitRDeviceHashes
+#print axioms Slh.splitRNoReuse
+#print axioms Slh.splitRTraceWitness
+#print axioms Slh.j3TemplateDelegation
+#print axioms Slh.j3NonRent
+#print axioms Slh.j3RentBoundary
+#print axioms Slh.j3LeaderSoundness
+#print axioms Slh.j3FollowersAgree
+#print axioms Slh.j3LinearLimits
+#print axioms Slh.j3BoundaryValues
+#print axioms Slh.j3MeasuredCosts
+#print axioms Slh.wave5Budget
+#print axioms Slh.wave5CostFits
+#print axioms Slh.wave5UniformMax
+#print axioms Slh.classicalP2PK40
+#print axioms Slh.zeroCopyConsolidation40
+#print axioms Slh.zeroCopyConsolidation200
+#print axioms Slh.baselineConsolidation1404
+#print axioms Slh.zeroCopyFastLimit
+#print axioms Slh.zeroCopyCostLimit
+#print axioms Slh.zeroCopyFeasible
+#print axioms Slh.zeroCopyFallbackParity
+#print axioms Slh.zeroCopyStrictLoss
+#print axioms Slh.zeroCopyBoundaryCapacities
+#print axioms Slh.winternitzAntichain
+#print axioms Slh.winternitzProfileOfCount
+#print axioms Slh.winternitz16Sum344
+#print axioms Slh.winternitz16Sum352
+#print axioms Slh.winternitz8Sum205
+#print axioms Slh.winternitz4Sum128
+#print axioms Slh.winternitz32Sum570
+
 open Lean
 
 run_cmd do
   let env ← getEnv
-  let lines := (← getFileMap).source.splitOn "\n" |>.map String.trim
+  let entries := (← getFileMap).source.splitOn "\n" |>.map String.trim
+    |>.filter (·.startsWith "#print axioms ")
+  unless entries.length == 202 && entries.eraseDups.length == 202 do
+    throwError "Expected exactly 202 distinct audit entries"
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut count := 0
+  let mut projections := 0
   for moduleName in [`Prim, `Gen, `Proof, `Layout, `Wots, `Chain, `CoreGen, `Assembly, `Paths, `Verifier,
-      `Vault, `PolicyGen, `Policy, `StubGen, `Stub, `Wave2Theorems, `Wave4Theorems] do
+      `Vault, `PolicyGen, `Policy, `StubGen, `Stub, `Wave2Theorems, `Wave4Theorems, `Wave5Theorems] do
     let some index := env.getModuleIdx? moduleName | throwError "Missing module {moduleName}"
     for info in env.header.moduleData[index.toNat]!.constants do
+      if info.isUnsafe then
+        throwError "Untrusted constant {info.name}"
       if let .axiomInfo decl := info then
-        throwError "Unexpected axiom declaration {decl.name}"
+        throwError "Unexpected postulate {decl.name}"
       for dependency in ← collectAxioms info.name do
         unless allowed.contains dependency do
           throwError "Unexpected dependency {dependency} in {info.name}"
@@ -190,13 +237,16 @@ run_cmd do
         let constructorLemma := match decl.name with
           | .str parent suffix => env.isConstructor parent && ["sizeOf_spec", "inj", "injEq"].contains suffix
           | _ => false
-        -- Lean generates these recursion theorems for the two inductive predicates.
-        -- Their dependencies are checked above, alongside every other declaration.
-        let traceRecursor := [``Slh.GuardTrace.brecOn, ``Slh.VaultTrace.brecOn].contains decl.name
+        -- Generated recursion theorems pass the same dependency checks above.
+        let traceRecursor := [``Slh.GuardTrace.brecOn, ``Slh.VaultTrace.brecOn,
+          ``Slh.SplitTrace.brecOn].contains decl.name
         unless constructorLemma || traceRecursor || decl.name.isInternal ||
             (Meta.declFromEqLikeName env decl.name).isSome do
-          unless lines.contains s!"#print axioms {decl.name}" do
+          unless entries.contains s!"#print axioms {decl.name}" do
             throwError "Missing audit entry for {decl.name}"
-          count := count + 1
-  unless count > 0 && count == (lines.filter (·.startsWith "#print axioms ")).length do
-    throwError "Mismatch between theorems and audit entries"
+          if decl.name.getPrefix == ``Slh.Bounds && env.isProjectionFn decl.name then
+            projections := projections + 1
+          else
+            count := count + 1
+  unless count == 194 && projections == 8 do
+    throwError "Expected 194 named theorems and 8 Bounds projections, found {count} and {projections}"

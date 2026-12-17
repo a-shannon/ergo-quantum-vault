@@ -77,17 +77,17 @@ domains. The checks apply before any narrowing could discard high bits.
 
 `Audit.lean` checks the dependencies of every declaration in `Prim`,
 `Gen`, `Proof`, `Layout`, `Wots`, `Chain`, `CoreGen`, `Assembly`, `Paths`,
-`Verifier`, `Vault`, `PolicyGen`, `Policy`, `StubGen`, `Stub`, `Wave2Theorems`
-and `Wave4Theorems`.
-It rejects locally declared axioms and allows only `propext`,
-`Classical.choice` and `Quot.sound` as dependencies. The 163 audited entries
-cover 155 named theorems and 8 `Bounds` projections, each with an explicit
-`#print axioms` command. The theorem count includes 19 from
-[`Wave2Theorems.lean`](Wave2Theorems.lean) and 43 from
-[`Wave4Theorems.lean`](Wave4Theorems.lean). The audit also checks the
-dependencies of internal names, generated equations, constructor lemmas
-(`sizeOf_spec`, `inj`, `injEq`) and the generated `GuardTrace.brecOn` and
-`VaultTrace.brecOn` recursors without counting them as separate entries.
+`Verifier`, `Vault`, `PolicyGen`, `Policy`, `StubGen`, `Stub`, `Wave2Theorems`,
+`Wave4Theorems` and `Wave5Theorems`. It rejects local postulates and allows
+only `propext`, `Classical.choice` and `Quot.sound` as dependencies.
+
+The 202 audited entries cover 194 named theorems and 8 `Bounds` projections.
+Each requires a distinct `#print axioms` command. The theorem count includes
+19 from [Wave 2](Wave2Theorems.lean), 43 from [Wave 4](Wave4Theorems.lean)
+and 39 from [Wave 5](Wave5Theorems.lean). Lean also checks dependencies of
+internal names, generated equations, constructor lemmas (`sizeOf_spec`, `inj`,
+`injEq`) and the `GuardTrace.brecOn`, `VaultTrace.brecOn` and
+`SplitTrace.brecOn` recursors. These do not add entries to the count.
 
 ## Wave 4 mathematical models
 
@@ -181,6 +181,109 @@ permissionless, but someone must execute it.
 
 `slhDsaOnlyIrreversible` rules out rearming that single vault box once it
 enters the SLH-DSA-only state. A later SLH-DSA spend can fund a new vault box.
+
+## Wave 5 mathematical models
+
+[Wave 5](Wave5Theorems.lean) extends the Wave 4 counting and block budget
+proofs. Its 39 theorems cover combinatorics, arithmetic and abstract state
+machines. They provide no QROM or EUF-CMA reduction. The template semantics,
+wire sizes and JIT charges are inputs to the proofs. The
+[review guide](REVIEW.md#review-the-wave-5-assumptions) gives boundary checks
+for each group.
+
+### Split-R* trials and device state
+
+Of the `2^128` strings of 32 base-16 digits, exactly
+`44383521204130784290044027201113527` have sum 320. For one device prefix,
+`splitRFailureBounds` raises the exact miss fraction to each trial count.
+The probability interpretation assumes independent uniform draws.
+
+| Trials | Expected hits, strict interval | Failure probability |
+| ---: | ---: | ---: |
+| `2^16` | (8, 9) | below `2^-12` |
+| `2^17` | (17, 18) | below `2^-24` |
+| `2^18` | (34, 35) | below `2^-49` |
+
+`splitRNoReuse` covers every finite trace of one durable device without
+rollback or cloning. A retry changes the 96-bit prefix and keeps the leaf.
+The retry cap excludes the initial attempt. The device must persist the
+consumption of a leaf before release. If it loses the pending signature,
+it skips that leaf. Released indices are distinct, and the current and
+recorded retry counts stay within the cap.
+
+### J3 template delegation
+
+A checking Follower compares the length and all bytes outside the 32-byte
+key slot with a trusted template. Given a valid creation height (the Nat
+model's `created <= height` precondition stands in for Int subtraction in
+the contract's `(HEIGHT - c0) < 1051200` check) and input zero's age below
+1,051,200 blocks, rent cannot bypass the Leader. In an
+accepted transaction, `j3LeaderSoundness` then forces the Leader route.
+The carrier ends in `00 01 0e 20 || H_outputs`, and every checking Follower
+reads the same recomputed digest from R4. `j3FollowersAgree` follows from
+that shared R4 register; the substantive content `h = hOutputs` sits in
+`j3LeaderSoundness`. This assumes the template's
+dispatch rule and a shared hash computation. Lean does not execute the
+compiled script or establish collision resistance.
+
+For `k` inputs, `j3LinearLimits` gives a maximum of 125 under the 98,304 B
+relay limit using `152 + 782k` bytes. The separate 1,000,000-unit cost
+limit permits 138 using `10,300 + 7,151k`. These affine estimates do not
+guarantee mempool admission.
+
+### Consolidation capacity
+
+The [Wave 4 budget](#mixed-block-capacity) leaves 7,476,734 cost units
+and 1,270,585 B. Add 2,496 units per transaction to each fixed JIT charge.
+At each maximum the block fits both limits and one more transaction would
+exceed the cost budget.
+
+| Path | Inputs per transaction | Bytes | JIT | Transactions per block | Inputs per block |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Classical P2PK | 40 | 3,792 | 122,996 | 59 | 2,360 |
+| W_v2-C zero-copy | 40 | 4,098 | 114,523 | 63 | 2,520 |
+| W_v2-C zero-copy | 200 | 15,139 | 511,100 | 14 | 2,800 |
+| W_v2-C baseline | 1,404 | 98,277 | 3,699,612 | 2 | 2,808 |
+
+All three W_v2-C rows exceed 2,360 inputs per block. The 1,404-input
+baseline requires the 4,900,000-unit transaction policy. Its cost exceeds
+the 1,000,000-unit limit used for the smaller transactions.
+
+### Zero-Copy P2MR parity
+
+The 1,304 B fast path costs 17,856 JIT units. A block fits 367 fast
+transactions. The mixed calculation makes two assumptions.
+
+1. The 8,106 B fallback and both hypothetical compact fallbacks (3,020 B
+   and 3,004 B) each cost 18,036 JIT units before fee collection.
+2. The fallback uses native `0xBA` after a soft fork. The calculation
+   excludes the zero-fork Leaf 1 verifier.
+
+Each fallback adds 180 units. For a fixed count `0 ≤ f ≤ 364`, both compact
+variants attain `floor((7,476,734 - 180f) / 20,352)` transactions.
+`zeroCopyFallbackParity` proves that the 8,106 B variant matches this
+maximum exactly when `f ≤ 116`. The last equal share is **116/366 = 58/183**
+(approximately **31.693989%**). At `f = 117` the maxima are **364 vs 366**.
+`zeroCopyStrictLoss` rules out a return to parity at any higher feasible count.
+
+### Fixed-sum Winternitz profiles
+
+For every base `w ≥ 2` and length `L`, `winternitzAntichain` proves the
+Sperner property for words of equal sum. Componentwise order holds exactly
+when the words are identical. Wave 4's digit recurrence gives the exact
+count at sum `S`. Verification takes `L(w - 1) - S` chain steps.
+
+The five profiles selected by the sweep give strict bounds on mean trials assuming
+independent uniform draws over all `w^L` words, including the extra bits
+in the base-8 and base-32 rows.
+
+| Base | Length | Sum | Space | Steps | Mean trials, strict interval |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 32 | 344 | `2^128` | 136 | (246569, 246570) |
+| 16 | 32 | 352 | `2^128` | 128 | (1005639, 1005640) |
+| 8 | 43 | 205 | `2^129` | 96 | (30698, 30699) |
+| 4 | 64 | 128 | `2^128` | 64 | (14670, 14671) |
+| 32 | 26 | 570 | `2^130` | 236 | (76557, 76558) |
 
 ## Digest indices
 

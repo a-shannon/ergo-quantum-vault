@@ -27,7 +27,13 @@ The proofs do not establish the security of the hash functions or signature sche
 
 Record `git rev-parse HEAD` and start in a clean checkout. Follow [the commands in the proof guide](README.md#reproduce-from-the-repository-root). Run the Scala step before the Lean replays: it produces their inputs. The focused suites check that the four generated Lean files match the committed versions byte for byte. To run the entire Scala suite, use `sbt test` as well.
 
-The 163 audited entries in [Audit.lean](Audit.lean) cover 155 named theorems and 8 `Bounds` projections. The named theorems include 19 from [Wave2Theorems.lean](Wave2Theorems.lean) and 43 from [Wave4Theorems.lean](Wave4Theorems.lean).
+The 202 audited entries in [Audit.lean](Audit.lean) cover 194 named theorems and 8 `Bounds` projections. The named theorems include 19 from [Wave2Theorems.lean](Wave2Theorems.lean), 43 from [Wave4Theorems.lean](Wave4Theorems.lean) and 39 from [Wave5Theorems.lean](Wave5Theorems.lean).
+
+Check that each printed name occurs once. The audit checks dependencies
+before it filters generated declarations out of the named count. This
+includes the three trace recursors, even though none has a separate print
+entry. The only permitted dependencies on axioms are `propext`,
+`Classical.choice` and `Quot.sound`.
 
 Wave 2 covers WOTS+ checksum dominance, the unique gap at 285 steps and the signed byte mask. For every checksum `c ≤ 480`, `slhTotalStepsAligned` equates `slhTotalSteps c` in that module with `c + checksum (alignedSuffix c)` using the definitions in [Wots.lean](Wots.lean).
 
@@ -113,6 +119,50 @@ payout because the script returns the challenger's bond minus the fee
 (`SELF.value - R7 - fee`) to the proposition committed in `R6`.
 `slhDsaOnlyIrreversible` prevents rearming that single vault box. The owner
 can still fund a new vault box with a later SLH-DSA spend.
+
+## Review the Wave 5 assumptions
+
+The [Wave 5 proofs](README.md#wave-5-mathematical-models) cover arithmetic,
+combinatorics and abstract state transitions. They establish neither a QROM
+nor an EUF-CMA reduction. The Scala replay fixtures above exercise the
+extracted SLH-DSA and vault code. They do not validate the Wave 5 inputs.
+
+| Group and theorem count | What to check independently |
+| --- | --- |
+| Split-R* (11) | For `N = N320`, check `(2^128 - N)^c * 2^b < (2^128)^c` for `(c,b) = (65536,12), (131072,24), (262144,49)`. These direct power bounds assume independent uniform trials for their probability interpretation. Trace `splitRTraceWitness` through release of leaf 0, discard of leaf 1 and release of leaf 2. `splitRNoReuse` assumes one durable device with no cloning or rollback. |
+| J3 delegation (8) | Compare every byte outside the 32-byte key slot and check the lengths. With creation height at most the validation height, age 1,051,199 passes the non-rent guard and 1,051,200 fails it. Given the trusted template and an accepted input zero, `j3LeaderSoundness` binds R4 and the last 36 carrier bytes to the recomputed output digest. Check the template dispatch and hash computation separately. |
+| W_v2-C consolidation (7) | Use the [fixed charges](README.md#consolidation-capacity) to check that each maximum fits and the next transaction exceeds the budget. The zero-copy rows give `63 * 40 = 2,520` and `14 * 200 = 2,800` inputs. The baseline gives `2 * 1,404 = 2,808` under the 4,900,000-unit policy. All exceed the classical `59 * 40 = 2,360`. |
+| Zero-Copy P2MR (6) | Hold the fallback count fixed while maximizing total transactions. Reproduce the first loss below and check `zeroCopyStrictLoss` for all later feasible blocks. |
+| Winternitz (7) | In `winternitzAntichain`, keep both the same sum and the digit domain `Fin w` for any `w ≥ 2`. Recompute the [five Pareto brackets](README.md#fixed-sum-winternitz-profiles) by digit DP. Start with one empty word of sum zero. At each position add the counts for predecessor sums `S - d` over digits `0 ≤ d < w`, taking negative sums as zero. For final count `N`, check `lo * N < w^L < hi * N` and `steps = L(w - 1) - S`. |
+
+For J3, distinguish the affine limits from the individual measurements.
+`j3BoundaryValues` crosses the 98,304 B relay limit between 125 and 126
+inputs. The cost model crosses 1,000,000 units between 138 and 139 inputs.
+At 125, 138 and 139 inputs the supplied costs in `j3MeasuredCosts` are
+respectively 7, 9 and 10 units below the estimates.
+
+### Recompute the Zero-Copy P2MR cutoff
+
+Use the 1,304 B fast spend at 17,856 JIT units. Keep the 8,106 B fallback
+and both compact sizes (3,020 B and 3,004 B) at the same projected
+18,036 JIT units. All three assume a native `0xBA` soft-fork fallback.
+The zero-fork Leaf 1 verifier is outside this comparison.
+
+With the [Wave 4 budget](#check-the-capacity-cutoffs), the cost ceiling is
+`floor((7,476,734 - 180f) / 20,352)` for `f` fallbacks. At both 116 and
+117 fallbacks the ceiling is 366. The difference comes from the wire limit
+of 1,271,009 B. For the 8,106 B variant, include the 424 B emission.
+
+| Fallbacks | Fast spends | Total transactions | Block bytes | Fits |
+| ---: | ---: | ---: | ---: | --- |
+| 116 | 250 | 366 | 1,266,720 | Yes |
+| 117 | 249 | 366 | 1,273,522 | No |
+| 117 | 248 | 365 | 1,272,218 | No |
+| 117 | 247 | 364 | 1,270,914 | Yes |
+
+Both compact variants still fit 366. The last equal share uses the compact
+maximum as denominator, **116/366 = 58/183** (approximately **31.693989%**).
+The first difference is **364 vs 366** at `f = 117`.
 
 ## Follow one transaction across implementations
 

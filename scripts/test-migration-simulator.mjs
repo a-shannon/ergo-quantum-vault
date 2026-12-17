@@ -12,7 +12,8 @@
  *   2c. Exact `ergo-6.0.8.jar` `CandidateGenerator.collectTxs` full-block law (fee tx `10,298 + 2,496 * k`, emission
  *      tx `14,059` / `424 B`, strict limits): Legacy P2PK `470`, profiles (b) `107`, (c) `59`, (e) `458`, no-reserve
  *      `501`, Variant B Hoisted `86`, the 4 promoted zero-fork profiles (`439`, `86`, `7` x `260`, `419`), plus the
- *      4 Wave 4 zero-fork profiles (`334`, `361`, `321`, `434`) and Lean 4.24.0 mixed-cost fallback parity note.
+ *      4 Wave 4 zero-fork profiles (`334`, `361`, `321`, `434`), the 4 Wave 5 Zero-Copy profiles
+ *      (`367`, `399`, `350`, `407`), and exact Markdown/HTML parity for the Wave 4 and Wave 5 notes.
  *   2d. Dynamic parameter-voting envelope (`+10%` in `10` epochs / `14.2 d`, `2x` in `70` epochs / `71,680` blocks
  *      / `~99.6 d`), measured `reg01` saturation floor (`W_max = 46`) as additive enrollment fields.
  *   3. Proactive migration invariants, monotonicity across shares (`0.10..1.00`) & UTXOs (`1..65`),
@@ -134,7 +135,12 @@ check("candidate-generator-cost-reserve-exact", () => {
     "layer0-w1shot-c-inline": [439, 412],
     "layer0-wkshot-c-h10-p2mr": [385, 361],
     "layer0-burn-on-expire-reveal": [543, 509],
+    "layer0-w1shot-c-p2mr-zerocopy": [448, 420],
+    "layer0-w1shot-c-inline-zerocopy": [492, 461],
+    "layer0-wkshot-c-h10-p2mr-zerocopy": [425, 398],
+    "layer0-w1shot-c-w16-352-inline-zerocopy": [505, 473],
   };
+  assert.equal(STEADY_STATE_PROFILES.length, 19);
   assert.equal(report.steadyState.length, Object.keys(expected).length);
   for (const s of report.steadyState) {
     const [ceiling, afterReserve] = expected[s.id];
@@ -240,7 +246,12 @@ check("candidate-generator-full-block-law-exact", () => {
     "layer0-w1shot-c-inline": 361,
     "layer0-wkshot-c-h10-p2mr": 321,
     "layer0-burn-on-expire-reveal": 434,
+    "layer0-w1shot-c-p2mr-zerocopy": 367,
+    "layer0-w1shot-c-inline-zerocopy": 399,
+    "layer0-wkshot-c-h10-p2mr-zerocopy": 350,
+    "layer0-w1shot-c-w16-352-inline-zerocopy": 407,
   };
+  assert.equal(report.steadyState.length, 19);
   assert.equal(report.steadyState.length, Object.keys(expectedCandidate).length);
   assert.equal(report.steadyState.length, STEADY_STATE_PROFILES.length);
   for (const s of report.steadyState) {
@@ -349,6 +360,93 @@ check("candidate-generator-full-block-law-exact", () => {
     assert.ok((w.candGen + 1) * (w.nodeCost + 2_496) + 10_298 + 14_059 >= 7_501_091, `${w.id} CandGen N+1 overflows`);
   }
 
+  // Wave 5 zero-fork Zero-Copy WOTS+C & Pareto profiles pinned to wave5-wv2c-pareto-608.log (SHA-256 6512481a)
+  const wave5Expected = [
+    {
+      id: "layer0-w1shot-c-p2mr-zerocopy",
+      label: "Layer 0 Zero-Copy W_1shot-C (138 B P2MR, 528 B Blake2b WOTS+C S=320, 1in/2out, offline-tested, unaudited)",
+      txBytes: 1_304,
+      nodeCost: 17_856,
+      ceiling: 448,
+      afterReserve: 420,
+      candGen: 367,
+      candGenNoReserve: 391,
+    },
+    {
+      id: "layer0-w1shot-c-inline-zerocopy",
+      label: "Layer 0 Zero-Copy W_1shot-C (Direct Inline P2S, 528 B Blake2b WOTS+C S=320, 1in/2out, offline-tested, unaudited)",
+      txBytes: 729,
+      nodeCost: 16_237,
+      ceiling: 492,
+      afterReserve: 461,
+      candGen: 399,
+      candGenNoReserve: 425,
+    },
+    {
+      id: "layer0-wkshot-c-h10-p2mr-zerocopy",
+      label: "Layer 0 Zero-Copy W_Kshot-C h=10 (1,024 spends, 138 B P2MR, 1in/2out, offline-tested, unaudited)",
+      txBytes: 1_674,
+      nodeCost: 18_823,
+      ceiling: 425,
+      afterReserve: 398,
+      candGen: 350,
+      candGenNoReserve: 374,
+    },
+    {
+      id: "layer0-w1shot-c-w16-352-inline-zerocopy",
+      label: "Layer 0 Zero-Copy W_1shot-C Pareto w=16 S=352 (Direct Inline P2S, 528 B, 128 hashes, ~204 ms med sign, 1in/2out, offline-tested, unaudited)",
+      txBytes: 729,
+      nodeCost: 15_837,
+      ceiling: 505,
+      afterReserve: 473,
+      candGen: 407,
+      candGenNoReserve: 435,
+    },
+  ];
+  for (const w of wave5Expected) {
+    const p = byId.get(w.id);
+    assert.ok(p, `Missing Wave 5 profile: ${w.id}`);
+    assert.equal(p.label, w.label);
+    assert.ok(p.label.includes("offline-tested, unaudited"), `${w.id} label must include offline-tested, unaudited`);
+    assert.ok(p.basis.includes("wave5-wv2c-pareto-608.log 6512481a"), `${w.id} basis must cite wave5-wv2c-pareto-608.log 6512481a`);
+    assert.deepEqual(
+      [p.layer, p.forkRequired, p.quantumSafe, p.txBytes, p.nodeCost, p.utxosPerTx],
+      ["Layer 0", "None (v3 offline-tested, unaudited)", true, w.txBytes, w.nodeCost, 1]
+    );
+    assert.equal(p.at100PctBlock.txPerBlock, w.ceiling, `${w.id} consensus ceiling`);
+    assert.equal(p.at100PctBlock.bottleneck, "cost", `${w.id} bottleneck`);
+    assert.equal(p.at100PctBlock.effectiveTxPerBlockAfterReserve, w.afterReserve, `${w.id} after 500k reserve`);
+    assert.equal(p.effectiveCandidateTxPerBlock, w.candGen, `${w.id} real CandGen`);
+    assert.equal(
+      computeBlockCapacity(w.txBytes, w.nodeCost, 1.0, paramsNoReserve).effectiveCandidateTxPerBlock,
+      w.candGenNoReserve,
+      `${w.id} CandGen at 0 reserve`
+    );
+    assert.ok(w.candGen * (w.nodeCost + 2_496) + 10_298 + 14_059 < 7_501_091, `${w.id} CandGen N fits`);
+    assert.ok((w.candGen + 1) * (w.nodeCost + 2_496) + 10_298 + 14_059 >= 7_501_091, `${w.id} CandGen N+1 overflows`);
+  }
+  assert.equal(((407 * 100) / 470).toFixed(1), "86.6", "Pareto w=16 S=352 reaches 86.6% of classical 470 P2PK");
+
+  // Independent check of the Wave 5 Zero-Copy P2MR (1,304 B / 17,856 JIT) mixed-cost 0xBA fallback parity cutoff
+  function mixedMaxTx(fallbacks, fastBytes, fastCost, fbBytes, fbCost) {
+    const costBudget = P.maxBlockCost - P.candidateGeneratorCostReserve - 1 - P.collectFeesBaseCost - P.collectEmissionCost;
+    const sizeBudget = P.maxBlockSizeBytes - 1 - P.collectEmissionTxBytes;
+    let total = fallbacks;
+    while (true) {
+      const fast = total + 1 - fallbacks;
+      const totCost = fast * (fastCost + P.collectFeesPerTxCost) + fallbacks * (fbCost + P.collectFeesPerTxCost);
+      const totBytes = fast * fastBytes + fallbacks * fbBytes;
+      if (totCost <= costBudget && totBytes <= sizeBudget) total += 1;
+      else break;
+    }
+    return total;
+  }
+  assert.equal(mixedMaxTx(116, 1_304, 17_856, 8_106, 18_036), 366, "Zero-Copy P2MR mixed parity holds at 116 fallbacks");
+  assert.equal(mixedMaxTx(116, 1_304, 17_856, 3_020, 18_036), 366, "Zero-Copy P2MR compact fallback gives 366 at 116 fallbacks");
+  assert.equal(((116 * 100) / 366).toFixed(2), "31.69");
+  assert.equal(mixedMaxTx(117, 1_304, 17_856, 8_106, 18_036), 364, "Zero-Copy P2MR first differs at 117 fallbacks (364 vs 366)");
+  assert.equal(mixedMaxTx(117, 1_304, 17_856, 3_020, 18_036), 366, "Zero-Copy P2MR compact stays 366 at 117 fallbacks");
+
   for (const s of report.steadyState) {
     assert.ok(s.nodeCost < P.maxTransactionCostMainnet, `${s.id} under the 4.9M Mainnet tx cost`);
   }
@@ -365,6 +463,10 @@ check("candidate-generator-full-block-law-exact", () => {
   assert.ok(/\| Layer 0 W_1shot-C Blake2b 528 B \(Inline P2S, S=320, offline-tested, unaudited\) \| 729 B \| 18,188 \| 412 \| 439 \| cost \| [\d,]+ \| [\d.]+% \| 361 \|/.test(md), "Markdown W_1shot-C Inline row must match");
   assert.ok(/\| Layer 0 Zero-Fork SHRINCS W_Kshot-C h=10 \(1,024 spends, 138 B P2MR, offline-tested, unaudited\) \| 1,726 B \| 20,761 \| 361 \| 385 \| cost \| [\d,]+ \| [\d.]+% \| 321 \|/.test(md), "Markdown W_Kshot-C h=10 row must match");
   assert.ok(/\| Layer 0 Burn-On-Expire Reveal \(32 B witness, 138 B P2MR, offline-tested, unaudited\) \| 883 B \| 14,727 \| 509 \| 543 \| cost \| [\d,]+ \| [\d.]+% \| 434 \|/.test(md), "Markdown Burn-On-Expire Reveal row must match");
+  assert.ok(/\| Layer 0 Zero-Copy W_1shot-C \(138 B P2MR, 528 B Blake2b WOTS\+C S=320, 1in\/2out, offline-tested, unaudited\) \| 1,304 B \| 17,856 \| 420 \| 448 \| cost \| [\d,]+ \| [\d.]+% \| 367 \|/.test(md), "Markdown Zero-Copy W_1shot-C P2MR row must match");
+  assert.ok(/\| Layer 0 Zero-Copy W_1shot-C \(Direct Inline P2S, 528 B Blake2b WOTS\+C S=320, 1in\/2out, offline-tested, unaudited\) \| 729 B \| 16,237 \| 461 \| 492 \| cost \| [\d,]+ \| [\d.]+% \| 399 \|/.test(md), "Markdown Zero-Copy W_1shot-C Inline row must match");
+  assert.ok(/\| Layer 0 Zero-Copy W_Kshot-C h=10 \(1,024 spends, 138 B P2MR, 1in\/2out, offline-tested, unaudited\) \| 1,674 B \| 18,823 \| 398 \| 425 \| cost \| [\d,]+ \| [\d.]+% \| 350 \|/.test(md), "Markdown Zero-Copy W_Kshot-C h=10 row must match");
+  assert.ok(/\| Layer 0 Zero-Copy W_1shot-C Pareto w=16 S=352 \(Direct Inline P2S, 528 B, 128 hashes, ~204 ms med sign, 1in\/2out, offline-tested, unaudited\) \| 729 B \| 15,837 \| 473 \| 505 \| cost \| [\d,]+ \| [\d.]+% \| 407 \|/.test(md), "Markdown Zero-Copy W_1shot-C Pareto w=16 S=352 row must match");
   for (const mustHave of [
     "CandidateGenerator.collectTxs",
     "`10,298 + 2,496`",
@@ -391,8 +493,20 @@ check("candidate-generator-full-block-law-exact", () => {
     "(a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost) for both fallback sizes",
     "(b) the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1 (`9,499 B`, `~81k-82k` JIT, cost-bound at `~88-90` tx/blk)",
     "lowers the P2MR mixed maximum from `334` to `331`",
+    "Wave 5 Zero-Copy, `W_v2-C`, and Mode J3 breakthroughs",
+    "`wave5-wv2c-pareto-608.log` `6512481a` (Zero-Copy and `W_v2-C`)",
+    "`wave5-zerojoin-j3-608.log` `ecb1c303` (Mode J3)",
+    "Zero-Fork `W_v2-C` single-sig HD consolidation",
+    "hardened `var(127)` leader-age guard",
+    "beats classical `40`-in P2PK's `2,360` UTXOs/blk at `500k` res (`2,520` at `0` res)",
+    "`M=40` Zero-Copy (`2,520` UTXOs/blk, `+6.8%`)",
+    "`M=200` Zero-Copy (`2,800` UTXOs/blk at `500k` res, `+18.6%` / `3,000` at `0` res vs classical `2,520` at `0` res)",
+    "`M=1,404` Baseline (`2,808` UTXOs/blk, `+19.0%`, `70.0 B/UTXO`; requires `4.9M` tx cost policy; `2,618` at `M=374` under `1M`)",
+    "Zero-Copy P2MR (`1,304 B` / `17,856` JIT) Lean 4.24.0 mixed-cost `0xBA` fallback parity cutoff is `116/366` (`31.69%`; first diff `364` vs `366` at `117` fallbacks)",
+    "under both explicit assumptions: (a) equal `18,036` JIT verification cost for both fallback sizes, and (b) native `0xBA` soft-fork fallback, not zero-fork Leaf 1",
+    "Mode J3 true `O(k)` unlinkable PQ-ZeroJoin reaches `k_max = 125/125` (wire-bound even at `1M` `application.conf`), `467,957` cost at `k=64`, and `960-1,056` anonymous participants/blk",
   ]) {
-    assert.ok(md.includes(mustHave), `Markdown candidate/voting/wave4 note missing: ${mustHave}`);
+    assert.ok(md.includes(mustHave), `Markdown candidate/voting/wave4/wave5 note missing: ${mustHave}`);
   }
   const jsonReport = JSON.parse(JSON.stringify(report));
   assert.equal(jsonReport.mainnetParams.collectFeesPerTxCost, 2_496);
@@ -616,10 +730,22 @@ check("interactive-html-executable-1440-parity", () => {
   const html = fs.readFileSync(htmlPath, "utf8");
   assert.ok(!html.includes(".innerHTML"), "HTML must not use dynamic innerHTML");
   assert.ok(!/[\u2013\u2014]/.test(html), "HTML must not contain em/en dashes");
+  assert.ok(!/[\u2013\u2014]/.test(fs.readFileSync(path.join(repoRoot, "scripts", "ergo-pq-migration-simulator.mjs"), "utf8")), "Simulator script must not contain em/en dashes");
+  assert.ok(!/[\u2013\u2014]/.test(fs.readFileSync(path.join(repoRoot, "scripts", "test-migration-simulator.mjs"), "utf8")), "Test script must not contain em/en dashes");
   assert.ok(!html.includes("64 (L2) / 131 (L0)"), "HTML must not claim unmodeled 64/131 Lane 1 blocks");
-  for (const mustHave of ["1,931,740", "145,091", "1,271,009", "8,001,091", "52,896", "145.8", "40,608.35", "156", "664", "8,209", "Optimistic Pre-AVL Upper Bound", "24,576 B", "26,560", "After 500k Reserve (Tx/Blk)", "Consensus Ceiling (Tx/Blk)", "CandidateGenerator.scala:750-769", "7,501,091", "8,001,091 - 500,000", "candidateGeneratorCostReserve: 500000", "effectiveBlockCostAfterReserve: 7501091", "<code>559</code> vs <code>596</code>", "<code>71</code> vs <code>76</code>", "<code>70</code> vs <code>75</code>", "not a consensus rule", "Real Candidate (Fee+Emis) (Tx/Blk)", "CandidateGenerator.collectTxs", "<code>470</code> tx/blk", "<code>86</code>", "<code>maxTransactionCost = 4,900,000</code>", "<code>+1%/epoch</code>", "<code>14.2 d</code>", "<code>~99.6 d</code>", "<code>71,680</code>", "not a crisis lever", "mempoolSorting = \"random\"", "13,520 entries", "W_max = 46", "31 with 1,000 markers", "24 with 26,560 markers", "Lean 4.24.0", "formal/Wave4Theorems.lean", "<code>118/344 = 34.30%</code>", "<code>131/381 = 34.38%</code>", "<code>7,856 B</code>", "<code>2,754 B</code>", "yields zero extra tx/blk below <code>34.3%</code> fallback traffic", "<code>131/381 = 34.38%</code> modeled Native", "(<code>0xBA</code>, <code>8,106 B</code> tx) to <code>2,754 B</code>", "(<code>3,020 B</code> / <code>3,004 B</code> tx)", "<code>119</code> fallbacks (<code>343</code> vs <code>344</code> tx/blk)", "(a) equal per-tx\n        verification cost (<code>18,036</code> JIT, the projected <code>0xBA</code> cost)", "(b) the native <code>0xBA</code> soft-fork fallback, not the zero-fork Leaf 1 (<code>9,499 B</code>,", "<code>~81k-82k</code> JIT, cost-bound at <code>~88-90</code> tx/blk)", "maximum from <code>334</code> to <code>331</code>"]) {
+  for (const mustHave of ["1,931,740", "145,091", "1,271,009", "8,001,091", "52,896", "145.8", "40,608.35", "156", "664", "8,209", "Optimistic Pre-AVL Upper Bound", "24,576 B", "26,560", "After 500k Reserve (Tx/Blk)", "Consensus Ceiling (Tx/Blk)", "CandidateGenerator.scala:750-769", "7,501,091", "8,001,091 - 500,000", "candidateGeneratorCostReserve: 500000", "effectiveBlockCostAfterReserve: 7501091", "<code>559</code> vs <code>596</code>", "<code>71</code> vs <code>76</code>", "<code>70</code> vs <code>75</code>", "not a consensus rule", "Real Candidate (Fee+Emis) (Tx/Blk)", "CandidateGenerator.collectTxs", "<code>470</code> tx/blk", "<code>86</code>", "<code>maxTransactionCost = 4,900,000</code>", "<code>+1%/epoch</code>", "<code>14.2 d</code>", "<code>~99.6 d</code>", "<code>71,680</code>", "not a crisis lever", "mempoolSorting = \"random\"", "13,520 entries", "W_max = 46", "31 with 1,000 markers", "24 with 26,560 markers", "Lean 4.24.0", "formal/Wave4Theorems.lean", "<code>118/344 = 34.30%</code>", "<code>131/381 = 34.38%</code>", "<code>7,856 B</code>", "<code>2,754 B</code>", "yields zero extra tx/blk below <code>34.3%</code> fallback traffic", "<code>131/381 = 34.38%</code> modeled Native", "(<code>0xBA</code>, <code>8,106 B</code> tx) to <code>2,754 B</code>", "(<code>3,020 B</code> / <code>3,004 B</code> tx)", "<code>119</code> fallbacks (<code>343</code> vs <code>344</code> tx/blk)", "(a) equal per-tx\n        verification cost (<code>18,036</code> JIT, the projected <code>0xBA</code> cost)", "(b) the native <code>0xBA</code> soft-fork fallback, not the zero-fork Leaf 1 (<code>9,499 B</code>,", "<code>~81k-82k</code> JIT, cost-bound at <code>~88-90</code> tx/blk)", "maximum from <code>334</code> to <code>331</code>", "wave5-wv2c-pareto-608.log", "6512481a", "wave5-zerojoin-j3-608.log", "ecb1c303", "<code>W_v2-C</code>", "<code>var(127)</code>", "<code>2,360</code> UTXOs/blk", "<code>2,520</code> at <code>0</code> res", "<code>2,520</code> UTXOs/blk", "<code>+6.8%</code>", "<code>2,800</code> UTXOs/blk", "<code>3,000</code> at <code>0</code> res vs classical <code>2,520</code> at <code>0</code> res", "<code>+18.6%</code>", "<code>2,808</code> UTXOs/blk", "<code>+19.0%</code>", "<code>70.0 B/UTXO</code>", "requires <code>4.9M</code> tx cost policy; <code>2,618</code> at <code>M=374</code> under <code>1M</code>", "<code>1,304 B</code> / <code>17,856</code> JIT", "<code>116/366</code>", "<code>31.69%</code>", "<code>364</code>", "<code>366</code>", "<code>117</code> fallbacks", "<code>k_max = 125/125</code>", "<code>467,957</code>", "<code>960-1,056</code>"]) {
     assert.ok(html.includes(mustHave), `HTML missing expected static value: ${mustHave}`);
   }
+
+  // Exact plain-text parity between Markdown Wave 5 note and HTML #wave5Note
+  const md = formatMarkdownReport(report);
+  const mdWave5Line = md.split("\n").find((l) => l.startsWith("**Wave 5 Zero-Copy, `W_v2-C`, and Mode J3 breakthroughs"));
+  assert.ok(mdWave5Line, "Missing Wave 5 note in Markdown report");
+  const htmlWave5Match = /<div class="kpi-sub" id="wave5Note">([\s\S]*?)<\/div>/.exec(html);
+  assert.ok(htmlWave5Match, "Missing #wave5Note in docs/migration-simulator.html");
+  const mdWave5Plain = mdWave5Line.replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
+  const htmlWave5Plain = htmlWave5Match[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  assert.equal(htmlWave5Plain, mdWave5Plain, "HTML #wave5Note must match Markdown Wave 5 note word-for-word");
 
   const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);
   assert.ok(scriptMatch, "Missing inline <script> in docs/migration-simulator.html");
@@ -679,9 +805,13 @@ check("interactive-html-executable-1440-parity", () => {
         "layer0-w1shot-c-inline",
         "layer0-wkshot-c-h10-p2mr",
         "layer0-burn-on-expire-reveal",
+        "layer0-w1shot-c-p2mr-zerocopy",
+        "layer0-w1shot-c-inline-zerocopy",
+        "layer0-wkshot-c-h10-p2mr-zerocopy",
+        "layer0-w1shot-c-w16-352-inline-zerocopy",
       ].includes(STEADY_STATE_PROFILES[i].id)
     ) {
-      assert.equal(h.label, STEADY_STATE_PROFILES[i].label, `HTML STEADY[${i}] Wave 4 exact label parity`);
+      assert.equal(h.label, STEADY_STATE_PROFILES[i].label, `HTML STEADY[${i}] Wave 4/5 exact label parity`);
     }
   });
 
@@ -816,12 +946,16 @@ check("interactive-html-executable-1440-parity", () => {
           const vbIdx = report.steadyState.findIndex((s) => s.id === "layer0-slhdsa-variant-b-hoisted");
           const vbCells = els.steadyBody.children[vbIdx].children.map((c) => c.textContent);
           assert.deepEqual([vbCells[3], vbCells[7], vbCells[8]], ["95", "89", "86"]);
-          // Wave 4 zero-fork rows: exact [ceiling, afterReserve, realCandGen] at every selector combo
+          // Wave 4 & Wave 5 zero-fork rows: exact [ceiling, afterReserve, realCandGen] at every selector combo
           for (const [id, want] of [
             ["layer0-w1shot-c-p2mr", ["402", "377", "334"]],
             ["layer0-w1shot-c-inline", ["439", "412", "361"]],
             ["layer0-wkshot-c-h10-p2mr", ["385", "361", "321"]],
             ["layer0-burn-on-expire-reveal", ["543", "509", "434"]],
+            ["layer0-w1shot-c-p2mr-zerocopy", ["448", "420", "367"]],
+            ["layer0-w1shot-c-inline-zerocopy", ["492", "461", "399"]],
+            ["layer0-wkshot-c-h10-p2mr-zerocopy", ["425", "398", "350"]],
+            ["layer0-w1shot-c-w16-352-inline-zerocopy", ["505", "473", "407"]],
           ]) {
             const idx = report.steadyState.findIndex((s) => s.id === id);
             const cells = els.steadyBody.children[idx].children.map((c) => c.textContent);

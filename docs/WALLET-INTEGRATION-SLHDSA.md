@@ -246,6 +246,30 @@ Hybrid Mode `0` requires **two distinct proofs** on `INPUTS(0)`:
 - **Open Physical Verification Gate:** Before shipping Ledger support, maintainers MUST run an on-device Bolos smoke test confirming app-manifest path whitelisting for `429'` under custom seed key `"ergo-pq/v1"` and verify that on-device signing or APDU streaming handles `7,856 B` `SLH-DSA-SHA2-128s` signatures within Ledger RAM/stack limits (streaming `FORS` + `7` `XMSS` hypertree layers sequentially).
 - **Layer 1 `0x01` Enrollment Display Gate:** Layer 1 Rev 5 Section 3.3 requires physical Ledger verification of the displayed canonical `ERGO_L1_ENROLL01_V1` P2S sentinel address and box value before enabling hardware-wallet peacetime enrollment.
 
+### 8.1 Hardware-Wallet (`<= 4 KB` RAM) `Split-R*` Host/Device Protocol
+
+`Split-R*` moves the `WOTS+C` rejection-sampling grind of the zero-fork `W_1shot-C` / `W_Kshot-C` leaves (`ZeroForkWave5Breakthroughs.scala`, **offline-tested, unaudited**) from a constrained signer to the untrusted host. On-chain bytes are unchanged: the device still emits the exact `528 B` signature, so no contract or consensus change is needed.
+
+- **Nonce split:** the device draws a `12 B` `R_dev` from its CSPRNG (or a device-side `PRF(sk_prf, spendDig || leafIdx || deviceRetryCtr)`) and sends it to the host. The host searches `ctr` with `0 <= ctr < C_max = 2^17` until the `32` digits of the digest under `R* = R_dev || u32be(ctr)` sum to `320`, then returns `ctr`. The device allows at most `R_max <= 4` fresh `R_dev` attempts per signature.
+- **Device work:** `321` Blake2b-256 calls (`1` digit-sum check + `320` WOTS chain steps) instead of `7,666.86` expected grind trials, a `23.9x` cut in hash calls, with a working set under `4 KB` RAM (`528 B` output buffer, one Blake2b state, one `80 B` input buffer). Including the `32` secret-element PRF derivations, full finalization takes `353` Blake2b calls (`21.7x` cut), or `354` including `1` deterministic `R_dev` PRF derivation. This is a hash-count result; there is no physical Bolos wall-time measurement yet.
+- **Trial count source:** exactly `N_320 = 44,383,521,204,130,784,290,044,027,201,113,527` of the `16^32 = 2^128` digests have digit sum `320` (`log2 N_320 = 115.0956`), so the expected grind is `2^128 / N_320 = 7,666.86` trials, and `N_320` is the accepted-digest space behind the `2^70.45` collision leading term below.
+- **Device state and persistence:** `SplitRStar.DeviceState` in `ZeroForkWave5Breakthroughs.scala` is an in-memory reference device model with a pluggable durability hook (`onPersistConsumed`) and an `initialConsumedLeaves` restart-restore parameter. Production hardware custody requires atomic, rollback-resistant non-volatile persistence of each consumed leaf before signature release, and must restore all persisted consumed leaves on every restart before accepting a signing request.
+- **Exact bounds (`n = 16`, honest device entropy):**
+  - Failure per `R_dev` attempt `< 2^-24` at `C_max = 2^17` (`3.757e-8`); `< 2^-49` at `2^18`.
+  - Targeted online host advantage `<= 2^-111` per try at `2^17` (`<= 4 * 2^-111` across `R_max = 4`).
+  - Offline barrier with an unknown 96-bit `R_dev`: `2^224` classical hashes to force a chosen digest.
+  - Naive host-chosen collision among accepted digests (only if `R_dev` is predictable): leading term `2^70.45`, `50%` success at `2^70.69`.
+  - Honest-signer second preimage: `2^128` classical, `2^64` Grover. This is **NIST Category 1**, not 128-bit quantum security.
+  - Multi-target loss over `T` published signatures: `2^128/T` classical, `2^64/sqrt(T)` quantum (`h=10`: `2^118` / `2^59`; `h=16`: `2^112` / `2^56`).
+- **Seven fail-closed device rules:**
+  1. Reject `ctr >= C_max` before hashing.
+  2. Check the digit sum (`320`) before walking any chain.
+  3. Persist the leaf as consumed before releasing the signature.
+  4. Sign at most one `ctr` per leaf.
+  5. On retry, change only `R_dev`; never advance or reuse `leafIdx` for a second `ctr`.
+  6. Cap retries at `R_max <= 4`, then refuse.
+  7. Use a device-side nonce only; never accept a host-chosen `R_dev`.
+
 ---
 
 ## 9. Wallet Conformance Checklist

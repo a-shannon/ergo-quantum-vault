@@ -322,17 +322,18 @@
       ]
     },
     {
-      "id": "lean4-formal-theorems-155-163",
-      "value": "Lean 4.24.0 axiom audit checks 155 named theorems and 8 projections (163 entries total, including 19 Wave 2 theorems in formal/Wave2Theorems.lean and 43 Wave 4 theorems in formal/Wave4Theorems.lean, standard axioms only); the Wave 4 mixed-cost fallback parity 118/344 (P2MR) and 131/381 (modeled Native), first differing 343 vs 344 at 119 fallbacks with 1,365 B fast spends, assumes equal 18,036 JIT fallback cost and the native 0xBA fallback, not the 9,499 B zero-fork Leaf 1",
-      "anchorTokens": ["155", "163", "43", "118/344", "131/381", "343 vs 344", "18,036", "9,499 B"],
+      "id": "lean4-formal-theorems-194-202",
+      "value": "Lean 4.24.0 axiom audit checks 194 named theorems and 8 projections (202 entries total, including 19 Wave 2 theorems in formal/Wave2Theorems.lean, 43 Wave 4 theorems in formal/Wave4Theorems.lean and 39 Wave 5 theorems in formal/Wave5Theorems.lean, standard axioms only); the Wave 4 mixed-cost fallback parity 118/344 (P2MR) and 131/381 (modeled Native), first differing 343 vs 344 at 119 fallbacks with 1,365 B fast spends, assumes equal 18,036 JIT fallback cost and the native 0xBA fallback, not the 9,499 B zero-fork Leaf 1",
+      "anchorTokens": ["194", "202", "43", "39", "118/344", "131/381", "343 vs 344", "18,036", "9,499 B"],
       "tier": "lean-formal",
       "sourceArtifact": "formal/Audit.lean",
       "checks": [
-        { "file": "README.md", "substring": "`155` named Lean 4 theorems + `8` projections = `163` audited entries incl. `19` Wave 2 + `43` Wave 4 theorems" },
-        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`155` named Lean 4 theorems + `8` projections = `163` audited entries" },
-        { "file": "formal/REVIEW.md", "substring": "155 named theorems" },
+        { "file": "README.md", "substring": "`194` named Lean 4 theorems + `8` projections = `202` audited entries incl. `19` Wave 2 + `43` Wave 4 + `39` Wave 5 theorems" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`194` named Lean 4 theorems + `8` projections = `202` audited entries" },
+        { "file": "formal/REVIEW.md", "substring": "194 named theorems" },
         { "file": "formal/REVIEW.md", "substring": "43 from [Wave4Theorems.lean]" },
-        { "file": "formal/README.md", "substring": "155 named theorems" },
+        { "file": "formal/REVIEW.md", "substring": "39 from [Wave5Theorems.lean]" },
+        { "file": "formal/README.md", "substring": "194 named theorems" },
         { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "(`118/344 = 34.30%` P2MR, `131/381 = 34.38%` modeled Native; first difference `343` vs `344` at `119` fallbacks with `1,365 B` fast spends)" },
         { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "with `1,365 B` P2MR fast spends the first difference appears at `119` fallbacks (`343` vs `344` tx/blk)" },
         { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "(a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost)" },
@@ -340,15 +341,15 @@
       ]
     },
     {
-      "id": "scala-suite-totals-165-27",
-      "value": "165 ScalaTest cases across 27 suites",
-      "anchorTokens": ["165", "27"],
+      "id": "scala-suite-totals-175-28",
+      "value": "175 ScalaTest cases across 28 suites",
+      "anchorTokens": ["175", "28"],
       "tier": "scala-test",
       "sourceArtifact": "build.sbt",
       "checks": [
-        { "file": "README.md", "substring": "`165/165` Scala tests across `27` suites" },
-        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "Runs all 165 Scala tests across 27 suites" },
-        { "file": "SECURITY_AUDIT_PACK.md", "substring": "**165 / 165** ScalaTest cases passed across 27 suites" }
+        { "file": "README.md", "substring": "`175/175` Scala tests across `28` suites" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "Runs all 175 Scala tests across 28 suites" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "**175 / 175** ScalaTest cases passed across 28 suites" }
       ]
     },
     {
@@ -441,6 +442,56 @@
         { "file": "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md", "substring": "(`53,558 B` / `540,154` vs `1,166,288`)" },
         { "file": "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md", "substring": "(`[2,7,1,6,5,0,3,4]` in the 8-party positive fixture), so J2 **DOES NOT provide input-output unlinkability**" },
         { "file": "SECURITY_AUDIT_PACK.md", "substring": "The suite pins `79` oracle fixtures (`76` distinct txIds, `79` distinct `(txId, height)` pairs)" }
+      ]
+    },
+    {
+      "id": "wave5-zerojoin-j3-608",
+      "value": "ZeroForkWave5Breakthroughs.scala PQ-ZeroJoin Mode J3 verified offline on unmodified ergo-6.0.8.jar (103/103 checks, 57/57 wire txs: 23 positive / 34 negative) and sigma-rust@e8689340 (57/57 MATCH): 1,137 B inline P2S tree with pkOffset = 40 inside the segregated constant pool, 36 B fee-carrier R4 tail, defensive (HEIGHT - c0) < 1051200 Leader-age guard, true O(k) cost 467,957 at k = 64, relayable k_max = 125/125 and 960-1,056 anonymous participants per block; offline-tested, unaudited",
+      "anchorTokens": ["103/103", "1,137 B", "pkOffset = 40", "1051200", "467,957", "125/125", "960-1,056"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkWave5Breakthroughs.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar wave5-zerojoin-j3-608.log (103/103 checks, 57/57 wire txs: 23 pos / 34 neg; LF SHA256SUMS.txt 3c21d4db, 23/23 OK) + sigma-rust@e8689340 (57/57 MATCH, fail-closed exact-count gate, sigma-rust-parity.log 67cecd94)",
+      "externalEvidenceSha256": "ecb1c30334db24dc5c62e9c78c2429fdd323827b4d9986e0f1ec042a3565472b",
+      "checks": [
+        { "file": "README.md", "substring": "`103/103` `ergo-6.0.8.jar` [`ecb1c303...`] + `57/57` `sigma-rust@e8689340`" },
+        { "file": "README.md", "substring": "`PQ-ZeroJoin` Mode J3 true `O(k)` unlinkable joins (`k_max = 125/125`, `467,957` cost at `k=64`, `960-1,056` anonymous participants/blk)" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "The Mode J3 inline P2S tree is `1,137 B`; the `wotsPk` slot sits at `pkOffset = 40`" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "A defensive Leader-age guard `(HEIGHT - c0) < 1051200`" },
+        { "file": "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md", "substring": "`50,200 B` / **`467,957`**" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`k_max = 125/125`, `467,957` cost at `k = 64`, `960-1,056` anonymous participants/blk" }
+      ]
+    },
+    {
+      "id": "wave5-wv2c-and-pareto-608",
+      "value": "ZeroForkWave5Breakthroughs.scala W_v2-C and Zero-Copy WOTS+C verified offline on unmodified ergo-6.0.8.jar (186/186 checks, 85/85 wire txs) and sigma-rust@e8689340 (53/53 MATCH): drop-in Zero-Copy W_1shot-C 1,304 B P2MR at 367 tx/blk and 729 B Inline at 399 tx/blk with unchanged 528 B keys, w16_352 Inline 407 tx/blk, w32_570 432 B signature, W_v2-C 2,520 to 2,808 PQ UTXOs/blk at the default reserve versus 2,360 for classical 40-in P2PK; offline-tested, unaudited",
+      "anchorTokens": ["186/186", "53/53", "1,304 B", "367", "399", "407", "432 B", "2,520", "2,808", "2,360"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkWave5Breakthroughs.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar wave5-wv2c-pareto-608.log (186/186 checks, 85/85 wire txs: 39 pos / 46 neg; LF SHA256SUMS.txt 524f79ee, 22/22 OK) + sigma-rust@e8689340 (53/53 MATCH, fail-closed exact-count gate, sigma-rust-parity.results.txt 7d3599be)",
+      "externalEvidenceSha256": "6512481a15544f5afd2ac516a87495c34d86254e15f7ad2d4e59fdacff01bdfa",
+      "checks": [
+        { "file": "README.md", "substring": "`186/186` [`6512481a...`] + `53/53`" },
+        { "file": "README.md", "substring": "drop-in Zero-Copy `WOTS+C` (same `528 B` keys/sigs, `1,304 B` P2MR) `367` P2MR / `399` Inline tx/blk (`407` Inline at `w=16 S=352`; `432 B` sig at `w=32 S=570`)" },
+        { "file": "README.md", "substring": "`W_v2-C` hardened HD consolidation `2,520-3,000` PQ UTXOs/blk (`2,808` at `M=1,404`) vs classical 40-in P2PK `2,360`" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "`533 B` AST, `1,304 B` wire, `17,856` JIT -> `367`/`391` P2MR tx/blk" },
+        { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "`W_v2-C` assembles `2,520` (`M=40`, Zero-Copy anchor)" }
+      ]
+    },
+    {
+      "id": "wave5-lean4-and-splitr-hardware",
+      "value": "Lean 4.24.0 formal/Wave5Theorems.lean adds 39 named theorems (combinatorial, arithmetic and abstract state-machine bounds, not QROM or EUF-CMA proofs): Zero-Copy P2MR 0xBA parity cutoff 116/366 = 58/183 = 31.69%, first differing 364 vs 366 at 117 fallbacks, assuming equal 18,036 JIT fallback cost and the native 0xBA soft-fork fallback (excluding the zero-fork Leaf 1); Split-R* in ZeroForkWave5Breakthroughs.scala uses C_max = 2^17 and R_max <= 4 with 321 device Blake2b calls (1 digit-sum check + 320 WOTS chain steps) versus 7,666.86 expected grind trials (23.9x cut), 353 calls including 32 secret-element PRF derivations (21.7x cut) or 354 including 1 deterministic R_dev PRF derivation, and per-attempt failure below 2^-24; offline-tested, unaudited",
+      "anchorTokens": ["39", "116/366", "31.69%", "364 vs 366", "18,036", "2^17", "321", "23.9x", "353", "21.7x", "2^-24"],
+      "tier": "lean-formal",
+      "sourceArtifact": "formal/Wave5Theorems.lean",
+      "checks": [
+        { "file": "formal/README.md", "substring": "Its 39 theorems cover combinatorics" },
+        { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "**`116/366 = 58/183 = 31.69%`**" },
+        { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "at `117` fallbacks the maxima first differ (`364` vs `366` tx/blk)" },
+        { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "(a) equal per-tx verification cost (`18,036` JIT) for the `8,106 B`, `3,020 B` and `3,004 B` fallbacks" },
+        { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "`321` Blake2b-256 calls (`1` digit-sum check + `320` WOTS chain steps) instead of `7,666.86` expected grind trials, a `23.9x` cut in hash calls" },
+        { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "full finalization takes `353` Blake2b calls (`21.7x` cut), or `354` including `1` deterministic `R_dev` PRF derivation" },
+        { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "`0 <= ctr < C_max = 2^17`" },
+        { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "Failure per `R_dev` attempt `< 2^-24` at `C_max = 2^17`" }
       ]
     }
   ]

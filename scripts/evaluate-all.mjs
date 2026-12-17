@@ -16,7 +16,7 @@
  *             Wallet-mode PQ Readiness Scorecard (21 tests), and Docs guard.
  *   --wallet  Wallet & SDK focused subset (Rule B SDK, HD parity, SLH-DSA SDK,
  *             Wallet-mode PQ Readiness Scorecard (21 tests), docs guard).
- *   --full    All `--quick` checks PLUS full `sbt test` (165 Scala tests across 27 suites, ~3-4 min),
+ *   --full    All `--quick` checks PLUS full `sbt test` (175 Scala tests across 28 suites, ~3-4 min),
  *             live Scala <-> JS Rule B vector parity, and JS -> Scala `SigmaPropVerifier` (6/6).
  *
  * After the scorecard the runner prints one pasteable `REPLICATION_LINE:` (commit, OS, Node.js
@@ -223,7 +223,7 @@ runStep(
 // 6. Optional full JVM/Scala verification (`--full`)
 let scalaTests = null;
 if (mode === "full") {
-  const sbtRes = runStep("sbt-test", "Full ScalaTest suite (Layer 0, Layer 1 model, Turnstile, SHRINCS, Rule B)", "sbt", ["test"], {
+  const sbtRes = runStep("sbt-test", "Full ScalaTest suite (Layer 0, Wave 4/5 zero-fork, Layer 1 model, Turnstile, SHRINCS, Rule B)", "sbt", ["test"], {
     summaryPicker: (out) => {
       const clean = stripAnsi(out);
       const m = /Total number of tests run: (\d+)/g;

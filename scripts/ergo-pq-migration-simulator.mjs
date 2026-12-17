@@ -30,7 +30,8 @@
  *   4. Post-migration steady-state PQ spending throughput and mixed-traffic
  *      block-capacity headroom (Legacy P2PK vs Layer 0 vs Layer 2 `0xBA` vs
  *      experimental `SHRINCS` vs promoted zero-fork `W_v2` / Variant B / Airlock /
- *      Wave 4 `W_1shot-C` / `W_Kshot-C` / Burn-On-Expire),
+ *      Wave 4 `W_1shot-C` / `W_Kshot-C` / Burn-On-Expire / Wave 5 Zero-Copy
+ *      `W_1shot-C` / `W_Kshot-C` / Pareto `w=16 S=352` / `W_v2-C` / Mode J3),
  *      including the exact `CandidateGenerator` full-block law (fee + emission txs).
  *
  * Usage:
@@ -286,6 +287,56 @@ export const STEADY_STATE_PROFILES = Object.freeze([
     utxosPerTx: 1,
     basis: "Measured (ergo-6.0.8.jar + sigma-rust@e8689340 102/102; wave4-burn-and-zerojoin-608.log be27b3b6; 434 assembled CandGen tx/blk)",
     notes: "2-phase bonded commit-reveal (k=30 maturity, T_expire=2,160 irreversible burn to 64 B V_slhdsa_only, B_grief=max(20 ERG, 1%)); 434 real CandGen reveals/blk (467 inline).",
+  },
+  // Wave 5 zero-fork Zero-Copy WOTS+C and Pareto profiles, measured on unmodified ergo-6.0.8.jar
+  // (epoch #1,934,336; wave5-wv2c-pareto-608.log SHA-256 6512481a)
+  {
+    id: "layer0-w1shot-c-p2mr-zerocopy",
+    label: "Layer 0 Zero-Copy W_1shot-C (138 B P2MR, 528 B Blake2b WOTS+C S=320, 1in/2out, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 1_304,
+    nodeCost: 17_856,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar, epoch #1,934,336; wave5-wv2c-pareto-608.log 6512481a; 367 assembled CandGen tx/blk)",
+    notes: "0 B EC key at rest; Zero-Copy 528 B Blake2b WOTS+C S=320 Leaf 0 + Variant C SLH-DSA Leaf 1 fallback; 367 real CandGen tx/blk (500k res) / 391 tx/blk (0 res).",
+  },
+  {
+    id: "layer0-w1shot-c-inline-zerocopy",
+    label: "Layer 0 Zero-Copy W_1shot-C (Direct Inline P2S, 528 B Blake2b WOTS+C S=320, 1in/2out, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 729,
+    nodeCost: 16_237,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar, epoch #1,934,336; wave5-wv2c-pareto-608.log 6512481a; 399 assembled CandGen tx/blk)",
+    notes: "Direct Inline P2S Zero-Copy 528 B Blake2b WOTS+C S=320; 0 B AST on spend wire; 399 real CandGen tx/blk (500k res) / 425 tx/blk (0 res).",
+  },
+  {
+    id: "layer0-wkshot-c-h10-p2mr-zerocopy",
+    label: "Layer 0 Zero-Copy W_Kshot-C h=10 (1,024 spends, 138 B P2MR, 1in/2out, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 1_674,
+    nodeCost: 18_823,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar, epoch #1,934,336; wave5-wv2c-pareto-608.log 6512481a; 350 assembled CandGen tx/blk)",
+    notes: "Zero-Copy 1,024 fast reusable-address PQ spends (138 B P2MR) + Variant C SLH-DSA Leaf 1 fallback; requires monotonic NV state; 350 real CandGen tx/blk (500k res) / 374 tx/blk (0 res).",
+  },
+  {
+    id: "layer0-w1shot-c-w16-352-inline-zerocopy",
+    label: "Layer 0 Zero-Copy W_1shot-C Pareto w=16 S=352 (Direct Inline P2S, 528 B, 128 hashes, ~204 ms med sign, 1in/2out, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 729,
+    nodeCost: 15_837,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar, epoch #1,934,336; wave5-wv2c-pareto-608.log 6512481a; 407 assembled CandGen tx/blk)",
+    notes: "Direct Inline P2S Zero-Copy Pareto w=16 S=352 (528 B sig, 128 hashes, ~204 ms med sign); 407 real CandGen tx/blk at 500k res (86.6% of classical 470 P2PK) / 435 tx/blk at 0 res.",
   },
 ]);
 
@@ -990,6 +1041,10 @@ export function formatMarkdownReport(report) {
   lines.push("");
   lines.push(
     "**Mixed-cost fallback parity (Lean 4.24.0, `formal/Wave4Theorems.lean`):** Machine-checked mixed-cost fallback parity theorems (`zeroForkFallbackParity` at `118/344 = 34.30%` P2MR, `nativeFallbackParity` at `131/381 = 34.38%` modeled Native) show that shrinking a stateless fallback from `7,856 B` (`0xBA`, `8,106 B` tx) to `2,754 B` (`3,020 B` / `3,004 B` tx) yields zero extra tx/blk below `34.3%` fallback traffic; the `1,365 B` P2MR mix first differs at `119` fallbacks (`343` vs `344` tx/blk). Both results rest on two assumptions: (a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost) for both fallback sizes, so a cheaper compact verifier would add capacity; (b) the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1 (`9,499 B`, `~81k-82k` JIT, cost-bound at `~88-90` tx/blk), where a single fallback already lowers the P2MR mixed maximum from `334` to `331`."
+  );
+  lines.push("");
+  lines.push(
+    "**Wave 5 Zero-Copy, `W_v2-C`, and Mode J3 breakthroughs (measured on unmodified `ergo-6.0.8.jar`, epoch `#1,934,336`, `wave5-wv2c-pareto-608.log` `6512481a` (Zero-Copy and `W_v2-C`) and `wave5-zerojoin-j3-608.log` `ecb1c303` (Mode J3), offline-tested, unaudited):** (1) Zero-Fork `W_v2-C` single-sig HD consolidation (`0 B` EC key at rest, unlinkable HD addresses, hardened `var(127)` leader-age guard) beats classical `40`-in P2PK's `2,360` UTXOs/blk at `500k` res (`2,520` at `0` res) at `M=40` Zero-Copy (`2,520` UTXOs/blk, `+6.8%`), `M=200` Zero-Copy (`2,800` UTXOs/blk at `500k` res, `+18.6%` / `3,000` at `0` res vs classical `2,520` at `0` res), and `M=1,404` Baseline (`2,808` UTXOs/blk, `+19.0%`, `70.0 B/UTXO`; requires `4.9M` tx cost policy; `2,618` at `M=374` under `1M`). (2) Zero-Copy P2MR (`1,304 B` / `17,856` JIT) Lean 4.24.0 mixed-cost `0xBA` fallback parity cutoff is `116/366` (`31.69%`; first diff `364` vs `366` at `117` fallbacks), under both explicit assumptions: (a) equal `18,036` JIT verification cost for both fallback sizes, and (b) native `0xBA` soft-fork fallback, not zero-fork Leaf 1. (3) Mode J3 true `O(k)` unlinkable PQ-ZeroJoin reaches `k_max = 125/125` (wire-bound even at `1M` `application.conf`), `467,957` cost at `k=64`, and `960-1,056` anonymous participants/blk."
   );
   return lines.join("\n");
 }

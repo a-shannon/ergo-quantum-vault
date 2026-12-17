@@ -17,13 +17,18 @@
  *  6. `docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json` pure-ASCII hygiene, strict recursive schema key allowlist,
  *     11-block contiguous anchor heights (`#1,940,080..#1,940,090`), recomputed class/template nanoERG,
  *     per-class sums, and `cohortCoveragePct`, plus zero P2PK/hex/Base58 disclosure in notes.
- *  7. `docs/claims.json` hardcoded evidence-tier allowlist and required claim IDs, non-circular source checks,
+ *  7. `docs/claims.json` hardcoded evidence-tier allowlist, exactly `33` claims with the hardcoded required IDs, non-circular source checks,
  *     and `anchorTokens` consistency binding each claim `value` to its document `checks[].substring`;
  *     every `externalEvidenceSha256` must be pinned in hardcoded `REQUIRED_CLAIM_SHA256` (an unpinned digest fails).
- *  8. `formal/Audit.lean` live `#print axioms` count (with every entry distinct) and its README/REVIEW/architecture mirrors.
+ *  8. `formal/Audit.lean` live `#print axioms` count (exactly `202` distinct entries = `194` named theorems + `8`
+ *     projections) and its README/REVIEW/architecture mirrors.
  *  9. Wave 4 anchors: SHRINCS Section 8.3 `1,365 B` / `343` vs `344` parity boundary and Lean scope,
  *     Layer 3 Section 3.1 Mode J1 `k_max = 58` and Mode J2 non-unlinkability, and "unaudited" qualifiers
  *     in `README.md` and `docs/MAINTAINER-DECISION-BRIEF.md`.
+ * 10. Wave 5 anchors: Zero-Copy `367`/`399` tx/blk and `1,304 B`, `W_v2-C` `2,520`/`2,808` vs `2,360`,
+ *     Mode J3 `k_max = 125`, Lean `116/366` cutoff with both parity assumptions, `Split-R*` `2^17` / `23.9x`,
+ *     "offline-tested, unaudited" qualifiers, and repository-wide bans on the false `2^70.18` / `115.63`
+ *     figures and on any unqualified 128-bit quantum security claim.
  *
  * Usage:
  *   node scripts/check-docs-consistency.mjs [--scala-tests <N>] [--rule-b-negatives <M>]
@@ -906,14 +911,17 @@ const REQUIRED_CLAIM_TIERS = {
   "ergo2251-hardfork-and-var126-softfork": "offline-6.0.8",
   "m1-three-vectors-608": "offline-6.0.8",
   "l2-0xbb-proveslhdsa-softfork": "proposed",
-  "lean4-formal-theorems-155-163": "lean-formal",
-  "scala-suite-totals-165-27": "scala-test",
+  "lean4-formal-theorems-194-202": "lean-formal",
+  "scala-suite-totals-175-28": "scala-test",
   "wallet-sdk-guards-and-scorecard": "node-test",
   "fips205-compression-counts": "node-test",
   "wallet-eip19-qr-and-p2sh-guard": "modeled",
   "wave4-zerofork-shrincs-608": "offline-6.0.8",
   "wave4-per-guard-6of10-multisig-608": "offline-6.0.8",
   "wave4-burn-and-zerojoin-608": "offline-6.0.8",
+  "wave5-zerojoin-j3-608": "offline-6.0.8",
+  "wave5-wv2c-and-pareto-608": "offline-6.0.8",
+  "wave5-lean4-and-splitr-hardware": "lean-formal",
 };
 const REQUIRED_CLAIM_SHA256 = {
   "candidate-generator-p2pk-real-cap": "267727ad036898ba2cf15d05452a9c400b8c38b3b6595304d3dfde12a855e850",
@@ -930,8 +938,14 @@ const REQUIRED_CLAIM_SHA256 = {
   "wave4-zerofork-shrincs-608": "fe9288685753e37c71c1030d513c661cdd50ab679de4a467a40bb02bda0e837b",
   "wave4-per-guard-6of10-multisig-608": "fe9288685753e37c71c1030d513c661cdd50ab679de4a467a40bb02bda0e837b",
   "wave4-burn-and-zerojoin-608": "be27b3b66fcc0d24726be1b7b3a81187e50608bdc59c488c24f741944b408384",
+  "wave5-zerojoin-j3-608": "ecb1c30334db24dc5c62e9c78c2429fdd323827b4d9986e0f1ec042a3565472b",
+  "wave5-wv2c-and-pareto-608": "6512481a15544f5afd2ac516a87495c34d86254e15f7ad2d4e59fdacff01bdfa",
 };
 const REQUIRED_CLAIM_IDS = Object.keys(REQUIRED_CLAIM_TIERS);
+const EXPECTED_CLAIM_COUNT = 33;
+if (REQUIRED_CLAIM_IDS.length !== EXPECTED_CLAIM_COUNT) {
+  errors.push(`hardcoded REQUIRED_CLAIM_TIERS registers ${REQUIRED_CLAIM_IDS.length} claim IDs, expected ${EXPECTED_CLAIM_COUNT}`);
+}
 const stripMdTicks = (s) => s.replace(/`/g, "");
 let claimsChecked = 0;
 let claimChecksPassed = 0;
@@ -1069,6 +1083,9 @@ if (!fs.existsSync(claimsPath)) {
         errors.push(`docs/claims.json missing required claim id '${reqId}'`);
       }
     }
+    if (parsed.claims.length !== EXPECTED_CLAIM_COUNT) {
+      errors.push(`docs/claims.json expected exactly ${EXPECTED_CLAIM_COUNT} claims, found ${parsed.claims.length}`);
+    }
   }
 }
 
@@ -1091,10 +1108,15 @@ if (!fs.existsSync(auditLeanPath)) {
     }
     seenAuditEntries.add(entry);
   }
-  if (liveAuditEntries !== 163 || liveNamedTheorems !== 155) {
+  const EXPECTED_AUDIT_ENTRIES = 202;
+  const EXPECTED_NAMED_THEOREMS = 194;
+  if (liveAuditEntries !== EXPECTED_AUDIT_ENTRIES || liveNamedTheorems !== EXPECTED_NAMED_THEOREMS) {
     errors.push(
-      `formal/Audit.lean expected 163 #print axioms entries (155 named theorems + 8 projections), found ${liveAuditEntries}`
+      `formal/Audit.lean expected ${EXPECTED_AUDIT_ENTRIES} #print axioms entries (${EXPECTED_NAMED_THEOREMS} named theorems + 8 projections), found ${liveAuditEntries}`
     );
+  }
+  if (seenAuditEntries.size !== EXPECTED_AUDIT_ENTRIES) {
+    errors.push(`formal/Audit.lean expected ${EXPECTED_AUDIT_ENTRIES} distinct #print axioms entries, found ${seenAuditEntries.size}`);
   }
   const formalReviewText = readDoc("formal/REVIEW.md");
   const formalReadmeText = readDoc("formal/README.md");
@@ -1132,6 +1154,7 @@ function markdownSection(text, headingPrefix) {
 }
 const wave4Anchors = [
   {
+    wave: 4,
     file: "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md",
     heading: "### 8.3 ",
     required: [
@@ -1146,6 +1169,7 @@ const wave4Anchors = [
     forbidden: ["**zero bits** of EU-CMA/QROM loss", "`342` vs `344`", "already delivering", "production-viable", "ship finalized NIST", "~2.64 ZEC"],
   },
   {
+    wave: 4,
     file: "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md",
     heading: "### 3.1 ",
     required: [
@@ -1158,6 +1182,7 @@ const wave4Anchors = [
     forbidden: ["work on unmodified `ergo-6.0.8.jar` today"],
   },
   {
+    wave: 4,
     file: "README.md",
     heading: null,
     required: [
@@ -1168,6 +1193,7 @@ const wave4Anchors = [
     forbidden: [],
   },
   {
+    wave: 4,
     file: "docs/MAINTAINER-DECISION-BRIEF.md",
     heading: null,
     required: [
@@ -1178,8 +1204,131 @@ const wave4Anchors = [
     forbidden: [],
   },
 ];
+const wave5Anchors = [
+  {
+    wave: 5,
+    file: "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md",
+    heading: "### 8.4 ",
+    required: [
+      "All results in this section are **offline-tested, unaudited** zero-fork references",
+      "`533 B` AST, `1,304 B` P2MR wire, `17,856` JIT -> **`367`/`391` P2MR tx/blk**",
+      "`591 B` inline tree, `729 B` wire, `16,237` JIT -> **`399`/`425` Inline tx/blk**",
+      "| **`w16_352`** | 16 | 32 | 352 | `528 B` | 128 | `1,005,639.90` | `1,304 B` / `17,431` | `375 / 400` | `729 B` / `15,837` | **`407 / 435`** |",
+      "| **`w32_570`** | 32 | 26 | 570 | **`432 B`** | 236 | `76,557.76` |",
+      "classical 40-in P2PK assembles `2,360` UTXOs/blk; `W_v2-C` assembles `2,520` (`M=40`, Zero-Copy anchor)",
+      "`2,808` (`M=1,404`, requires the `4,900,000` cost policy)",
+      "**`116/366 = 58/183 = 31.69%`**",
+      "at `117` fallbacks the maxima first differ (`364` vs `366` tx/blk)",
+      "(a) equal per-tx verification cost (`18,036` JIT) for the `8,106 B`, `3,020 B` and `3,004 B` fallbacks",
+      "(b) the native `0xBA` soft-fork fallback, excluding the zero-fork Leaf 1",
+      "it does not prove any EUF-CMA or QROM bound",
+    ],
+    forbidden: ["`342` vs `366`", "production-viable", "already delivering"],
+  },
+  {
+    wave: 5,
+    file: "docs/PQ-MIGRATION-ARCHITECTURE.md",
+    heading: null,
+    required: [
+      "`19` steady-state profiles",
+      "Wave 5 Zero-Copy rates (`367`, `399`, `350`, `407`)",
+    ],
+    forbidden: ["`15` steady-state profiles"],
+  },
+  {
+    wave: 5,
+    file: "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md",
+    heading: "### 3.1 ",
+    required: [
+      "**Mode J3 (Wave 5, `ZeroForkWave5Breakthroughs.scala`, offline-tested, unaudited on unmodified `ergo-6.0.8.jar` `103/103`",
+      "| **J3** | **YES** | Full, via the `36 B` `R4` tail | **true `O(k)`** | `1,137 B` | `50,200 B` / **`467,957`** | **`125/125`** (size-bound) |",
+      "enforces a defensive Leader-age guard `(HEIGHT - c0) < 1051200`",
+      "`960-1,056` anonymous participants per block",
+      "Only J1 and J3 offer unlinkability.",
+    ],
+    forbidden: ["Only J1 offers unlinkability", "Only Mode J1 provides"],
+  },
+  {
+    wave: 5,
+    file: "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md",
+    heading: "### 3.2 ",
+    required: [
+      "`ek 1,184 B`, `ct 1,088 B`, `dk 2,400 B`, `ss 32 B`",
+      "planning band of `1,300-1,400 B`",
+      "Its confidentiality is computational IND-CCA2, NOT unconditional",
+      "so it suffers sender-spend and sender front-running",
+      "hash-based public keys are non-homomorphic",
+      "naive lattice additive blinding `t' = t + A*r` breaks the ML-DSA/Falcon trapdoor and norm bounds",
+      "equal-denomination `PQ-ZeroJoin` Mode J3 (`k_max = 125`)",
+      "`EIP-0045` Part II ZK-STARK membership proofs",
+    ],
+    forbidden: ["unconditionally hiding", "unconditional privacy"],
+  },
+  {
+    wave: 5,
+    file: "docs/WALLET-INTEGRATION-SLHDSA.md",
+    heading: "### 8.1 ",
+    required: [
+      "(`ZeroForkWave5Breakthroughs.scala`, **offline-tested, unaudited**)",
+      "`0 <= ctr < C_max = 2^17`",
+      "a `23.9x` cut in hash calls, with a working set under `4 KB` RAM",
+      "there is no physical Bolos wall-time measurement yet",
+      "Failure per `R_dev` attempt `< 2^-24` at `C_max = 2^17` (`3.757e-8`); `< 2^-49` at `2^18`.",
+      "Targeted online host advantage `<= 2^-111` per try at `2^17` (`<= 4 * 2^-111` across `R_max = 4`).",
+      "`2^224` classical hashes",
+      "leading term `2^70.45`, `50%` success at `2^70.69`",
+      "This is **NIST Category 1**, not 128-bit quantum security.",
+      "(`h=10`: `2^118` / `2^59`; `h=16`: `2^112` / `2^56`)",
+      "1. Reject `ctr >= C_max` before hashing.",
+      "6. Cap retries at `R_max <= 4`, then refuse.",
+      "7. Use a device-side nonce only; never accept a host-chosen `R_dev`.",
+    ],
+    forbidden: ["Category 5", "Bolos measured"],
+  },
+  {
+    wave: 5,
+    file: "SECURITY_AUDIT_PACK.md",
+    heading: "### 2.12 ",
+    required: [
+      "Every Wave 5 construction below is deployable without a fork, **offline-tested, unaudited**",
+      "`ecb1c30334db24dc5c62e9c78c2429fdd323827b4d9986e0f1ec042a3565472b`",
+      "`6512481a15544f5afd2ac516a87495c34d86254e15f7ad2d4e59fdacff01bdfa`",
+      "`103/103` checks and `57/57` wire txs",
+      "`186/186` checks and `85/85` wire txs",
+      "relayable `k_max = 125/125`",
+      "`2,808` at `M=1,404`",
+      "NOT QROM or EUF-CMA proofs",
+      "`116/366 = 58/183 = 31.69%` assumes equal `18,036` JIT fallback cost and the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1",
+    ],
+    forbidden: [],
+  },
+  {
+    wave: 5,
+    file: "README.md",
+    heading: null,
+    required: [
+      "- **Wave 5 Zero-Fork Breakthroughs (offline-tested, unaudited, no live Mainnet tx yet; external human audit required):**",
+      "`1,304 B` P2MR) `367` P2MR / `399` Inline tx/blk",
+      "`2,520-3,000` PQ UTXOs/blk (`2,808` at `M=1,404`) vs classical 40-in P2PK `2,360`",
+      "(`k_max = 125/125`, `467,957` cost at `k=64`",
+      "hardware `Split-R*` (`23.9x` fewer device hashes, `< 4 KB` RAM",
+    ],
+    forbidden: [],
+  },
+  {
+    wave: 5,
+    file: "docs/MAINTAINER-DECISION-BRIEF.md",
+    heading: null,
+    required: [
+      "Wave 5 adds further **offline-tested, unaudited** zero-fork references",
+      "`116/366 = 31.69%`, assuming equal `18,036` JIT fallback cost and the native `0xBA` soft-fork fallback",
+    ],
+    forbidden: [],
+  },
+];
 let wave4AnchorsChecked = 0;
-for (const spec of wave4Anchors) {
+let wave5AnchorsChecked = 0;
+for (const spec of [...wave4Anchors, ...wave5Anchors]) {
   const full = readDoc(spec.file);
   const scope = spec.heading ? markdownSection(full, spec.heading) : full;
   if (scope === null) {
@@ -1187,17 +1336,39 @@ for (const spec of wave4Anchors) {
     continue;
   }
   for (const req of spec.required) {
-    wave4AnchorsChecked += 1;
+    if (spec.wave === 5) wave5AnchorsChecked += 1;
+    else wave4AnchorsChecked += 1;
     if (!scope.includes(req)) {
-      errors.push(`${spec.file}${spec.heading ? ` (${spec.heading.trim()})` : ""}: missing required Wave 4 anchor '${req}'`);
+      errors.push(`${spec.file}${spec.heading ? ` (${spec.heading.trim()})` : ""}: missing required Wave ${spec.wave} anchor '${req}'`);
     }
   }
   for (const bad of spec.forbidden) {
-    wave4AnchorsChecked += 1;
+    if (spec.wave === 5) wave5AnchorsChecked += 1;
+    else wave4AnchorsChecked += 1;
     if (scope.includes(bad)) {
-      errors.push(`${spec.file}${spec.heading ? ` (${spec.heading.trim()})` : ""}: forbidden stale Wave 4 wording '${bad}'`);
+      errors.push(`${spec.file}${spec.heading ? ` (${spec.heading.trim()})` : ""}: forbidden stale Wave ${spec.wave} wording '${bad}'`);
     }
   }
+}
+
+// 10. Repository-wide Wave 5 overclaim bans (false collision/count figures, unqualified 128-bit quantum claims)
+const wave5ForbiddenOverclaims = [
+  { name: "false 2^70.18 collision figure (true leading term is 2^70.45)", re: /2\^70\.18/ },
+  { name: "false 115.63-bit log2(N_320) figure (true value is 115.096)", re: /115\.63/ },
+  { name: "unqualified 128-bit quantum security claim (n = 16 is NIST Category 1)", re: /(?<!\bnot |\bno |\bNOT |\bNO )\b128-bit (?:post-)?quantum\b/ },
+];
+const selfRel = rel(fileURLToPath(import.meta.url));
+for (const filePath of trackedTextFiles) {
+  const relPath = rel(filePath);
+  if (relPath === selfRel) continue;
+  const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+  lines.forEach((line, idx) => {
+    for (const pat of wave5ForbiddenOverclaims) {
+      if (pat.re.test(line)) {
+        errors.push(`${relPath}:${idx + 1}: forbidden Wave 5 overclaim: ${pat.name}`);
+      }
+    }
+  });
 }
 
 if (errors.length > 0) {
@@ -1207,5 +1378,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `DOCS_CONSISTENCY_CHECK=PASS (trackedTextFiles=${trackedTextFiles.length} mdFiles=${allMd.length} linksChecked=${linksChecked} explorerTxChecked=${explorerTxChecked} scalaSuites=${suiteCount} scalaTests=${[...foundScalaCounts][0]} ruleBNegatives=${[...foundRuleBCounts][0]} readmeLines=${readmeLines} censusV2Contracts=${censusV2Contracts} claims=${claimsChecked} claimChecks=${claimChecksPassed} wave4Anchors=${wave4AnchorsChecked})`
+  `DOCS_CONSISTENCY_CHECK=PASS (trackedTextFiles=${trackedTextFiles.length} mdFiles=${allMd.length} linksChecked=${linksChecked} explorerTxChecked=${explorerTxChecked} scalaSuites=${suiteCount} scalaTests=${[...foundScalaCounts][0]} ruleBNegatives=${[...foundRuleBCounts][0]} readmeLines=${readmeLines} censusV2Contracts=${censusV2Contracts} claims=${claimsChecked} claimChecks=${claimChecksPassed} wave4Anchors=${wave4AnchorsChecked} wave5Anchors=${wave5AnchorsChecked})`
 );

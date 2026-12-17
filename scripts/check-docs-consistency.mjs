@@ -869,13 +869,14 @@ const claimsPath = path.join(repoRoot, "docs", "claims.json");
 const HARDCODED_ALLOWED_TIERS = new Set([
   "mainnet",
   "offline-6.0.8",
+  "lean-formal",
   "scala-test",
   "node-test",
   "cross-impl-parity",
   "modeled",
   "proposed",
 ]);
-const NON_MD_REQUIRED_TIERS = new Set(["mainnet", "scala-test", "node-test", "modeled"]);
+const NON_MD_REQUIRED_TIERS = new Set(["mainnet", "lean-formal", "scala-test", "node-test", "modeled"]);
 const REQUIRED_CLAIM_TIERS = {
   "p2pk-exposure-census-1931740": "mainnet",
   "p2s-census-v2-sanitized-1940080": "mainnet",
@@ -886,6 +887,8 @@ const REQUIRED_CLAIM_TIERS = {
   "wv2-cross-address-batching-portable": "offline-6.0.8",
   "quantum-airlock-solo-hardened": "offline-6.0.8",
   "arm-then-finalize-hardened": "offline-6.0.8",
+  "variant-c-folded-slhdsa-cost": "offline-6.0.8",
+  "direct-value-wots-oracle-48-64": "offline-6.0.8",
   "reg01-145k-avl-saturation": "offline-6.0.8",
   "param-voting-doubling-envelope": "modeled",
   "l1-arm-disarm-cadence": "scala-test",
@@ -893,10 +896,28 @@ const REQUIRED_CLAIM_TIERS = {
   "l1-cor-trueprop-carrier-a-closed": "offline-6.0.8",
   "l2-0xba-cross-impl-parity-11130": "cross-impl-parity",
   "l2-277b-batch-custody-softfork": "proposed",
-  "scala-suite-totals-131-24": "scala-test",
+  "l1-p6-option-c3-cooldown-lease": "scala-test",
+  "ergo2251-hardfork-and-var126-softfork": "offline-6.0.8",
+  "m1-three-vectors-608": "offline-6.0.8",
+  "l2-0xbb-proveslhdsa-softfork": "proposed",
+  "lean4-wave2-formal-theorems": "lean-formal",
+  "scala-suite-totals-148-25": "scala-test",
   "wallet-sdk-guards-and-scorecard": "node-test",
   "fips205-compression-counts": "node-test",
   "wallet-eip19-qr-and-p2sh-guard": "modeled",
+};
+const REQUIRED_CLAIM_SHA256 = {
+  "candidate-generator-p2pk-real-cap": "267727ad036898ba2cf15d05452a9c400b8c38b3b6595304d3dfde12a855e850",
+  "candidate-generator-l0-pure-real-cap": "267727ad036898ba2cf15d05452a9c400b8c38b3b6595304d3dfde12a855e850",
+  "arm-then-finalize-hardened": "c47b41a52e0c076524f04cda6febe5f5a186dae387068075d330c2ed1e4ffc4b",
+  "variant-c-folded-slhdsa-cost": "c47b41a52e0c076524f04cda6febe5f5a186dae387068075d330c2ed1e4ffc4b",
+  "direct-value-wots-oracle-48-64": "c47b41a52e0c076524f04cda6febe5f5a186dae387068075d330c2ed1e4ffc4b",
+  "reg01-145k-avl-saturation": "e4284a74bf339758b1008e8d523924698cc538753397d946113cd0d1e3d9a995",
+  "l2-0xba-cross-impl-parity-11130": "9de70215b61830997de999c115050202b6ca9faf847e231be8f0081c0ebe466e",
+  "l2-277b-batch-custody-softfork": "1dedab78a3d5b15893fd6e3af47975729c841f63fb46743a9c600414467dcd84",
+  "ergo2251-hardfork-and-var126-softfork": "30d62124435b0ebd1233504ec8f85c55d77ed61915ddf84a8e9d32cf7c615677",
+  "m1-three-vectors-608": "1541ed53885ee9c0bc7ec2fb7e21e06a18e4f5e592066cf9c7f2303c357ea3cc",
+  "l2-0xbb-proveslhdsa-softfork": "4318b7b4b997f09a874e7d53a62a06bad38d278cc6a9a94bb9befd7ac895760f",
 };
 const REQUIRED_CLAIM_IDS = Object.keys(REQUIRED_CLAIM_TIERS);
 const stripMdTicks = (s) => s.replace(/`/g, "");
@@ -963,7 +984,13 @@ if (!fs.existsSync(claimsPath)) {
       } else if (srcLower.endsWith(".md") && (typeof claim.externalEvidenceRef !== "string" || claim.externalEvidenceRef.trim().length < 8)) {
         errors.push(`docs/claims.json claim '${claim.id}' uses Markdown sourceArtifact without externalEvidenceRef`);
       }
-      if (claim.externalEvidenceSha256 !== undefined) {
+      if (Object.prototype.hasOwnProperty.call(REQUIRED_CLAIM_SHA256, claim.id)) {
+        if (claim.externalEvidenceSha256 !== REQUIRED_CLAIM_SHA256[claim.id]) {
+          errors.push(
+            `docs/claims.json claim '${claim.id}' externalEvidenceSha256 '${claim.externalEvidenceSha256}' disagrees with pinned digest '${REQUIRED_CLAIM_SHA256[claim.id]}'`
+          );
+        }
+      } else if (claim.externalEvidenceSha256 !== undefined) {
         if (typeof claim.externalEvidenceSha256 !== "string" || !/^[0-9a-f]{64}$/.test(claim.externalEvidenceSha256)) {
           errors.push(`docs/claims.json claim '${claim.id}' externalEvidenceSha256 must be exact 64-hex`);
         }
@@ -1029,6 +1056,38 @@ if (!fs.existsSync(claimsPath)) {
         errors.push(`docs/claims.json missing required claim id '${reqId}'`);
       }
     }
+  }
+}
+
+// 8. Live Lean 4 Audit.lean entry count parity (8 Bounds projections + named theorems)
+const auditLeanPath = path.join(repoRoot, "formal", "Audit.lean");
+if (!fs.existsSync(auditLeanPath)) {
+  errors.push("Missing formal/Audit.lean");
+} else {
+  const auditLines = fs
+    .readFileSync(auditLeanPath, "utf8")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith("#print axioms "));
+  const liveAuditEntries = auditLines.length;
+  const liveNamedTheorems = liveAuditEntries - 8;
+  if (liveAuditEntries !== 120 || liveNamedTheorems !== 112) {
+    errors.push(
+      `formal/Audit.lean expected 120 #print axioms entries (112 named theorems + 8 projections), found ${liveAuditEntries}`
+    );
+  }
+  const formalReviewText = readDoc("formal/REVIEW.md");
+  const formalReadmeText = readDoc("formal/README.md");
+  for (const [label, txt] of [
+    ["formal/REVIEW.md", formalReviewText],
+    ["formal/README.md", formalReadmeText],
+  ]) {
+    if (!txt.includes(`${liveNamedTheorems} named theorems`)) {
+      errors.push(`${label}: missing live Lean named-theorem count '${liveNamedTheorems} named theorems'`);
+    }
+  }
+  if (!readmeText.includes(`\`${liveNamedTheorems}\` named Lean 4 theorems + \`8\` projections = \`${liveAuditEntries}\` audited entries`)) {
+    errors.push(`README.md: Lean theorem count drifted from formal/Audit.lean (${liveNamedTheorems}/${liveAuditEntries})`);
   }
 }
 

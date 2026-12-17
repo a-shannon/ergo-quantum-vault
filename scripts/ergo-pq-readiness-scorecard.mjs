@@ -124,10 +124,10 @@ export const PQ_PATHS = Object.freeze({
     name: "Arm-Then-Finalize Timelock with instant veto",
     restingTreeBytes: 459,
     summary:
-      "A withdrawal is announced first (arm: 1,319 B at 16,177 cost, measured at the 4,000,000 nanoERG floor). The armed box must stay at or below 825 B, " +
+      "A withdrawal is announced first (arm: 1,338 B at 16,177 cost, measured at the 4,000,000 nanoERG floor; 630 B Armed Box). The armed box must stay at or below 825 B, " +
       "hold at least 4,000,000 nanoERG and set R5 inside [H+720, H+725], about one day ahead. " +
-      "After that height a signature-free finalize (243 B at 14,749 cost) releases it. During the window an Airlock veto (306 B at 14,836 cost) " +
-      "or an SLH-DSA veto that sends the funds to your post-quantum vault D_A (9,504 B at 88,077 cost) cancels it at once.",
+      "Between R5 and R5 + 21,600 (ArmFinalizeMaxDelay = 21,600, about 30 days) a signature-free finalize (243 B at 14,790 cost) releases it. At any time (including after R5 + 21,600) an Airlock veto (306 B at 14,866 cost) " +
+      "or an SLH-DSA veto that sends the funds to your post-quantum vault D_A (9,504 B at 85,887 cost) cancels it at once.",
   }),
 });
 

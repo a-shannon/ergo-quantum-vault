@@ -2,7 +2,7 @@
 
 - **Status:** Strawman Technical Specification & Local Prototype Benchmarks (companion to ErgoForum RFC `#5447` and `#5385`)
 - **Category:** Consensus Soft Fork (`ErgoTree` Version `4` / Sigma v7+ Interpreter Extension)
-- **Recommended Opcode Allocation:** `0xBA` (`OpCodes.newOpCode(74)`) for `verifySlhDsaSha2_128s`, explicitly preserving `0xB9` (`newOpCode(73)`) for EIP-0045 (native STARK verification); empirically compared below against alternative `SGlobal` method `Global.verifySlhDsaSha2_128s` (`methodId = 11`) on unmodified `ergo-6.0.8.jar`
+- **Recommended Opcode Allocation:** **Option C (Complementary Pair):** `0xBA` (`OpCodes.newOpCode(74)`) for boolean `verifySlhDsaSha2_128s(pk, msg, sig)` (signed data, oracles, bridges, proofs of possession) PLUS `0xBB` (`OpCodes.newOpCode(75)`) for expression-only `SigmaProp` leaf `proveSlhDsaSha2_128s(pk)` verified in `spendingProof.proof` (custody and payments, closing `M1` malleability in `37 B` single / `74 B` 40-in batch). Explicitly preserves `0xB9` (`newOpCode(73)`) for EIP-0045 (native STARK verification) and defers any future compact hash-based opcode (e.g., `SHRINCS`) to `0xBC+`. Empirically compared below against alternative `SGlobal` method `Global.verifySlhDsaSha2_128s` (`methodId = 11`) on unmodified `ergo-6.0.8.jar`
 - **Prerequisite:** Zero dependency on Layer 0 (works today) or Layer 1 (dormant break-glass); independent from Layer 3 (privacy/ZK proofs)
 
 ---
@@ -111,6 +111,24 @@ Because the `104 B` payment script in Section 2.3 requires a full `7,856 B` sign
 | **Boundary & Negative Controls (`6/6` Scala + Rust `2`-in suite)** | Enforced | N/A | `6/6` negatives rejected | Rust accepts age `1,051,199` (`h = 2,451,199`) and rejects `layer2=false`, 1-bit flip, age `1,051,200` (`h = 2,451,200`), and 1-nanoERG tamper |
 
   *\*Note on Rust cost units: upstream `sigma-rust` leaves legacy non-`0xBA` opcode costing unimplemented (`0`), so the `sigma-rust` `13233575` test establishes bit-exact wire round-trip, box/tx IDs, `TrivialProp(true)` reduction, negative rejection, and `50,008` `0xBA` opcode JIT cost, not full-script cost parity. Adding an optional Mode `3` solo rent-refresh branch grows the tree to `~557 B` (`~600 B` resting box, leaving only `258 B` under `858 B`), so Mode `3` is kept as an optional separate profile rather than folded into the `277 B` baseline.*
+
+### 2.5 Option C Companion: `ProveSlhDsa(pk)` Expression Opcode (`0xBB`) in `spendingProof.proof` (Closes `M1`)
+
+While `0xBA` (`verifySlhDsaSha2_128s(pk, msg, sig)`) is essential for **arbitrary signed data** (oracles, bridge attestations, cross-contract receipts, proofs of possession), placing custody signatures in `ContextExtension` leaves non-Schnorr spends exposed to all three `M1` transaction-ID malleability vectors (empirically verified on unmodified `ergo-6.0.8.jar` across `28/28` checks, `m1-three-vectors-608.log` SHA-256 `1541ed53...`: (a) appending unused `var(99)`, (b) permuting the 3 extension keys `(0, 1, 7)` across all `6` orderings yielding `6` distinct valid `tx.id`s because `ContextExtension.scala` preserves wire order on maps with `<= 4` entries, and (c) re-encoding the `7,856 B` signature as a `15,716 B` `ConcreteCollection`, plus junk `proofBytes` mutating `witnessSerializedId` on `TrueProp` spends).
+
+**Recommended Option C (`0xBA` + `0xBB`):** Ship `0xBA` for general signed data alongside a dedicated **expression-only `SigmaProp` leaf opcode `0xBB`** (`proveSlhDsaSha2_128s(pk: Coll[Byte]): SigmaProp`) whose `7,856 B` signature lives in **`spendingProof.proof`**. Normatively, `0xBB` signs `blake2b256(tx.messageToSign)` (equivalent to full `tx.id` binding) under a **non-empty FIPS 205 context string** (e.g., `"ergo-prove-slhdsa-v1"`) to guarantee domain separation from empty-context `0xBA` and Layer 0 signatures. Unmodified `ergo-6.0.8.jar` **soft-fork carriage** was verified across **`118/118` checks (`0` failures)** across creating tx, same-block `(4,4)`, P2P `(4,4)`, and UTXO reload `(1,1)` under `blockVersion = 5` and `#1002 ChangedRule([0xBA, 0xBB])` (`proveslhdsa-leaf-softfork-608.log` SHA-256 `4318b7b4...`). **Explicit carriage-harness scope limits:** (i) unmodified `6.0.8` accepts `0xBB` **unchecked** (explicitly confirmed by accepting both an empty proof and a proof of `7,856` zero bytes), (ii) the carriage harness fixtures signed raw `u.messageToSign` with an empty FIPS 205 context (verified by BouncyCastle in the harness, with earlier pure-Scala signed-byte SHA-256 pins on single, 40-in batch, and 8-of-10 only, not hybrid; on the 40-in batch the reference model covers input `0`, not the `39` delegation branches), and (iii) the normative `blake2b256(tx.messageToSign)` + non-empty FIPS 205 context interpreter implementation remains to be built and tested in `sigmastate` / `sigma-rust` once maintainers decide `P2`:
+
+| `0xBB` Expression Profile (`ErgoTree v4`, `proveslhdsa-leaf-softfork-608.log`) | `ErgoTree` Size | `spendingProof.proof` | Wire Tx Size | `ergo#2251` Headroom (`858 B`) | Key Advantage vs `0xBA`-Only Custody |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| **Single-Key P2PQ (`0c 23 bb 0e 20 <pk[32]>`)** | **`37 B`** | `7,856 B` | **`8,055 B`** | **`~778 B`** (`~80 B` box) | **`-67 B`** smaller than `104 B` `0xBA`, closes all `3` `M1` vectors, eliminates `47 B` `SELF.id` footgun, uniform `bytesToSign` hardware signing |
+| **Hybrid (`proveDlog(ec) && PQ(pk)`)** | **`74 B`** | `7,912 B` (`56 + 7,856`) | **`8,148 B`** | `~741 B` | Composes directly inside `CAND` / `COR` / `CTHRESHOLD` with zero `ContextExtension` vars |
+| **40-Input Batch (with `< 1,051,200` rent guard)** | **`74 B`** | `7,856 B` (in0) / `0 B` (in1..39) | **`9,419 B`** | `~741 B` | **`-203 B`** smaller than `277 B` `0xBA` batch (`-224 B` smaller wire tx) |
+| **8-of-10 Threshold (`atLeast(8, 10)`)** | **`359 B`** | **`62,850 B`** | **`63,372 B`** | `~456 B` | Fits inside Ergo's `65,535 B` `UShort` proof limit (`65,536 B` rejected by writer & reader -> max `8` SLH-DSA sigs/input) |
+
+**Soft-Fork Safety Boundary (Guard 1 Verified on `ergo-6.0.8.jar`; Guards 2-3 Normative v7 Consensus Proposals):**
+1. **Expression Opcode ONLY: NEVER a `SigmaProp` Data Constant (Verified Chain-Split Guard):** Placing `0xBB` inside `R4[SigmaProp]`, `Constant[SSigmaProp]`, segregated `Constant[SSigmaProp]`, `Constant CAND(dlog, leaf)`, unsized `v0`, or `ContextExtension` `SigmaProp` triggers a **parse-time `MatchError: -69` that no `#1002` rule change can soften** in `ergo-6.0.8.jar` at BOTH `(4,4)` and `(1,1)` (`12/12` checks confirmed). `0xBB` MUST therefore exist strictly as an expression opcode in sized `v4+` trees and be forbidden in `SigmaBoolean.serializer` data constants.
+2. **Normative Exact Proof-Length Rule (`0xBB`) & v4+ Empty-Proof Rule (`TrueProp`):** Require every `0xBB` leaf proof to consume exact canonical length (`7,856 B` per active `0xBB` leaf, with **zero trailing bytes** across standalone `0xBB` and `CAND`/`COR`/`CTHRESHOLD` compositions, matching the harness reference model's rejection of extended proofs), AND require `spendingProof.proof.isEmpty` whenever a `v4+` input reduces to `TrueProp`. Together these two rules close junk-`proofBytes` `witnessSerializedId` malleability on both `0xBB` and Mode `2` / batch follower inputs.
+3. **Normative Cross-Domain Separation & `0xBA` Coexistence:** Keep `0xBB` on a non-empty FIPS 205 context string (`!= ""`, signing `blake2b256(tx.messageToSign)`) so signatures produced for `0xBB` can never replay on `0xBA` or Layer 0, and ship **both** `0xBA` (arbitrary signed data) and `0xBB` (custody/payments) together under Option C.
 
 ---
 
@@ -251,7 +269,7 @@ All Mainnet `1in/2out` totals, block capacities, and 8M-block CPU figures below 
 
 | Metric | Layer 0 Stateless `SLH-DSA-SHA2-128s` (`64 B` Stub, Mainnet `#1,935,300`) | Layer 2 Native `0xBA` Custody (`SLH-DSA-SHA2-128s`, `ErgoTree v4`) | Layer 0 Stateful `L5-256` `64 B` Stub-Tree (Mainnet `#1,931,687`) | Optional Companion `SHRINCS` (`SHRINCS/shrincs-bip@aba7b302`; bench base `1daa02ef`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Soft Fork Required** | None (live today) | Yes (`ErgoTree v4`, verified on tested `ergo-6.0.8.jar` replay paths) | None (live today) | Yes (`ErgoTree v4+`, e.g., `0xBB`; zero-fork stub offline-verified) |
+| **Soft Fork Required** | None (live today) | Yes (`ErgoTree v4`, verified on tested `ergo-6.0.8.jar` replay paths) | None (live today) | Yes (`ErgoTree v4+`, e.g., `0xBC`; zero-fork stub offline-verified) |
 | **Public Key Size** | **`32 B`** (`PK.seed \|\| PK.root`) | **`32 B`** (`PK.seed \|\| PK.root`) | `32 B` (`R5` Merkle root) | **`48 B`** composite (`pk_seed \|\| sl_root \|\| sf_root`) |
 | **Resting `ErgoTree` Size** | `64 B` (+ `1,660 B` off-chain AST; `107 B` box) | **`104 B`** output-binding (`144 B` box; `47 B` unsafe `SELF.id` micro-bench only) | `64 B` (+ `1,206-1,214 B` off-chain AST; `177 B` box) | **`120 B`** output-binding (`160 B` resting box, `0.20000 ERG` 4-yr rent) |
 | **Signature / Witness Size** | `7,856 B` sig + `1,660 B` AST (`9,724 B` wire tx) | **`7,856 B`** stateless (`~8,106 B` wire tx) | `2,496 B` raw (`2,508 B` ext) + `1,214 B` AST | **`548 B`** (`ctr=0`) / **`693 B`** (`BXMSS-10`) / `4,619 B` (max) / **`5,777 B`** (fallback) |
@@ -271,7 +289,7 @@ All Mainnet `1in/2out` totals, block capacities, and 8M-block CPU figures below 
 
 ---
 
-## 5. Complementary Role of `SHRINCS` (Optional Opcode `0xBB`)
+## 5. Complementary Role of `SHRINCS` (Optional Future Opcode `0xBC`)
 
 `SLH-DSA-SHA2-128s` (`0xBA`) solves the primary engineering requirement: a **standardized, NIST FIPS 205, 100% stateless** post-quantum signature scheme with a **`104 B`** output-binding custody script.
 

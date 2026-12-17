@@ -482,20 +482,39 @@ test("C2 profile selection and --profile override", () => {
     ],
     "quantum-airlock": ["635 B at 15,348 cost for an ERG-only rescue", "670 B at 15,751 cost with tokens"],
     "arm-then-finalize": [
-      "arm: 1,319 B at 16,177 cost",
+      "arm: 1,338 B at 16,177 cost",
+      "630 B Armed Box",
       "at or below 825 B",
       "at least 4,000,000 nanoERG",
       "R5 inside [H+720, H+725]",
-      "finalize (243 B at 14,749 cost)",
-      "Airlock veto (306 B at 14,836 cost)",
-      "post-quantum vault D_A (9,504 B at 88,077 cost)",
+      "R5 + 21,600",
+      "finalize (243 B at 14,790 cost)",
+      "Airlock veto (306 B at 14,866 cost)",
+      "post-quantum vault D_A (9,504 B at 85,887 cost)",
     ],
   };
   for (const [id, parts] of Object.entries(figures)) {
     for (const part of parts) ok(PQ_PATHS[id].summary.includes(part), `${id} summary pins "${part}"`);
   }
-  // Figures of the pre-hardening run must not survive in any path summary.
-  const stale = ["624 B", "15,290", "659 B", "15,693", "1,276 B", "16,133", "237 B", "14,667", "300 B", "14,721", "9,899 B", "85,637"];
+  // Figures of the pre-hardening and pre-ArmFinalizeMaxDelay runs must not survive in any path summary.
+  const stale = [
+    "624 B",
+    "15,290",
+    "659 B",
+    "15,693",
+    "1,276 B",
+    "16,133",
+    "237 B",
+    "14,667",
+    "300 B",
+    "14,721",
+    "9,899 B",
+    "85,637",
+    "1,319 B",
+    "14,749",
+    "14,836",
+    "88,077",
+  ];
   for (const p of Object.values(PQ_PATHS)) {
     for (const old of stale) ok(!p.summary.includes(old), `${p.id} summary still cites ${old}`);
   }

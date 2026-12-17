@@ -43,7 +43,8 @@ import java.util.Arrays
   *      deadline lies in `[HEIGHT + 720, HEIGHT + 725]`, whose `R4` commits the final outputs (domain, origin box
   *      id from `R6`, deadline, output count, length-framed output bytes), whose `R6` is the origin box id, whose
   *      value is at least `4,000,000` nanoERG and whose serialized candidate fits `825 B`. Finalize is
-  *      permissionless at `HEIGHT >= R5` with a single input. Veto works at any height through the airlock secret
+  *      permissionless for `R5 <= HEIGHT < R5 + 21,600` (`ArmFinalizeMaxDelay`) with a single input, so committed
+  *      outputs are never born rent-eligible. Veto works at any height through the airlock secret
   *      or through the account SLH-DSA verifier `V`; both veto paths can only move the box to the precommitted
   *      pure PQ vault `D_A` (`destPropHash`), so a veto permanently retires the classical arm leaf.
   *
@@ -66,6 +67,13 @@ object ZeroForkPqShortcuts {
   val ArmDelay: Int       = 720
   val ArmWindow: Int      = 5
   val StoragePeriod: Int  = 1051200
+  /**
+    * Late-finalize window of the Armed Box (about 30 days at 2-minute blocks, far below `StoragePeriod`): mode 0
+    * finalize is valid only for `R5 <= HEIGHT < R5 + ArmFinalizeMaxDelay`. The finalize outputs are committed in `R4`
+    * at arm time, creation heights included, so a bounded window guarantees they are never born rent-eligible. An
+    * Armed Box left past the window can only leave through the airlock or SLH-DSA veto to `D_A`.
+    */
+  val ArmFinalizeMaxDelay: Int = 21600
 
   val ModeAnchor: Byte    = 0.toByte
   val ModeFollower: Byte  = 2.toByte
@@ -170,6 +178,119 @@ object ZeroForkPqShortcuts {
       "    val sigC    = sig.slice(sOff, sOff + cPrefix.size - 66)",
       "    val endC    = idx35.slice(d, 15).fold(sigC, { (x: Coll[Byte], s: Int) =>",
       "      sha256(cPrefix ++ s.toBytes ++ x).slice(0, 16)",
+      "    })",
+      "    pAcc ++ endC",
+      "  })",
+      "  val wotsPk = sha256(ltPrefix ++ Coll(1.toByte) ++ leafB ++ z4 ++ z4 ++ wotsPkParts).slice(0, 16)",
+      "  val xtPrefix = ltPrefix ++ Coll(2.toByte) ++ z4",
+      "  val xmssRes = idx35.slice(0, xtPrefix.size - 69).fold((wotsPk, curLeaf), { (xSt: (Coll[Byte], Int), k: Int) =>",
+      "    val nCur    = xSt._1",
+      "    val lCur    = xSt._2",
+      "    val aOff    = layerOff + 560 + k * 16",
+      "    val auth    = sig.slice(aOff, aOff + 16)",
+      "    val nextIdx = lCur / 2",
+      "    val pair    = if ((lCur % 2) == 0) nCur ++ auth else auth ++ nCur",
+      "    val nextN   = sha256(xtPrefix ++ (k + 1).toBytes ++ nextIdx.toBytes ++ pair).slice(0, 16)",
+      "    (nextN, nextIdx)",
+      "  })",
+      "  (xmssRes._1, curTree)",
+      "})",
+      "htRes._1 == pkRoot"
+    )
+    lines.map(indent + _).mkString("\n")
+  }
+
+  /**
+    * Variant C: Variant B plus two cost edits, same inputs and same boolean result. Compile it with
+    * [[VariantCEnv]] (or [[cryptoEnv]], which includes it).
+    *   - Inner WOTS+ fold: it iterates directly over `stepBe4.slice(d, 15)`, where the constant `stepBe4` holds the
+    *     precomputed 4 B big-endian encodings of the steps `0..14`, so the hot loop neither calls `s.toBytes` nor
+    *     indexes a table. (Indexing a precomputed table with `stepTbl(s)` was measured more expensive than
+    *     `s.toBytes` under the sigma-state 6.0.3 cost model, so the table is consumed as the fold domain.)
+    *   - Unsigned byte decoding is the branch-free `raw.toInt.bitwiseAnd(255)` instead of
+    *     `if (raw < 0) raw.toInt + 256 else raw.toInt` (six sites: `u28`, `u29`, FORS `u0`/`u1`/`u2`, WOTS digits).
+    * Variant B ([[slhDsaSha2_128sHoistedCoreExpr]]) stays untouched and pinned; adopting Variant C means freezing new
+    * templates.
+    */
+  def slhDsaSha2_128sVariantCCoreExpr(indent: String): String = {
+    val lines = Seq(
+      "val pkSeed = activePk.slice(0, 16)",
+      "val pkRoot = activePk.slice(16, 32)",
+      "val r      = sig.slice(0, 16)",
+      "val inner  = sha256(r ++ pkSeed ++ pkRoot ++ z2 ++ msgBytes)",
+      "val digest = sha256(r ++ pkSeed ++ inner ++ z4)",
+      "val idxTree = byteArrayToLong(Coll(0.toByte) ++ digest.slice(21, 28)).bitwiseAnd(18014398509481983L)",
+      "val b28 = digest(28)",
+      "val u28 = b28.toInt.bitwiseAnd(255)",
+      "val b29 = digest(29)",
+      "val u29 = b29.toInt.bitwiseAnd(255)",
+      "val idxLeaf = (u28 % 2) * 256 + u29",
+      "val pkPad = pkSeed ++ pad48",
+      "val emptyBytes = z4.slice(0, 0)",
+      "val emptyInts  = idx35.slice(0, 0)",
+      "val idx14 = idx35.slice(0, 14)",
+      "val idx12 = idx35.slice(0, 12)",
+      "val idx16 = idx35.slice(0, 16)",
+      "val idx7  = idx35.slice(0, 7)",
+      "val tree0Bytes = longToByteArray(idxTree)",
+      "val leaf0Bytes = idxLeaf.toBytes",
+      "val forsTreePrefix = pkPad ++ Coll(0.toByte) ++ tree0Bytes ++ Coll(3.toByte) ++ leaf0Bytes",
+      "val forsRoots = idx14.fold(emptyBytes, { (rootsAcc: Coll[Byte], i: Int) =>",
+      "  val bOff = (i / 2) * 3",
+      "  val raw1 = digest(bOff + 1)",
+      "  val u1   = raw1.toInt.bitwiseAnd(255)",
+      "  val fIdx = if ((i % 2) == 0) {",
+      "    val raw0 = digest(bOff)",
+      "    val u0   = raw0.toInt.bitwiseAnd(255)",
+      "    u0 * 16 + (u1 / 16)",
+      "  } else {",
+      "    val raw2 = digest(bOff + 2)",
+      "    val u2   = raw2.toInt.bitwiseAnd(255)",
+      "    (u1 % 16) * 256 + u2",
+      "  }",
+      "  val baseIdx = i * 4096 + fIdx",
+      "  val tOff    = 16 + i * 208",
+      "  val sk      = sig.slice(tOff, tOff + 16)",
+      "  val leafN   = sha256(forsTreePrefix ++ z4 ++ baseIdx.toBytes ++ sk).slice(0, 16)",
+      "  val treeRes = idx12.fold((leafN, baseIdx), { (st: (Coll[Byte], Int), j: Int) =>",
+      "    val curN    = st._1",
+      "    val curIdx  = st._2",
+      "    val aOff    = tOff + 16 + j * 16",
+      "    val auth    = sig.slice(aOff, aOff + 16)",
+      "    val nextIdx = curIdx / 2",
+      "    val pair    = if ((curIdx % 2) == 0) curN ++ auth else auth ++ curN",
+      "    val nextN   = sha256(forsTreePrefix ++ (j + 1).toBytes ++ nextIdx.toBytes ++ pair).slice(0, 16)",
+      "    (nextN, nextIdx)",
+      "  })",
+      "  rootsAcc ++ treeRes._1",
+      "})",
+      "val forsPk = sha256(pkPad ++ Coll(0.toByte) ++ tree0Bytes ++ Coll(4.toByte) ++ leaf0Bytes ++ z4 ++ z4 ++ forsRoots).slice(0, 16)",
+      "val initFullIdx = idxTree.shiftLeft(9).bitwiseOr(idxLeaf.toLong)",
+      "val htRes = idx7.fold((forsPk, initFullIdx), { (htSt: (Coll[Byte], Long), layer: Int) =>",
+      "  val curNode  = htSt._1",
+      "  val curFull  = htSt._2",
+      "  val curLeaf  = curFull.bitwiseAnd(511L).toInt",
+      "  val curTree  = curFull.shiftRight(9)",
+      "  val ltPrefix = pkPad ++ Coll(layer.toByte) ++ longToByteArray(curTree)",
+      "  val leafB    = curLeaf.toBytes",
+      "  val whPrefix = ltPrefix ++ Coll(0.toByte) ++ leafB",
+      "  val digRes = idx16.fold((emptyInts, 0), { (dSt: (Coll[Int], Int), bi: Int) =>",
+      "    val raw = curNode(bi)",
+      "    val u   = raw.toInt.bitwiseAnd(255)",
+      "    val hi  = u / 16",
+      "    val lo  = u % 16",
+      "    (dSt._1 ++ Coll(hi, lo), dSt._2 + (30 - hi - lo))",
+      "  })",
+      "  val csum = digRes._2",
+      "  val allDigits = digRes._1 ++ Coll((csum / 256) % 16, (csum / 16) % 16, csum % 16)",
+      "  val layerOff  = 2928 + layer * 704 + (whPrefix.size - 78) + (allDigits.size - 35)",
+      "  val wotsPkParts = idx35.fold(emptyBytes, { (pAcc: Coll[Byte], cIdx: Int) =>",
+      "    val d       = allDigits(cIdx)",
+      "    val sOff    = layerOff + cIdx * 16",
+      "    val cPrefix = whPrefix ++ cIdx.toBytes",
+      "    val sigC    = sig.slice(sOff, sOff + cPrefix.size - 66)",
+      "    val endC    = stepBe4.slice(d, 15).fold(sigC, { (x: Coll[Byte], sb: Coll[Byte]) =>",
+      "      sha256(cPrefix ++ sb ++ x).slice(0, 16)",
       "    })",
       "    pAcc ++ endC",
       "  })",
@@ -391,7 +512,16 @@ object ZeroForkPqShortcuts {
 
   private val Wv2RootCheck = "blake2b256(tag2 ++ sib ++ blake2b256(tag1 ++ salt ++ blake2b256(in0Var7Opt.get))) == merkleRoot"
 
-  /** W_v2: var(0) mode 10 = classical leaf, 0 = PQ anchor, 2 = follower delegating to `INPUTS(0)`. */
+  /**
+    * W_v2: var(0) mode 10 = classical leaf, 0 = PQ anchor, 2 = follower delegating to `INPUTS(0)`.
+    *
+    * Mode 10 fresh-root rollover rule (wallet obligation, not enforceable by the template): a mode 10 spend reveals
+    * `C_i`, `s_C` and the sibling `L_Q` on chain, and the classical leaf usually exposes an EC public key. Every
+    * output that the wallet keeps after a mode 10 spend (change included) MUST go to a fresh root with fresh,
+    * independent `s_C` and `s_Q`, never back to the spent root or to any root that reuses the revealed `(C_i, s_C)`
+    * leaf. Otherwise a quantum adversary who recovers the exposed key can spend every later box under that root
+    * through the same mode 10 branch, and the reused `L_Q` links the boxes.
+    */
   val Wv2Script: String = p2mrWrapper(followerGuards("0", "0.toShort", Wv2RootCheck))
 
   /**
@@ -638,7 +768,8 @@ object ZeroForkPqShortcuts {
       |}""".stripMargin
 
   /**
-    * Armed Box. Mode 0: permissionless finalize at `HEIGHT >= R5` to the outputs committed in `R4`. Modes 1 (airlock
+    * Armed Box. Mode 0: permissionless finalize for `R5 <= HEIGHT < R5 + ArmFinalizeMaxDelay` (`21,600` blocks) to the
+    * outputs committed in `R4`; past that window the box can only be vetoed to `D_A`. Modes 1 (airlock
     * secret) and 2 (account SLH-DSA verifier `V` from var(7)) are vetoes with one shared output policy: a single
     * input, exactly two outputs, `OUTPUTS(0)` paying the precommitted pure PQ vault `destPropHash` with `SELF.tokens`,
     * `value >= SELF.value - 2,000,000` and `>= 2,000,000`, `<= 825 B`, no `R4[Int]`, fresh creation height, and
@@ -653,7 +784,7 @@ object ZeroForkPqShortcuts {
        |    val r4 = SELF.R4[Coll[Byte]]
        |    val r5 = SELF.R5[Long]
        |    val r6 = SELF.R6[Coll[Byte]]
-       |    if (INPUTS.size == 1 && r4.isDefined && r5.isDefined && r6.isDefined && HEIGHT.toLong >= r5.get) {
+       |    if (INPUTS.size == 1 && r4.isDefined && r5.isDefined && r6.isDefined && HEIGHT.toLong >= r5.get && HEIGHT.toLong < r5.get + 21600L) {
        |      val outBytes = OUTPUTS.fold(emptyBytes, { (acc: Coll[Byte], bx: Box) => acc ++ bx.bytesWithoutRef.size.toBytes ++ bx.bytesWithoutRef })
        |      sigmaProp(blake2b256(armDomainTag ++ r6.get ++ longToByteArray(r5.get) ++ OUTPUTS.size.toBytes ++ outBytes) == r4.get)
        |    } else {
@@ -742,7 +873,14 @@ object ZeroForkPqShortcuts {
     k -> c
   })
 
-  def cryptoEnv: ScriptEnv = StatelessSlhDsaVaults.baseCryptoEnv
+  /** Big-endian 4 B encodings of the WOTS+ steps `0..14` (the `stepBe4` constant of the Variant C core). */
+  val StepBe4: Seq[Array[Byte]] = (0 until 15).map(int4)
+
+  /** Extra environment required by [[slhDsaSha2_128sVariantCCoreExpr]]; unused by Variant B and the frozen templates. */
+  def VariantCEnv: ScriptEnv = Map("stepBe4" -> CAnyValue(Colls.fromItems(StepBe4.map(_.toColl): _*)))
+
+  /** Base SLH-DSA environment plus [[VariantCEnv]]; unused entries do not change any compiled tree. */
+  def cryptoEnv: ScriptEnv = StatelessSlhDsaVaults.baseCryptoEnv ++ VariantCEnv
 
   def standalone(script: String, env: ScriptEnv): Array[Byte] =
     QuantumVaultContracts.serializeStandaloneVerifier(QuantumVaultContracts.compileV6(script, env)._1)

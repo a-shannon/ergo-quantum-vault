@@ -5,6 +5,7 @@
   "allowedTiers": [
     "mainnet",
     "offline-6.0.8",
+    "lean-formal",
     "scala-test",
     "node-test",
     "cross-impl-parity",
@@ -122,16 +123,49 @@
     },
     {
       "id": "arm-then-finalize-hardened",
-      "value": "Hardened Arm-Then-Finalize timelock: 1,319 B arm (>= 4,000,000 nanoERG, <= 825 B), 243 B finalize, 306 B Airlock veto, 9,504 B / 88,077 cost chained SLH-DSA veto strictly to D_A",
-      "anchorTokens": ["1,319 B", "9,504 B", "88,077"],
+      "value": "Hardened 630 B Arm-Then-Finalize timelock with ArmFinalizeMaxDelay = 21,600: 1,338 B arm (16,177 cost, <= 825 B), 243 B finalize (14,790), 306 B Airlock veto (14,866), 9,504 B / 85,887 cost chained SLH-DSA veto strictly to D_A",
+      "anchorTokens": ["630 B", "1,338 B", "9,504 B", "85,887"],
       "tier": "offline-6.0.8",
       "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkPqShortcuts.scala",
-      "externalEvidenceRef": "unmodified ergo-6.0.8.jar promoted-hardened-608 replay (126/126, chained Arm outputs(0) -> Veto)",
-      "externalEvidenceSha256": "b25ef9c65daa331b0f0fb8b95b2db11e70854cdfa4ed676f2e7715249d8ce877",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar promoted-wire-608.log (150/150, 99 wire txs, 13/13 tree-hash parity) + sigma-rust@e8689340 (21/21)",
+      "externalEvidenceSha256": "c47b41a52e0c076524f04cda6febe5f5a186dae387068075d330c2ed1e4ffc4b",
       "checks": [
-        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "1,319 B" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "630 B" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "1,338 B" },
         { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "9,504 B" },
-        { "file": "SECURITY_AUDIT_PACK.md", "substring": "88,077" }
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "85,887" }
+      ]
+    },
+    {
+      "id": "variant-c-folded-slhdsa-cost",
+      "value": "Variant C 1,711 B folded SLH-DSA core: 82,478 A01 whole-tx cost (-21,922 / -21.00% vs frozen 104,400; -3.75% verifier mean vs Variant B across 8 same-signature messages)",
+      "anchorTokens": ["1,711 B", "82,478", "-21,922", "-3.75%"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkPqShortcuts.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar promoted-wire-608.log (150/150, 99 wire txs) + sigma-rust@e8689340 (21/21)",
+      "externalEvidenceSha256": "c47b41a52e0c076524f04cda6febe5f5a186dae387068075d330c2ed1e4ffc4b",
+      "checks": [
+        { "file": "README.md", "substring": "1,711 B" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "82,478" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "-21,922" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "-3.75%" }
+      ]
+    },
+    {
+      "id": "direct-value-wots-oracle-48-64",
+      "value": "Zero-fork DirectValueWotsOracle (n = 32 B, w = 16): 48-bit d14 (448 B sig) 2,514 B / 17,180 max cost, 64-bit d14 (576 B sig) 2,633 B / 17,902 max cost, collect 16,392; verified on ergo-6.0.8.jar and sigma-rust@e8689340 (21/21)",
+      "anchorTokens": ["448 B", "2,514 B", "17,180", "576 B", "17,902", "16,392"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/DirectValueWotsOracle.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar promoted-wire-608.log (150/150, 99 wire txs) + sigma-rust@e8689340 (21/21)",
+      "externalEvidenceSha256": "c47b41a52e0c076524f04cda6febe5f5a186dae387068075d330c2ed1e4ffc4b",
+      "checks": [
+        { "file": "README.md", "substring": "448 B" },
+        { "file": "README.md", "substring": "576 B" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "2,514 B" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "17,180" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "17,902" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "16,392" }
       ]
     },
     {
@@ -235,15 +269,81 @@
       ]
     },
     {
-      "id": "scala-suite-totals-131-24",
-      "value": "131 ScalaTest cases across 24 suites",
-      "anchorTokens": ["131", "24"],
+      "id": "l1-p6-option-c3-cooldown-lease",
+      "value": "Modeled P6 Option C3 cooldown-replenishing bounded lease: 615/1024 arm/renew, 3 leases of 10,240 blocks followed by 30,720-block cooldown yields 48.9754% max duty cycle, 768/1024 permanent override during cooldown, zero bricking across 186 epochs, and false-alarm H_cutoff reset",
+      "anchorTokens": ["30,720", "48.9754%", "768/1024"],
+      "tier": "scala-test",
+      "sourceArtifact": "src/test/scala/ergo/quantum/Layer1GovernanceAndHistorySpec.scala",
+      "checks": [
+        { "file": "README.md", "substring": "48.9754%" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "30,720" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "768/1024" }
+      ]
+    },
+    {
+      "id": "ergo2251-hardfork-and-var126-softfork",
+      "value": "ergo#2251 differential over 200,000 random claims on unmodified ergo-6.0.8.jar (0 old-only valid, 45,209 new-only valid) proves widening var(127) is a hard fork; v4-only var(126) 64-bit rent probe passes unchecked soft-fork carriage under #1002",
+      "anchorTokens": ["200,000", "45,209", "var(126)"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "docs/PQ-MIGRATION-ARCHITECTURE.md",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar ergo2251-hardfork-608.log (41/41 checks; var(126) accepted unchecked on 6.0.8)",
+      "externalEvidenceSha256": "30d62124435b0ebd1233504ec8f85c55d77ed61915ddf84a8e9d32cf7c615677",
+      "checks": [
+        { "file": "README.md", "substring": "200,000" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "45,209" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "var(126)" }
+      ]
+    },
+    {
+      "id": "m1-three-vectors-608",
+      "value": "Unmodified ergo-6.0.8.jar verifies 3 distinct M1 tx.id malleability vectors (unused var(99), 6 orderings of 3 keys, 15,716 B ConcreteCollection) plus junk proofBytes changing witnessSerializedId (28/28 checks)",
+      "anchorTokens": ["28/28", "15,716 B"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "docs/WALLET-INTEGRATION-SLHDSA.md",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar m1-three-vectors-608.log (28/28 checks)",
+      "externalEvidenceSha256": "1541ed53885ee9c0bc7ec2fb7e21e06a18e4f5e592066cf9c7f2303c357ea3cc",
+      "checks": [
+        { "file": "README.md", "substring": "28/28" },
+        { "file": "docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md", "substring": "15,716 B" }
+      ]
+    },
+    {
+      "id": "l2-0xbb-proveslhdsa-softfork",
+      "value": "Proposed Option C expression-only 0xBB ProveSlhDsa(pk) soft-fork carriage on unmodified ergo-6.0.8.jar (118/118 checks: 37 B single, 74 B 40-in batch, 359 B 8-of-10, parse-time MatchError guard on SigmaProp data; 6.0.8 accepts 0xBB unchecked including empty and 7,856-zero proofs)",
+      "anchorTokens": ["118/118", "37 B", "74 B"],
+      "tier": "proposed",
+      "sourceArtifact": "docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar proveslhdsa-leaf-softfork-608.log (118/118 unchecked carriage checks)",
+      "externalEvidenceSha256": "4318b7b4b997f09a874e7d53a62a06bad38d278cc6a9a94bb9befd7ac895760f",
+      "checks": [
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "118/118" },
+        { "file": "README.md", "substring": "37 B" },
+        { "file": "README.md", "substring": "74 B" }
+      ]
+    },
+    {
+      "id": "lean4-wave2-formal-theorems",
+      "value": "Lean 4.24.0 axiom audit checks 112 named theorems and 8 projections (120 entries total, including 19 new theorems in formal/Wave2Theorems.lean with zero extra axioms)",
+      "anchorTokens": ["112", "120", "19"],
+      "tier": "lean-formal",
+      "sourceArtifact": "formal/Audit.lean",
+      "checks": [
+        { "file": "README.md", "substring": "`112` named Lean 4 theorems + `8` projections = `120` audited entries incl. `19` Wave 2 theorems" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`112` named Lean 4 theorems + `8` projections = `120` audited entries" },
+        { "file": "formal/REVIEW.md", "substring": "112 named theorems" },
+        { "file": "formal/README.md", "substring": "112 named theorems" }
+      ]
+    },
+    {
+      "id": "scala-suite-totals-148-25",
+      "value": "148 ScalaTest cases across 25 suites",
+      "anchorTokens": ["148", "25"],
       "tier": "scala-test",
       "sourceArtifact": "build.sbt",
       "checks": [
-        { "file": "README.md", "substring": "`131/131` Scala tests across `24` suites" },
-        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "Runs all 131 Scala tests across 24 suites" },
-        { "file": "SECURITY_AUDIT_PACK.md", "substring": "**131 / 131** ScalaTest cases passed across 24 suites" }
+        { "file": "README.md", "substring": "`148/148` Scala tests across `25` suites" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "Runs all 148 Scala tests across 25 suites" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "**148 / 148** ScalaTest cases passed across 25 suites" }
       ]
     },
     {

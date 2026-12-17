@@ -40,6 +40,7 @@ import scala.util.Try
   * proposition's proof failed to verify; `EvalException`: evaluation raised), so a negative control fails on the
   * guard it names.
   * Helpers default to the portable `var(7) = d10100` filler; dummy-free variants are measured explicitly.
+  *   5. Wave 2: Armed Box late-finalize window (`ArmFinalizeMaxDelay = 21,600`) and the Variant C SLH-DSA core.
   */
 class ZeroForkPqShortcutsSpec extends AnyFunSuite {
   import ZeroForkPqShortcuts._
@@ -763,6 +764,160 @@ class ZeroForkPqShortcutsSpec extends AnyFunSuite {
     assert(Try(armedBoxTree(h(r), QuantumVaultContracts.CanonicalMinerFeePropHash, HV)).isFailure, "destPropHash == minerFeePropHash")
   }
 
+  // ================================================================================================ 5. Wave 2
+  private final class ArmFixture(label: String) {
+    val owner    = ecKey("arm-owner", 0)
+    val r        = h(ascii("arm-vault/watchtower-secret"))
+    val armed    = armedBoxTree(h(r), dAHash, HV)
+    val armLeaf  = armLeafAst(ge(owner), armed.propHash)
+    val restAddr = mkAddr(0, armLeaf, HV, "arm-vault")
+    val rest     = makeBox(1000 * ERG, Wv2Template.tree(restAddr.root), H - 1000, s"whale-rest-$label", Seq(tok -> 1000000L))
+    val aValue   = rest.value - Fee
+    val deadline = H.toLong + 722
+    val finalOuts = Vector(cand(aValue - Fee, payTree, tokens = tokensOf(rest)), feeOut())
+    val digest   = armOutputsDigest(rest.id, deadline, finalOuts)
+    val armOut   = cand(aValue, armed.tree, H, tokensOf(rest),
+      Map(R4 -> ByteArrayConstant(digest), R5 -> LongConstant(deadline), R6 -> ByteArrayConstant(rest.id)))
+  }
+
+  test("12. Armed Box late-finalize window: finalize at R5 + 21,599 passes, R5 + 21,600 rejected, both vetoes still pass at R5 + 21,600") {
+    assert(ArmFinalizeMaxDelay == 21600 && ArmFinalizeMaxDelay.toLong * 48 < StoragePeriod, "window must stay far below the storage period")
+    val f = new ArmFixture("late")
+    import f._
+    val armRes = accepts(verifyTx(H, Vector(rest), Vector.empty, Vector(armOut, feeOut()), Vector(classicalSpendVars(restAddr)), Map(0 -> schnorr(owner))),
+      "arm PASS")
+    val ab = armRes.tx.outputs(0)
+    assert(ab.transactionId == armRes.tx.id && Arrays.equals(ab.bytesWithNoRef, armOut.bytesWithNoRef))
+    val fin = armFinalizeVars()
+    val last = deadline.toInt + ArmFinalizeMaxDelay - 1
+    val expired = deadline.toInt + ArmFinalizeMaxDelay
+    accepts(verifyTx(deadline.toInt, Vector(ab), Vector.empty, finalOuts, Vector(fin)), "finalize at R5")
+    accepts(verifyTx(last, Vector(ab), Vector.empty, finalOuts, Vector(fin)), "finalize at R5 + 21,599 (last valid height)")
+    rejects(verifyTx(expired, Vector(ab), Vector.empty, finalOuts, Vector(fin)), Set(0), "finalize at R5 + 21,600 (window closed)")
+    rejects(verifyTx(deadline.toInt + StoragePeriod, Vector(ab), Vector.empty, finalOuts, Vector(fin)), Set(0), "finalize after a full storage period")
+    rejects(verifyTx(expired, Vector(ab), Vector.empty, finalOuts, Vector(armFinalizeVars(dummy = false))), Set(0),
+      "finalize at R5 + 21,600 without var(7) (lazy sigma-state only)")
+    // expired Armed Boxes route to D_A through either veto; destination outputs are created at the spending height
+    for (vh <- Seq(expired, deadline.toInt + StoragePeriod - 1)) {
+      val outs = Vector(cand(aValue - Fee, dATree, vh, tokensOf(rest)), feeOut(created = vh))
+      accepts(verifyTx(vh, Vector(ab), Vector.empty, outs, Vector(armAirlockVetoVars(r))), s"airlock veto at height R5 + ${vh - deadline}")
+      accepts(verifyTx(vh, Vector(ab), Vector.empty, outs,
+        Vector(armSlhDsaVetoVars(sign(kp, accountTxDigest(AccountDomainMainnet, ab, Vector(ab), Vector.empty, outs)), V))),
+        s"SLH-DSA veto at height R5 + ${vh - deadline}")
+    }
+    // a veto still cannot pay anyone else after the window closes
+    val bad = Vector(cand(aValue - Fee, payTree, expired, tokensOf(rest)), feeOut(created = expired))
+    rejects(verifyTx(expired, Vector(ab), Vector.empty, bad, Vector(armAirlockVetoVars(r))), Set(0), "expired airlock veto to a non-D_A destination")
+    info(s"Armed Box tree ${armed.treeBytes.length} B with the finalize window, arm leaf ${armLeaf.length} B")
+  }
+
+  /** Variant B rewritten by exactly the documented Variant C edits. */
+  private def variantCFromB(b: String): String = {
+    var c = b
+    for (v <- Seq("b28", "b29", "raw1", "raw0", "raw2", "raw")) c = c.replace(s"if ($v < 0) $v.toInt + 256 else $v.toInt", s"$v.toInt.bitwiseAnd(255)")
+    c.replace("idx35.slice(d, 15).fold(sigC, { (x: Coll[Byte], s: Int) =>", "stepBe4.slice(d, 15).fold(sigC, { (x: Coll[Byte], sb: Coll[Byte]) =>")
+      .replace("sha256(cPrefix ++ s.toBytes ++ x)", "sha256(cPrefix ++ sb ++ x)")
+  }
+
+  test("13. Variant C SLH-DSA core: exact edit set over B, ACVP, bit-for-bit agreement with B, strictly lower script cost") {
+    assert(variantCFromB(slhDsaSha2_128sHoistedCoreExpr("")) == slhDsaSha2_128sVariantCCoreExpr(""), "Variant C is not the exact documented rewrite of B")
+    assert(!slhDsaSha2_128sVariantCCoreExpr("").contains("+ 256") && !slhDsaSha2_128sVariantCCoreExpr("").contains("s.toBytes"))
+    assert(StepBe4.size == 15 && StepBe4.zipWithIndex.forall { case (b, i) => b.length == 4 && BigInt(1, b).toInt == i })
+    // Variant B source stays exactly the documented 4-edit port of the frozen baseline
+    assert(variantBFromBaseline(StatelessSlhDsaVaults.slhDsaSha2_128sCoreExpr("")) == slhDsaSha2_128sHoistedCoreExpr(""))
+
+    def pureWith(core: String => String) = standalone(StatelessSlhDsaVaults.StatelessSlhDsaPureScript.replace(
+      StatelessSlhDsaVaults.slhDsaSha2_128sCoreExpr("        "), core("        ")), StatelessSlhDsaVaults.pureEnv(kp.pkBytes, mainnet = true) ++ VariantCEnv)
+    val pureB = pureWith(slhDsaSha2_128sHoistedCoreExpr)
+    val pureC = pureWith(slhDsaSha2_128sVariantCCoreExpr)
+    val vC = accountPqVerifierAst(kp.pkBytes, core = slhDsaSha2_128sVariantCCoreExpr)
+    val (oBTree, oBBytes) = QuantumVaultContracts.compileV6(rawSlhDsaOracleScript(slhDsaSha2_128sHoistedCoreExpr), cryptoEnv)
+    val (oCTree, oCBytes) = QuantumVaultContracts.compileV6(rawSlhDsaOracleScript(slhDsaSha2_128sVariantCCoreExpr), cryptoEnv)
+    val (ctlTree, _)      = QuantumVaultContracts.compileV6(rawSlhDsaOracleScript(_ => "true"), cryptoEnv)
+    val oracleBStandalone = QuantumVaultContracts.serializeStandaloneVerifier(oBTree)
+    val oracleCStandalone = QuantumVaultContracts.serializeStandaloneVerifier(oCTree)
+    assert(pureB.length == 1696 && V.length == 1375, "Variant B pins must not move")
+    info(s"standalone AST: pure template B ${pureB.length} B -> C ${pureC.length} B; account V B ${V.length} B -> C ${vC.length} B; " +
+      s"raw oracle B ${oracleBStandalone.length} B -> C ${oracleCStandalone.length} B (ErgoTree ${oBBytes.length} B -> ${oCBytes.length} B)")
+    info(s"Variant C pins (sigma-state 6.0.3): pureC ${pureC.length} B ${Base16.encode(h(pureC))}, vC ${vC.length} B ${Base16.encode(h(vC))}")
+    assert(pureC.length == 1711 && Base16.encode(h(pureC)) == "6ebe42046eeedafdf08ae78d9d4dfc8a05b40634ff99a4572313a97c9c8190a8", "pure template C pin")
+    assert(vC.length == 1390 && Base16.encode(h(vC)) == "30426035f1fc9f423dcb198f11577383470f3b8e721ca8381b0b0eece90ee0dd", "account V C pin")
+    // the Variant C step lambda folds over (Coll[Byte], Coll[Byte]): 2 appends, one sha256, no method call (no toBytes) and no index
+    val cSteps = scala.collection.mutable.ArrayBuffer.empty[FuncValue]
+    def findSteps(x: Any): Unit = x match {
+      case f: FuncValue =>
+        if (f.args.map(_._2) == Seq(STuple(SCollection(SByte), SCollection(SByte))) && countNodes(f.body, _.isInstanceOf[CalcSha256]) == 1) cSteps += f
+        findSteps(f.body)
+      case v: Value[_]     => v.asInstanceOf[Product].productIterator.foreach(findSteps)
+      case t: Tuple2[_, _] => findSteps(t._1); findSteps(t._2)
+      case o: Option[_]    => o.foreach(findSteps)
+      case q: Seq[_]       => q.foreach(findSteps)
+      case _               =>
+    }
+    findSteps(oCTree.toProposition(replaceConstants = true))
+    assert(cSteps.size == 1, s"expected one Variant C step lambda, found ${cSteps.size}")
+    val stepBody = cSteps.head.body
+    assert(countNodes(stepBody, _.isInstanceOf[Append[_]]) == 2 && countNodes(stepBody, _.isInstanceOf[MethodCall]) == 0 &&
+      countNodes(stepBody, _.isInstanceOf[ByIndex[_]]) == 0 && countNodes(stepBody, _.isInstanceOf[If[_]]) == 0, s"Variant C step body: $stepBody")
+
+    val boxes = Seq(oBTree, oCTree, ctlTree).zipWithIndex.map { case (t, i) => makeBox(10 * ERG, t, H - 10, s"oracle-c-$i") }
+    val outs  = Vector(cand(10 * ERG - Fee, payTree), feeOut())
+    def run(i: Int, pk: Array[Byte], msg: Array[Byte], sig: Array[Byte]): TxRes =
+      verifyTx(H, Vector(boxes(i)), Vector.empty, outs, Vector(Map(0.toByte -> pk, 1.toByte -> sig, 2.toByte -> msg)))
+    def agree(pk: Array[Byte], msg: Array[Byte], sig: Array[Byte], expect: Boolean, label: String): (TxRes, TxRes) = {
+      val (rb, rc) = (run(0, pk, msg, sig), run(1, pk, msg, sig))
+      assert(rb.ok == expect && rc.ok == expect, s"$label: expected $expect, B=${rb.ok} C=${rc.ok}")
+      assert(rb.perInput.map(_._1) == rc.perInput.map(_._1), s"$label: B and C verdict kinds differ ${rb.perInput} ${rc.perInput}")
+      (rb, rc)
+    }
+
+    // NIST ACVP c719d09b pure external subset (every SLH-DSA-SHA2-128s case in the bundled resource)
+    val stream = getClass.getResourceAsStream("/nist-acvp-slhdsa-pure-subset.json")
+    val raw = try Source.fromInputStream(stream, StandardCharsets.UTF_8.name()).mkString finally stream.close()
+    val caseRe = """"tcId"\s*:\s*(\d+),\s*"pk"\s*:\s*"([0-9A-Fa-f]+)",\s*"message"\s*:\s*"([0-9A-Fa-f]*)",\s*"context"\s*:\s*"([0-9A-Fa-f]*)",\s*"signature"\s*:\s*"([0-9A-Fa-f]+)",\s*"testPassed"\s*:\s*(true|false)""".r
+    def hx(x: String) = if (x.isEmpty) Array.emptyByteArray else Base16.decode(x).get
+    val acvp = caseRe.findAllMatchIn(raw).toVector
+    assert(acvp.size == 4)
+    var acvpValid, acvpFlipRejected = 0
+    acvp.foreach { m =>
+      val (pk, msg, ctx, sig) = (hx(m.group(2)), hx(m.group(3)), hx(m.group(4)), hx(m.group(5)))
+      val expect = m.group(6).toBoolean && ctx.isEmpty
+      agree(pk, msg, sig, expect, s"ACVP tc${m.group(1)}")
+      if (expect) {
+        acvpValid += 1
+        for (off <- Seq(0, 16, 2928, 7855)) {
+          val f = sig.clone(); f(off) = (f(off) ^ 0x80).toByte
+          agree(pk, msg, f, expect = false, s"ACVP tc${m.group(1)} bit flip at $off"); acvpFlipRejected += 1
+        }
+      }
+    }
+    assert(acvpValid == 2 && acvpFlipRejected == 8)
+
+    // deterministic and randomized-R signatures, negatives, cost
+    val deltas = (0 until 3).flatMap { i =>
+      val msg = h(ascii(s"variant-c-msg-$i"))
+      Seq("det" -> sign(kp, msg), "rand" -> signRandomized(kp, msg, s"c$i")).map { case (kind, sig) =>
+        val (rb, rc) = agree(kp.pkBytes, msg, sig, expect = true, s"$kind $i")
+        val ctl = run(2, kp.pkBytes, msg, sig); assert(ctl.ok)
+        for (off <- Seq(1, 100 + 997 * (i + 1), 2928 + 704 * i + 33, 7000 + i)) {
+          val f = sig.clone(); f(off) = (f(off) ^ (1 << (off % 8))).toByte
+          agree(kp.pkBytes, msg, f, expect = false, s"$kind $i flip $off")
+        }
+        val msg2 = msg.clone(); msg2(0) = (msg2(0) ^ 1).toByte
+        agree(kp.pkBytes, msg2, sig, expect = false, s"$kind $i wrong message")
+        val pk2 = kp.pkBytes.clone(); pk2(31) = (pk2(31) ^ 1).toByte
+        agree(pk2, msg, sig, expect = false, s"$kind $i wrong pk root")
+        (rb.cost - ctl.cost, rc.cost - ctl.cost)
+      }
+    }
+    val meanB = deltas.map(_._1).sum.toDouble / deltas.size
+    val meanC = deltas.map(_._2).sum.toDouble / deltas.size
+    info(f"sigma-state 6.0.3 core script cost over ${deltas.size} signatures (minus the true-core control): " +
+      f"B min/mean/max ${deltas.map(_._1).min}/$meanB%.1f/${deltas.map(_._1).max}, C min/mean/max ${deltas.map(_._2).min}/$meanC%.1f/${deltas.map(_._2).max} " +
+      f"(${(meanC - meanB) * 100 / meanB}%+.2f%%)")
+    assert(deltas.forall { case (b, c) => c < b }, s"Variant C must be strictly cheaper than B on every signature: $deltas")
+  }
+
   // ================================================================================================ cross-version parity
   test("11. Cross-version byte parity: sigma-state 6.0.3 artifacts == ergo-6.0.8.jar (sigma-state 6.0.7) artifacts") {
     // blake2b256 values from promoted-hardened-608.log (unmodified ergo-6.0.8.jar compiling this exact source)
@@ -773,8 +928,10 @@ class ZeroForkPqShortcutsSpec extends AnyFunSuite {
       "W_pure"      -> (363,  "3f6b633c1997cb20ced6d55f50ba3694b15fe25977e231c45fe7c52c03444e49"),
       "W_v2a"       -> (494,  "01ae3db27668b2ccee040e6dba2564ce357cf9af31ae1605761145b608380d9a"),
       "rescueLeaf0" -> (298,  "4a9e8f48468d95e50be57b466efaae2af373ca945b4ab498b299f350fc013763"),
-      "armedTree"   -> (615,  "44172de777e721e3c2059ead9ff47996e7c3db7e76a647182f343102c719388a"),
-      "armLeaf"     -> (304,  "be520ed6b9fa607eaf1c31371af8f3332ca1170facb6830ef28ac067ee7b77c0"),
+      // armedTree / armLeaf: re-pinned after adding ArmFinalizeMaxDelay = 21600 (615 B -> 630 B)
+      // and verified 13/13 byte-identical on unmodified ergo-6.0.8.jar (promoted-wire-608.log)
+      "armedTree"   -> (630,  "f939d8da37357dd93e032a84f75a103834e6afbac1164db923593e5425580a46"),
+      "armLeaf"     -> (304,  "8cf3f2daef16a5ffdf6ee9a44a2dfe20ec01170d7338ce0e9e0840d3d71a2810"),
       "C_R"         -> (356,  "a4a715cb61437c371afb0c8932cc70d3fa2659abb1287f88202ee7d5b05a5cfc"),
       "V_R"         -> (1797, "7f5f61ea1401e4b24d303cb7e956e0cb3d84e7213d59f51e17116ac001dfcec3"),
       "V_RG"        -> (1581, "be679c8c44ddbd646f055f76009c11b0b7bb075251ea0856443d7e259cd36ab0"))
@@ -795,10 +952,10 @@ class ZeroForkPqShortcutsSpec extends AnyFunSuite {
       "C_R"         -> cR,
       "V_R"         -> rosenPqLeafAst(rosenPks),
       "V_RG"        -> rosenGuardPqLeafAst(h(ascii("rosen-guard-nft/test-only"))))
-    pinned.foreach { case (name, (len, hash)) =>
-      val b = local(name)
-      assert(b.length == len && Base16.encode(h(b)) == hash, s"$name: ${b.length} B ${Base16.encode(h(b))} != jar $len B $hash")
+    val mismatches = pinned.collect { case (name, (len, hash)) if local(name).length != len || Base16.encode(h(local(name))) != hash =>
+      s"$name: ${local(name).length} B ${Base16.encode(h(local(name)))} != pinned $len B $hash"
     }
+    assert(mismatches.isEmpty, mismatches.mkString("; "))
     assert(Wv2Template.rootOff == 11 && WpureTemplate.rootOff == 11 && Wv2AnchorIdxTemplate.rootOff == 11)
   }
 }

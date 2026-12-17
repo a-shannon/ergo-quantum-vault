@@ -2,6 +2,7 @@ import Lean.Elab.Command
 import Lean.Meta.Eqns
 import Lean.Util.CollectAxioms
 import Stub
+import Wave2Theorems
 
 #print axioms Slh.checkedOfBounds
 #print axioms Slh.addSafe
@@ -104,6 +105,25 @@ import Stub
 #print axioms Slh.stubVaultExact
 #print axioms Slh.stubAlternative
 #print axioms Slh.stubHybridOrdinaryWithoutDlog
+#print axioms Slh.wotsDigitOrder
+#print axioms Slh.wotsChecksumDominance
+#print axioms Slh.wotsChecksumFitsFips205
+#print axioms Slh.wotsChecksumFitsOracle48
+#print axioms Slh.wotsChecksumFitsOracle64
+#print axioms Slh.wotsOracleStepLaw
+#print axioms Slh.wotsOracleStepsDivisible
+#print axioms Slh.slhTotalStepsAligned
+#print axioms Slh.slhWotsStepLaw
+#print axioms Slh.slhWotsStepsDivisible
+#print axioms Slh.slhWotsStepBounds
+#print axioms Slh.slhWotsGap285
+#print axioms Slh.slhWotsGap285Unique
+#print axioms Slh.domainTagInjective
+#print axioms Slh.p2mrDomainTags
+#print axioms Slh.storageRentLeaderGuard
+#print axioms Slh.variantCByteMaskExact
+#print axioms Slh.variantCByteStepDivRem
+#print axioms Slh.p6OptionC3DutyCycle
 
 open Lean
 
@@ -113,7 +133,7 @@ run_cmd do
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut count := 0
   for moduleName in [`Prim, `Gen, `Proof, `Layout, `Wots, `Chain, `CoreGen, `Assembly, `Paths, `Verifier,
-      `Vault, `PolicyGen, `Policy, `StubGen, `Stub] do
+      `Vault, `PolicyGen, `Policy, `StubGen, `Stub, `Wave2Theorems] do
     let some index := env.getModuleIdx? moduleName | throwError "Missing module {moduleName}"
     for info in env.header.moduleData[index.toNat]!.constants do
       if let .axiomInfo decl := info then

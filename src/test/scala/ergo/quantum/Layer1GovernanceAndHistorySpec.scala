@@ -30,6 +30,13 @@ import java.util.Arrays
   *   - `C2` Same as `C1`, hard-capped at `3` cumulative leases, a `1,024`-block `Cooldown` after
   *          expiry or cap exhaustion, `leasesUsed` never reset, and a monotonic
   *          `incidentCutoff = min(oldCutoff, max(0, h0 - 1,024))`.
+  *   - `C3` Cooldown-replenishing bounded lease: `615/1,024` arm or renew, at most `B = 3` leases of
+  *          `L = 10,240` blocks per episode, a `C = 30,720`-block `Cooldown` after ANY unconfirmed
+  *          expiry (early expiry included), and a `768/1,024` permanent override that is valid in
+  *          `Dormant` (through a `128`-block settlement), in `Provisional` (complete epochs only) and
+  *          in `Cooldown` (immediately at the end of the voting epoch). `Cooldown -> Dormant` restores
+  *          `leasesUsed = 0` and `incidentCutoff = None`, so a false alarm never permanently excludes
+  *          later enrollments, while the cutoff never advances inside one episode.
   * Model choices that the comparison does not decide are explicit: `C1`/`C2` reuse the Rev 5
   * disarm parameters once `Permanent`, `A`/`B` clear the cutoff on disarm (Rev 5 manifest
   * semantics), and the Rev 5 legacy header-vote coupling and cleanup spacing are not modeled here
@@ -55,6 +62,7 @@ object Layer1GovernanceAndHistorySpec {
   final val CooldownBlocks: Int = 1024
   final val RenewThreshold: Int = 615
   final val ConfirmThreshold: Int = 768
+  final val C3CooldownBlocks: Int = 30 * GovEpoch
 
   sealed abstract class Policy(
       val name: String,
@@ -63,13 +71,17 @@ object Layer1GovernanceAndHistorySpec {
       val leaseCap: Option[Int],
       val disarmRoundBlocks: Int,
       val disarmThreshold: Int,
-      val disarmActivationOffset: Int
+      val disarmActivationOffset: Int,
+      val cooldownBlocks: Int = CooldownBlocks,
+      /** Lease budget and incident cutoff are per episode and replenish when Cooldown ends (C3). */
+      val episodic: Boolean = false
   )
   object Policy {
     case object A  extends Policy("A", 513, provisional = false, None, 32768, 29492, 65536)
     case object B  extends Policy("B", 768, provisional = false, None, 16384, 12288, 16384)
     case object C1 extends Policy("C1", 615, provisional = true, None, 32768, 29492, 65536)
     case object C2 extends Policy("C2", 615, provisional = true, Some(3), 32768, 29492, 65536)
+    case object C3 extends Policy("C3", 615, provisional = true, Some(3), 32768, 29492, 65536, C3CooldownBlocks, episodic = true)
     val all: Seq[Policy] = Seq(A, B, C1, C2)
   }
 
@@ -155,7 +167,9 @@ object Layer1GovernanceAndHistorySpec {
     }
     if (ballot.confirm) {
       val completeEpoch = g.hArm.exists(e >= _)
-      if (!p.provisional || g.phase != Provisional || !completeEpoch) return Left(s"Confirmation ballot outside a complete provisional epoch at $h")
+      val overrideOk = p.episodic && (g.phase == Dormant || g.phase == Cooldown)
+      if (!overrideOk && (!p.provisional || g.phase != Provisional || !completeEpoch))
+        return Left(s"Confirmation ballot outside a complete provisional epoch at $h")
     }
     if (ballot.startDisarm) {
       if (g.phase != Permanent) return Left(s"Disarm round start rejected in ${g.phase}")
@@ -175,8 +189,15 @@ object Layer1GovernanceAndHistorySpec {
     g.phase match {
       case Dormant =>
         val tally = n.armVotes + (if (ballot.arm) 1 else 0)
-        n = n.copy(armVotes = tally)
-        if (epochEnd && tally >= p.armThreshold) {
+        val over = n.confirmVotes + (if (ballot.confirm) 1 else 0)
+        n = n.copy(armVotes = tally, confirmVotes = over)
+        if (p.episodic && epochEnd && over >= ConfirmThreshold) {
+          // C3 permanent override from Dormant: settle, then Permanent (no lease is consumed)
+          val h0 = e
+          val l = h + 1
+          n = n.copy(phase = Settling, h0 = Some(h0), leaseStart = Some(l), hArm = Some(l + GovSettleK), leaseEnd = None,
+            incidentCutoff = Some(math.max(0L, h0 - 1024L)))
+        } else if (epochEnd && tally >= p.armThreshold) {
           val h0 = e
           val l = h + 1
           val cand = math.max(0L, h0 - 1024L)
@@ -193,7 +214,7 @@ object Layer1GovernanceAndHistorySpec {
         }
 
       case Settling =>
-        if (g.hArm.contains(h + 1)) n = n.copy(phase = if (p.provisional) Provisional else Permanent)
+        if (g.hArm.contains(h + 1)) n = n.copy(phase = if (p.provisional && g.leaseEnd.isDefined) Provisional else Permanent)
 
       case Provisional =>
         val r = n.renewVotes + (if (ballot.renew) 1 else 0)
@@ -206,14 +227,23 @@ object Layer1GovernanceAndHistorySpec {
           if (r >= RenewThreshold && p.leaseCap.forall(g.leasesUsed < _)) {
             n = n.copy(leaseEnd = Some(end + LeaseBlocks), leasesUsed = g.leasesUsed + 1)
           } else if (p.leaseCap.isDefined) {
-            n = n.copy(phase = Cooldown, cooldownEnd = Some(end + CooldownBlocks), h0 = None, leaseStart = None, hArm = None, leaseEnd = None)
+            n = n.copy(phase = Cooldown, cooldownEnd = Some(end + p.cooldownBlocks), h0 = if (p.episodic) g.h0 else None,
+              leaseStart = None, hArm = None, leaseEnd = None)
           } else {
             n = n.copy(phase = Dormant, h0 = None, leaseStart = None, hArm = None, leaseEnd = None)
           }
         }
 
       case Cooldown =>
-        if (g.cooldownEnd.contains(h + 1)) n = n.copy(phase = Dormant, cooldownEnd = None)
+        val over = n.confirmVotes + (if (ballot.confirm) 1 else 0)
+        n = n.copy(confirmVotes = over)
+        if (p.episodic && epochEnd && over >= ConfirmThreshold) {
+          // C3 immediate permanent override during Cooldown: the episode's h0 and cutoff were already settled
+          n = n.copy(phase = Permanent, cooldownEnd = None)
+        } else if (g.cooldownEnd.contains(h + 1)) {
+          n = if (p.episodic) n.copy(phase = Dormant, cooldownEnd = None, leasesUsed = 0, incidentCutoff = None, h0 = None)
+              else n.copy(phase = Dormant, cooldownEnd = None)
+        }
 
       case Permanent =>
         var ds = g.disarmStart
@@ -234,7 +264,8 @@ object Layer1GovernanceAndHistorySpec {
           n = n.copy(
             phase = Dormant, h0 = None, leaseStart = None, hArm = None, leaseEnd = None,
             disarmStart = None, disarmVotes = 0, disarmAt = None,
-            incidentCutoff = if (p.provisional) g.incidentCutoff else None
+            incidentCutoff = if (p.provisional && !p.episodic) g.incidentCutoff else None,
+            leasesUsed = if (p.episodic) 0 else g.leasesUsed
           )
         }
     }
@@ -725,6 +756,199 @@ class Layer1GovernanceAndHistorySpec extends AnyFunSuite {
     // Rolling the alternative back to genesis restores None; replaying the canonical history reproduces 1024
     val replayed = runTo(history(HShip - 1), 15359)(h => GovBallot(arm = armEpochs.contains(alignedStart(h)) && (h - alignedStart(h)) < RenewThreshold))
     assert(replayed == history(15359))
+  }
+
+  // --- C3 cooldown-replenishing bounded lease ---
+
+  /** 65% coalition: `665` or `666` yes votes per aligned epoch, cast on every ballot that is valid in the parent state. */
+  private def coalitionVotes(e: Int): Int = { val k = (e - HShip) / GovEpoch; ((k + 1) * 1024 * 13) / 20 - (k * 1024 * 13) / 20 }
+  private def coalitionBallot(g: Gov, h: Int): GovBallot = {
+    val e = alignedStart(h)
+    if ((h - e) >= coalitionVotes(e)) GovBallot()
+    else GovBallot(
+      arm = g.phase == Dormant,
+      renew = g.phase == Provisional && g.leaseEnd.exists(end => h >= end - GovEpoch && h <= end - 1),
+      confirm = g.phase == Dormant || g.phase == Cooldown || (g.phase == Provisional && g.hArm.exists(e >= _)))
+  }
+  /** States after every block `HShip - 1 .. to` (index = height - (HShip - 1)). */
+  private def c3History(to: Int, ballotAt: (Gov, Int) => GovBallot = coalitionBallot): Vector[Gov] = {
+    val b = Vector.newBuilder[Gov]
+    var g = Gov.genesis(Policy.C3); b += g
+    while (g.height < to) { g = stepOk(g, ballotAt(g, g.height + 1)); b += g }
+    b.result()
+  }
+  private lazy val c3Coalition: Vector[Gov] = c3History(HShip + 186 * GovEpoch - 1)
+  private def at(hist: Vector[Gov], height: Int): Gov = { val g = hist(height - (HShip - 1)); assert(g.height == height); g }
+  private val C3Cycle = GovEpoch + 3 * LeaseBlocks + C3CooldownBlocks
+
+  test("P6-11. C3 duty-cycle ceiling under a persistent 665/666 coalition: 61-epoch cycle, 30,592 max consecutive enforcement, 48.9754% duty cycle") {
+    assert(C3CooldownBlocks == 30720 && C3Cycle == 62464 && C3Cycle / GovEpoch == 61)
+    assert((0 until 200).map(k => coalitionVotes(HShip + k * GovEpoch)).toSet == Set(665, 666))
+    val hist = c3Coalition
+    // phase of each aligned epoch in the first cycle, read from the state that governs its first block
+    val epochPhases = (0 until 61).map(k => at(hist, HShip + k * GovEpoch - 1).phase)
+    assert(epochPhases.head == Dormant && epochPhases.count(_ == Dormant) == 1, "one ballot epoch")
+    assert(epochPhases.slice(1, 31).forall(p => p == Settling || p == Provisional), "30 lease epochs")
+    assert(epochPhases.slice(31, 61).forall(_ == Cooldown), "30 cooldown epochs")
+    assert(at(hist, HShip + 61 * GovEpoch - 1).phase == Dormant, "the next cycle starts with a ballot epoch")
+    // exact heights of the first episode
+    assert(at(hist, 3071).phase == Settling && at(hist, 3071).leaseEnd.contains(13312) && at(hist, 3071).leasesUsed == 1)
+    assert(at(hist, 3199).phase == Provisional)
+    assert(at(hist, 13311).leaseEnd.contains(23552) && at(hist, 23551).leaseEnd.contains(33792) && at(hist, 23551).leasesUsed == 3)
+    assert(at(hist, 33791).phase == Cooldown && at(hist, 33791).cooldownEnd.contains(33792 + 30720))
+    assert(at(hist, 64510).phase == Cooldown && at(hist, 64511).phase == Dormant)
+    // enforcement accounting over whole cycles: state M[h] governs h + 1
+    val enforced = hist.dropRight(1).map(_.enforcing)
+    var maxRun, run = 0
+    enforced.foreach { e => run = if (e) run + 1 else 0; maxRun = math.max(maxRun, run) }
+    assert(maxRun == 30592 && maxRun == 3 * LeaseBlocks - GovSettleK, s"max consecutive enforcement $maxRun")
+    for (c <- 0 until 3) {
+      val from = HShip + c * C3Cycle
+      val n = (from until from + C3Cycle).count(h => at(hist, h - 1).enforcing)
+      assert(n == 30592, s"cycle $c enforced $n heights")
+    }
+    val duty = 30592.0 / 62464
+    assert(f"${duty * 100}%.4f" == "48.9754" && (30720 - 128) * 1.0 / 62464 == duty)
+    assert(hist.forall(_.phase != Permanent), "665/666 never reaches the 768 override")
+    assert(hist.forall(g => g.leasesUsed <= 3))
+    info(f"C3 under a 665/666 coalition: cycle 62,464 blocks (61 epochs), enforcement 30,592 blocks per cycle (max run), duty cycle ${duty * 100}%.4f%%")
+  }
+
+  test("P6-12. C3 zero permanent bricking over 3 full arm -> expire -> cooldown -> re-arm cycles (186 epochs)") {
+    val hist = c3Coalition
+    assert(hist.last.height == HShip + 186 * GovEpoch - 1 && (hist.last.height + 1 - HShip) / GovEpoch == 186)
+    for (c <- 0 until 4) {
+      val start = HShip + c * C3Cycle
+      val armed = at(hist, start + GovEpoch - 1)
+      assert(armed.phase == Settling && armed.h0.contains(start) && armed.leasesUsed == 1, s"episode $c arms at $start")
+      assert(armed.incidentCutoff.contains(start - 1024L), s"episode $c cutoff is its own h0 - 1,024 (no carry-over)")
+      if (c < 3) {
+        val coolEnd = start + C3Cycle - 1
+        val back = at(hist, coolEnd)
+        assert(at(hist, coolEnd - 1).phase == Cooldown && back.phase == Dormant, s"episode $c returns to Dormant at ${coolEnd + 1}")
+        assert(back.leasesUsed == 0 && back.incidentCutoff.isEmpty && back.h0.isEmpty, s"episode $c replenishes the lease budget")
+        assert(step(back, GovBallot(arm = true), NoOp).isRight, s"arm ballot accepted after episode $c")
+      }
+    }
+    assert(hist.forall(_.phase != Permanent))
+    // Dormant arm boundary for C3: 614 / 615 votes
+    assert(armEpoch(Gov.genesis(Policy.C3), 2048, 614).phase == Dormant && armEpoch(Gov.genesis(Policy.C3), 2048, 615).phase == Settling)
+    // C2 contrast under the same coalition: the lifetime cap of 3 leases is spent once, and the arm ballot stays rejected forever
+    var c2 = Gov.genesis(Policy.C2)
+    while (c2.height < 40000) c2 = stepOk(c2, { val h = c2.height + 1; val b = coalitionBallot(c2, h)
+      b.copy(arm = b.arm && c2.leasesUsed < 3, confirm = b.confirm && c2.phase == Provisional) })
+    assert(c2.phase == Dormant && c2.leasesUsed == 3 && step(c2, GovBallot(arm = true), NoOp).isLeft)
+  }
+
+  test("P6-13. C3 768/1024 permanent override: immediate during Cooldown (first and last cooldown epoch, early expiry), via settlement from Dormant") {
+    val hist = c3Coalition
+    val enteredCooldown = at(hist, 33791)
+    assert(enteredCooldown.phase == Cooldown && enteredCooldown.incidentCutoff.contains(1024L) && enteredCooldown.leasesUsed == 3)
+    assert(step(enteredCooldown, GovBallot(arm = true), NoOp).isLeft && step(enteredCooldown, GovBallot(renew = true), NoOp).isLeft)
+    val pin = Reg(Pin02Op(new Array[Byte](32), new Array[Byte](32), new Array[Byte](32), new Array[Byte](32)))
+    assert(step(enteredCooldown, GovBallot(), pin).isLeft, "Lane 2 stays closed during Cooldown")
+    // first cooldown epoch [33792, 34815]
+    val o767 = runTo(enteredCooldown, 34815)(h => GovBallot(confirm = (h - 33792) < 767))
+    assert(o767.phase == Cooldown && o767.confirmVotes == 767)
+    val o768 = runTo(enteredCooldown, 34815)(h => GovBallot(confirm = (h - 33792) < 768))
+    assert(o768.phase == Permanent && o768.cooldownEnd.isEmpty && o768.incidentCutoff.contains(1024L) && o768.h0.contains(2048),
+      "M[34815] is Permanent and governs 34,816 with the episode's settled cutoff")
+    assert(step(o768, GovBallot(), pin).isRight, "Lane 2 opens once Permanent")
+    // last cooldown epoch [63488, 64511]: the override takes priority over the cooldown end
+    val lastEpochStart = at(hist, 63487)
+    assert(lastEpochStart.phase == Cooldown)
+    assert(runTo(lastEpochStart, 64511)(h => GovBallot(confirm = (h - 63488) < 768)).phase == Permanent)
+    val noOverride = runTo(lastEpochStart, 64511)(h => GovBallot(confirm = (h - 63488) < 767))
+    assert(noOverride.phase == Dormant && noOverride.leasesUsed == 0 && noOverride.incidentCutoff.isEmpty)
+    // early expiry: 615 arm votes, no renewal -> Cooldown for 30,720 blocks after lease 1 only
+    val early = runTo(armEpoch(Gov.genesis(Policy.C3), 2048, RenewThreshold), 13311)()
+    assert(early.phase == Cooldown && early.cooldownEnd.contains(13312 + 30720) && early.leasesUsed == 1 && early.incidentCutoff.contains(1024L))
+    assert(runTo(early, 14335)(h => GovBallot(confirm = (h - 13312) < 768)).phase == Permanent, "override in the first early-expiry cooldown epoch")
+    assert(runTo(early, 44030)().phase == Cooldown && runTo(early, 44031)().phase == Dormant)
+    // override from Dormant: 768 votes settle for 128 blocks, then Permanent without consuming a lease
+    val dOver = runTo(Gov.genesis(Policy.C3), 3071)(h => GovBallot(confirm = (h - 2048) < 768))
+    assert(dOver.phase == Settling && dOver.leaseEnd.isEmpty && dOver.hArm.contains(3200) && dOver.leasesUsed == 0 && dOver.incidentCutoff.contains(1024L))
+    assert(runTo(dOver, 3198)().phase == Settling && runTo(dOver, 3199)().phase == Permanent)
+    assert(runTo(Gov.genesis(Policy.C3), 3071)(h => GovBallot(confirm = (h - 2048) < 767)).phase == Dormant)
+    val both = runTo(Gov.genesis(Policy.C3), 3071)(h => GovBallot(arm = true, confirm = (h - 2048) < 768))
+    assert(both.phase == Settling && both.leaseEnd.isEmpty && both.leasesUsed == 0, "override priority over a simultaneous arm")
+    // override from Provisional (complete epoch) as in C1/C2
+    val prov = runTo(armEpoch(Gov.genesis(Policy.C3), 2048, RenewThreshold), 4095)()
+    assert(runTo(prov, 5119)(h => GovBallot(confirm = (h - 4096) < 768)).phase == Permanent)
+    // C1 and C2 keep rejecting confirmation ballots outside Provisional
+    for (p <- Seq(Policy.C1, Policy.C2)) assert(step(Gov.genesis(p), GovBallot(confirm = true), NoOp).isLeft)
+  }
+
+  test("P6-14. C3 false-alarm H_cutoff recovery: a post-false-alarm enrollment is eligible in a later real episode (C2 keeps excluding it)") {
+    def eligible(g: Gov, enrollHeight: Int): Boolean = g.incidentCutoff.exists(enrollHeight.toLong <= _)
+    val enroll = 20000
+    // episode 1 (false alarm): 615 arm votes at [2048, 3071], nobody renews; incident cutoff 1,024
+    def run(p: Policy): Vector[Gov] = {
+      val b = Vector.newBuilder[Gov]; var g = Gov.genesis(p); b += g
+      while (g.height < 51199) {
+        val h = g.height + 1; val e = alignedStart(h)
+        val vote = (e == 2048 || e == 50176) && (h - e) < RenewThreshold && g.phase == Dormant
+        g = stepOk(g, GovBallot(arm = vote)); b += g
+      }
+      b.result()
+    }
+    val c3 = run(Policy.C3); val c2 = run(Policy.C2)
+    val c3e1 = at(c3, 3071)
+    assert(c3e1.incidentCutoff.contains(1024L) && !eligible(c3e1, enroll))
+    // the cutoff never advances inside the episode (lease, early expiry, cooldown)
+    assert((3071 to 44030).forall(h => at(c3, h).incidentCutoff.contains(1024L)), "cutoff fixed for the whole C3 episode")
+    val reset = at(c3, 44031)
+    assert(reset.phase == Dormant && reset.incidentCutoff.isEmpty && reset.leasesUsed == 0, "Cooldown -> Dormant clears the false-alarm cutoff")
+    // later real incident: re-arm at [50176, 51199], h0 = 50,176, cutoff 49,152
+    val c3e2 = at(c3, 51199)
+    assert(c3e2.phase == Settling && c3e2.h0.contains(50176) && c3e2.incidentCutoff.contains(49152L) && c3e2.leasesUsed == 1)
+    assert(eligible(c3e2, enroll) && eligible(c3e2, 49152) && !eligible(c3e2, 49153), "C3: the 20,000 enrollment is eligible")
+    // C2 contrast: monotonic lifetime cutoff keeps the false-alarm value
+    val c2e2 = at(c2, 51199)
+    assert(c2e2.phase == Settling && c2e2.incidentCutoff.contains(1024L) && c2e2.leasesUsed == 2 && !eligible(c2e2, enroll),
+      "C2: the same enrollment stays excluded forever")
+    // the Rev 5 real-engine check uses the same predicate: effectiveTimely01 requires enrollHeight <= H_cutoff
+    info("C3 false alarm: cutoff 1,024 during episode 1, None after Cooldown -> Dormant at 44,032, 49,152 in the real episode; C2 keeps 1,024")
+  }
+
+  test("P6-15. C3 deterministic replay parity from an intact saved ancestor across Cooldown entry and exit (240 (ancestor, depth) pairs and a 1,024-block override branch)") {
+    // Scope: each case builds a valid alternative branch of the given depth, discards it and replays the canonical
+    // ballots from the saved immutable ancestor state. It assumes atomic ancestor restoration and checks that replay is
+    // deterministic and reproduces equal governance states to the canonical history; it does not verify node-level storage rollback.
+    val hist = c3Coalition
+    val rnd = new scala.util.Random(615768L)
+    def randomValid(g: Gov, h: Int): GovBallot = {
+      val e = alignedStart(h)
+      GovBallot(
+        arm = g.phase == Dormant && rnd.nextBoolean(),
+        renew = g.phase == Provisional && g.leaseEnd.exists(end => h >= end - GovEpoch && h <= end - 1) && rnd.nextBoolean(),
+        confirm = (g.phase == Dormant || g.phase == Cooldown || (g.phase == Provisional && g.hArm.exists(e >= _))) && rnd.nextBoolean())
+    }
+    var checked = 0
+    for (anchor <- Seq(33791, 64511, 65535); off <- Seq(-12, -1, 0, 3); depth <- 1 to 20) {
+      val ancestor = anchor + off
+      val base = at(hist, ancestor)
+      var alt = base
+      while (alt.height < ancestor + depth) alt = stepOk(alt, randomValid(alt, alt.height + 1))
+      // replay from the saved ancestor (the alternative branch is discarded) reproduces every later canonical governance state
+      var g = base
+      while (g.height < anchor + 40) {
+        g = stepOk(g, coalitionBallot(g, g.height + 1))
+        assert(g == at(hist, g.height), s"replay mismatch at ${g.height} after rollback to $ancestor (depth $depth)")
+      }
+      checked += 1
+    }
+    assert(checked == 3 * 4 * 20)
+    // a 1,024-block alternative branch that overrides during the last cooldown epoch, discarded in favour of canonical replay from the saved ancestor
+    val ancestor = at(hist, 63487)
+    val altPerm = runTo(ancestor, 64511)(_ => GovBallot(confirm = true))
+    assert(altPerm.phase == Permanent && altPerm.incidentCutoff.contains(1024L))
+    var g = ancestor
+    while (g.height < 65535) { g = stepOk(g, coalitionBallot(g, g.height + 1)); assert(g == at(hist, g.height)) }
+    assert(at(hist, 64511).phase == Dormant && at(hist, 64511).incidentCutoff.isEmpty && at(hist, 65535).incidentCutoff.contains(63488L))
+    // full replay from genesis reproduces the canonical tip
+    assert(c3History(hist.last.height).last == hist.last)
+    info(s"C3 replay parity from a saved ancestor: $checked (ancestor, depth) pairs across Cooldown entry 33,792, exit 64,512 and re-arm 65,536, plus the 1,024-block override branch")
   }
 
   // --- Real-engine fixture shared by the checkpoint and product state-machine tests ---

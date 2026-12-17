@@ -4,7 +4,7 @@ defaultTargets = ["Proof"]
 [[lean_lib]]
 name = "Proof"
 roots = ["Prim", "Gen", "Proof", "Layout", "Wots", "Chain", "CoreGen", "Assembly", "Paths", "Verifier",
-         "Vault", "PolicyGen", "Policy", "StubGen", "Stub"]
+         "Vault", "PolicyGen", "Policy", "StubGen", "Stub", "Wave2Theorems"]
 
 [[lean_lib]]
 name = "ReplayHash"

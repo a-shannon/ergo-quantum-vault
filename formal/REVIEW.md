@@ -27,7 +27,11 @@ The proofs do not establish the security of the hash functions or signature sche
 
 Record `git rev-parse HEAD` and start in a clean checkout. Follow [the commands in the proof guide](README.md#reproduce-from-the-repository-root). Run the Scala step before the Lean replays: it produces their inputs. The focused suites check that the four generated Lean files match the committed versions byte for byte. To run the entire Scala suite, use `sbt test` as well.
 
-At this revision the axiom audit checks 93 named theorems and eight projections. The core replay compares 5,121 synthetic cases and 16 ACVP cases. The policy replay includes 28 wrapper comparisons. None of those counts represents transactions accepted by a network.
+The axiom audit covers 112 named theorems and eight projections (120 entries in total). The 19 theorems in [Wave2Theorems.lean](Wave2Theorems.lean) include WOTS+ checksum dominance, the unique gap at 285 steps and the signed byte mask. For every checksum `c ≤ 480`, `slhTotalStepsAligned` equates `slhTotalSteps c` in that module with `c + checksum (alignedSuffix c)` using the definitions in [Wots.lean](Wots.lean).
+
+`domainTagInjective`, `p2mrDomainTags`, `storageRentLeaderGuard` and `p6OptionC3DutyCycle` are elementary algebraic and arithmetic sanity lemmas. They check tag separation before hashing, the storage rent age inequality and the Option C3 duty cycle. They do not prove that ErgoScript or a finite state machine (FSM) enforces these rules at runtime.
+
+The core replay compares 5,121 synthetic cases and 16 ACVP cases. The policy replay includes 28 wrapper comparisons. None of those counts represents transactions accepted by a network.
 
 ## Follow one transaction across implementations
 

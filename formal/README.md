@@ -77,12 +77,14 @@ domains. The checks apply before any narrowing could discard high bits.
 
 `Audit.lean` checks the dependencies of every declaration in `Prim`,
 `Gen`, `Proof`, `Layout`, `Wots`, `Chain`, `CoreGen`, `Assembly`, `Paths`,
-`Verifier`, `Vault`, `PolicyGen`, `Policy`, `StubGen` and `Stub` against `propext`,
-`Classical.choice` and `Quot.sound`. It rejects local axiom declarations and
-requires `#print axioms` for 93 named theorems and eight projections of the
-`Bounds` hypotheses. Only
-internal names, generated equations and constructor lemmas (`sizeOf_spec`,
-`inj`, `injEq`) are exempt from listing, not from dependency checks.
+`Verifier`, `Vault`, `PolicyGen`, `Policy`, `StubGen`, `Stub` and `Wave2Theorems`.
+It rejects local axiom declarations and allows only `propext`,
+`Classical.choice` and `Quot.sound` as dependencies. The audit requires
+120 `#print axioms` entries for 112 named theorems and eight projections
+of the `Bounds` hypotheses. The theorem count includes 19 from
+[`Wave2Theorems.lean`](Wave2Theorems.lean). Internal names, generated
+equations and constructor lemmas (`sizeOf_spec`, `inj`, `injEq`) still
+undergo dependency checks even though the audit omits them from the list.
 
 ## Digest indices
 

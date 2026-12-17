@@ -427,7 +427,7 @@ check("candidate-generator-full-block-law-exact", () => {
   }
   assert.equal(((407 * 100) / 470).toFixed(1), "86.6", "Pareto w=16 S=352 reaches 86.6% of classical 470 P2PK");
 
-  // Independent check of the Wave 5 Zero-Copy P2MR (1,304 B / 17,856 JIT) mixed-cost 0xBA fallback parity cutoff
+  // Independent check of the Wave 5 Zero-Copy P2MR (1,304 B / 17,856 block cost) mixed-cost 0xBA fallback parity cutoff
   function mixedMaxTx(fallbacks, fastBytes, fastCost, fbBytes, fbCost) {
     const costBudget = P.maxBlockCost - P.candidateGeneratorCostReserve - 1 - P.collectFeesBaseCost - P.collectEmissionCost;
     const sizeBudget = P.maxBlockSizeBytes - 1 - P.collectEmissionTxBytes;
@@ -482,29 +482,31 @@ check("candidate-generator-full-block-law-exact", () => {
     "`FeePerByte` and `FeePerCycle`",
     "Lean 4.24.0",
     "formal/Wave4Theorems.lean",
-    "`118/344 = 34.30%`",
-    "`131/381 = 34.38%`",
+    "`118/344 = 34.30%` Wave 4 baseline P2MR",
+    "Wave 5 Zero-Copy P2MR at `116/366 = 31.69%`",
+    "`131/381 = 34.38%` modeled Native",
     "`7,856 B`",
     "`2,754 B`",
-    "zero extra tx/blk below `34.3%` fallback traffic",
-    "`131/381 = 34.38%` modeled Native",
+    "yields zero extra tx/blk below `34.30%` (Wave 4 baseline P2MR) or `31.69%` (Wave 5 Zero-Copy P2MR, `116/366`; first differs at `117` fallbacks, `364` vs `366` tx/blk) fallback traffic",
     "(`0xBA`, `8,106 B` tx) to `2,754 B` (`3,020 B` / `3,004 B` tx)",
-    "the `1,365 B` P2MR mix first differs at `119` fallbacks (`343` vs `344` tx/blk)",
-    "(a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost) for both fallback sizes",
-    "(b) the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1 (`9,499 B`, `~81k-82k` JIT, cost-bound at `~88-90` tx/blk)",
-    "lowers the P2MR mixed maximum from `334` to `331`",
+    "the `1,365 B` Wave 4 P2MR mix first differs at `119` fallbacks (`343` vs `344` tx/blk)",
+    "(a) equal per-tx verification cost (`18,036` block cost units, the projected `0xBA` cost) for both fallback sizes",
+    "(b) the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1 (`9,499 B`, `~81k-82k` block cost units, cost-bound at `~88-90` tx/blk)",
+    "lowers the Wave 4 P2MR mixed maximum from `334` to `331`",
     "Wave 5 Zero-Copy, `W_v2-C`, and Mode J3 breakthroughs",
     "`wave5-wv2c-pareto-608.log` `6512481a` (Zero-Copy and `W_v2-C`)",
     "`wave5-zerojoin-j3-608.log` `ecb1c303` (Mode J3)",
     "Zero-Fork `W_v2-C` single-sig HD consolidation",
     "hardened `var(127)` leader-age guard",
-    "beats classical `40`-in P2PK's `2,360` UTXOs/blk at `500k` res (`2,520` at `0` res)",
-    "`M=40` Zero-Copy (`2,520` UTXOs/blk, `+6.8%`)",
-    "`M=200` Zero-Copy (`2,800` UTXOs/blk at `500k` res, `+18.6%` / `3,000` at `0` res vs classical `2,520` at `0` res)",
-    "`M=1,404` Baseline (`2,808` UTXOs/blk, `+19.0%`, `70.0 B/UTXO`; requires `4.9M` tx cost policy; `2,618` at `M=374` under `1M`)",
-    "Zero-Copy P2MR (`1,304 B` / `17,856` JIT) Lean 4.24.0 mixed-cost `0xBA` fallback parity cutoff is `116/366` (`31.69%`; first diff `364` vs `366` at `117` fallbacks)",
-    "under both explicit assumptions: (a) equal `18,036` JIT verification cost for both fallback sizes, and (b) native `0xBA` soft-fork fallback, not zero-fork Leaf 1",
-    "Mode J3 true `O(k)` unlinkable PQ-ZeroJoin reaches `k_max = 125/125` (wire-bound even at `1M` `application.conf`), `467,957` cost at `k=64`, and `960-1,056` anonymous participants/blk",
+    "beats classical `40`-in P2PK at `500k` reserve (`2,520-2,808` vs `2,360` UTXOs/blk)",
+    "plain baseline `M=40` ties classical `2,360`",
+    "`M=40` Zero-Copy anchor reaches `2,520` (`+6.8%`)",
+    "`M=200` Zero-Copy anchor reaches `2,800` (`+18.6%`)",
+    "`M=1,404` Baseline reaches `2,808` (`+19.0%`, `70.0 B/UTXO`; requires `4.9M` tx cost policy; `2,618` at `M=374` under `1M`)",
+    "separately at `0` reserve, `W_v2-C` Zero-Copy anchor reaches `2,720-3,000` vs classical `2,520` (`2,720` at `M=40`, `3,000` at `M=200`)",
+    "Zero-Copy P2MR (`1,304 B` / `17,856` block cost) Lean 4.24.0 mixed-cost `0xBA` fallback parity cutoff is `116/366` (`31.69%`; first diff `364` vs `366` at `117` fallbacks)",
+    "under both explicit assumptions: (a) equal `18,036` block cost units for both fallback sizes, and (b) native `0xBA` soft-fork fallback, not zero-fork Leaf 1",
+    "Mode J3 true `O(k)` unlinkable PQ-ZeroJoin reaches `k_max = 125` (`138/125` cost/size under `1M` `application.conf`; size-capped at `<= 96 KiB`), `467,957` block cost at `k=64`, and `960-1,056` anonymous participants/blk across separate joins (`k <= 125` per anonymity set; `960` at `k = 32`, `500k` reserve; `1,056` at `k = 32`, `0` reserve)",
   ]) {
     assert.ok(md.includes(mustHave), `Markdown candidate/voting/wave4/wave5 note missing: ${mustHave}`);
   }
@@ -733,7 +735,7 @@ check("interactive-html-executable-1440-parity", () => {
   assert.ok(!/[\u2013\u2014]/.test(fs.readFileSync(path.join(repoRoot, "scripts", "ergo-pq-migration-simulator.mjs"), "utf8")), "Simulator script must not contain em/en dashes");
   assert.ok(!/[\u2013\u2014]/.test(fs.readFileSync(path.join(repoRoot, "scripts", "test-migration-simulator.mjs"), "utf8")), "Test script must not contain em/en dashes");
   assert.ok(!html.includes("64 (L2) / 131 (L0)"), "HTML must not claim unmodeled 64/131 Lane 1 blocks");
-  for (const mustHave of ["1,931,740", "145,091", "1,271,009", "8,001,091", "52,896", "145.8", "40,608.35", "156", "664", "8,209", "Optimistic Pre-AVL Upper Bound", "24,576 B", "26,560", "After 500k Reserve (Tx/Blk)", "Consensus Ceiling (Tx/Blk)", "CandidateGenerator.scala:750-769", "7,501,091", "8,001,091 - 500,000", "candidateGeneratorCostReserve: 500000", "effectiveBlockCostAfterReserve: 7501091", "<code>559</code> vs <code>596</code>", "<code>71</code> vs <code>76</code>", "<code>70</code> vs <code>75</code>", "not a consensus rule", "Real Candidate (Fee+Emis) (Tx/Blk)", "CandidateGenerator.collectTxs", "<code>470</code> tx/blk", "<code>86</code>", "<code>maxTransactionCost = 4,900,000</code>", "<code>+1%/epoch</code>", "<code>14.2 d</code>", "<code>~99.6 d</code>", "<code>71,680</code>", "not a crisis lever", "mempoolSorting = \"random\"", "13,520 entries", "W_max = 46", "31 with 1,000 markers", "24 with 26,560 markers", "Lean 4.24.0", "formal/Wave4Theorems.lean", "<code>118/344 = 34.30%</code>", "<code>131/381 = 34.38%</code>", "<code>7,856 B</code>", "<code>2,754 B</code>", "yields zero extra tx/blk below <code>34.3%</code> fallback traffic", "<code>131/381 = 34.38%</code> modeled Native", "(<code>0xBA</code>, <code>8,106 B</code> tx) to <code>2,754 B</code>", "(<code>3,020 B</code> / <code>3,004 B</code> tx)", "<code>119</code> fallbacks (<code>343</code> vs <code>344</code> tx/blk)", "(a) equal per-tx\n        verification cost (<code>18,036</code> JIT, the projected <code>0xBA</code> cost)", "(b) the native <code>0xBA</code> soft-fork fallback, not the zero-fork Leaf 1 (<code>9,499 B</code>,", "<code>~81k-82k</code> JIT, cost-bound at <code>~88-90</code> tx/blk)", "maximum from <code>334</code> to <code>331</code>", "wave5-wv2c-pareto-608.log", "6512481a", "wave5-zerojoin-j3-608.log", "ecb1c303", "<code>W_v2-C</code>", "<code>var(127)</code>", "<code>2,360</code> UTXOs/blk", "<code>2,520</code> at <code>0</code> res", "<code>2,520</code> UTXOs/blk", "<code>+6.8%</code>", "<code>2,800</code> UTXOs/blk", "<code>3,000</code> at <code>0</code> res vs classical <code>2,520</code> at <code>0</code> res", "<code>+18.6%</code>", "<code>2,808</code> UTXOs/blk", "<code>+19.0%</code>", "<code>70.0 B/UTXO</code>", "requires <code>4.9M</code> tx cost policy; <code>2,618</code> at <code>M=374</code> under <code>1M</code>", "<code>1,304 B</code> / <code>17,856</code> JIT", "<code>116/366</code>", "<code>31.69%</code>", "<code>364</code>", "<code>366</code>", "<code>117</code> fallbacks", "<code>k_max = 125/125</code>", "<code>467,957</code>", "<code>960-1,056</code>"]) {
+  for (const mustHave of ["1,931,740", "145,091", "1,271,009", "8,001,091", "52,896", "145.8", "40,608.35", "156", "664", "8,209", "Optimistic Pre-AVL Upper Bound", "24,576 B", "26,560", "After 500k Reserve (Tx/Blk)", "Consensus Ceiling (Tx/Blk)", "CandidateGenerator.scala:750-769", "7,501,091", "8,001,091 - 500,000", "candidateGeneratorCostReserve: 500000", "effectiveBlockCostAfterReserve: 7501091", "<code>559</code> vs <code>596</code>", "<code>71</code> vs <code>76</code>", "<code>70</code> vs <code>75</code>", "not a consensus rule", "Real Candidate (Fee+Emis) (Tx/Blk)", "CandidateGenerator.collectTxs", "<code>470</code> tx/blk", "<code>86</code>", "<code>maxTransactionCost = 4,900,000</code>", "<code>+1%/epoch</code>", "<code>14.2 d</code>", "<code>~99.6 d</code>", "<code>71,680</code>", "not a crisis lever", "mempoolSorting = \"random\"", "13,520 entries", "W_max = 46", "31 with 1,000 markers", "24 with 26,560 markers", "Lean 4.24.0", "formal/Wave4Theorems.lean", "<code>118/344 = 34.30%</code> Wave 4 baseline P2MR", "<code>116/366 = 31.69%</code>", "<code>131/381 = 34.38%</code>", "<code>7,856 B</code>", "<code>2,754 B</code>", "below <code>34.30%</code> (Wave 4 baseline P2MR) or <code>31.69%</code>", "(<code>3,020 B</code> / <code>3,004 B</code> tx)", "<code>119</code> fallbacks", "(<code>343</code> vs <code>344</code> tx/blk)", "(<code>18,036</code> block cost units, the projected <code>0xBA</code> cost)", "(<code>9,499 B</code>, <code>~81k-82k</code> block cost units, cost-bound", "<code>334</code> to <code>331</code>", "wave5-wv2c-pareto-608.log", "6512481a", "wave5-zerojoin-j3-608.log", "ecb1c303", "<code>W_v2-C</code>", "<code>var(127)</code>", "<code>2,520-2,808</code> vs <code>2,360</code> UTXOs/blk", "plain baseline", "Zero-Copy anchor", "<code>+6.8%</code>", "<code>2,800</code>", "<code>+18.6%</code>", "<code>2,808</code>", "<code>+19.0%</code>", "<code>70.0 B/UTXO</code>", "<code>2,720-3,000</code> vs classical <code>2,520</code>", "<code>1,304 B</code> / <code>17,856</code> block cost", "<code>116/366</code>", "<code>31.69%</code>", "<code>364</code>", "<code>366</code>", "<code>117</code> fallbacks", "<code>k_max = 125</code>", "<code>138/125</code> cost/size", "<code>467,957</code> block cost", "<code>960-1,056</code>", "across separate joins"]) {
     assert.ok(html.includes(mustHave), `HTML missing expected static value: ${mustHave}`);
   }
 
@@ -744,7 +746,7 @@ check("interactive-html-executable-1440-parity", () => {
   const htmlWave5Match = /<div class="kpi-sub" id="wave5Note">([\s\S]*?)<\/div>/.exec(html);
   assert.ok(htmlWave5Match, "Missing #wave5Note in docs/migration-simulator.html");
   const mdWave5Plain = mdWave5Line.replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
-  const htmlWave5Plain = htmlWave5Match[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const htmlWave5Plain = htmlWave5Match[1].replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
   assert.equal(htmlWave5Plain, mdWave5Plain, "HTML #wave5Note must match Markdown Wave 5 note word-for-word");
 
   const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);

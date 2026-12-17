@@ -210,15 +210,19 @@
       <div class="kpi-sub">
         <strong>Mixed-cost fallback parity (Lean 4.24.0, <code>formal/Wave4Theorems.lean</code>):</strong>
         Machine-checked mixed-cost fallback parity theorems (<code>zeroForkFallbackParity</code> at
-        <code>118/344 = 34.30%</code> P2MR, <code>nativeFallbackParity</code> at <code>131/381 = 34.38%</code> modeled Native)
-        show that shrinking a stateless fallback from <code>7,856 B</code> (<code>0xBA</code>, <code>8,106 B</code> tx) to <code>2,754 B</code>
-        (<code>3,020 B</code> / <code>3,004 B</code> tx)
-        yields zero extra tx/blk below <code>34.3%</code> fallback traffic; the <code>1,365 B</code> P2MR mix first differs at
-        <code>119</code> fallbacks (<code>343</code> vs <code>344</code> tx/blk). Both results rest on two assumptions: (a) equal per-tx
-        verification cost (<code>18,036</code> JIT, the projected <code>0xBA</code> cost) for both fallback sizes, so a cheaper compact
-        verifier would add capacity; (b) the native <code>0xBA</code> soft-fork fallback, not the zero-fork Leaf 1 (<code>9,499 B</code>,
-        <code>~81k-82k</code> JIT, cost-bound at <code>~88-90</code> tx/blk), where a single fallback already lowers the P2MR mixed
-        maximum from <code>334</code> to <code>331</code>.
+        <code>118/344 = 34.30%</code> Wave 4 baseline P2MR, Wave 5 Zero-Copy P2MR at
+        <code>116/366 = 31.69%</code>, and <code>nativeFallbackParity</code> at <code>131/381 = 34.38%</code>
+        modeled Native) show that shrinking a stateless fallback from <code>7,856 B</code> (<code>0xBA</code>,
+        <code>8,106 B</code> tx) to <code>2,754 B</code> (<code>3,020 B</code> / <code>3,004 B</code> tx) yields
+        zero extra tx/blk below <code>34.30%</code> (Wave 4 baseline P2MR) or <code>31.69%</code> (Wave 5 Zero-Copy
+        P2MR, <code>116/366</code>; first differs at <code>117</code> fallbacks, <code>364</code> vs <code>366</code>
+        tx/blk) fallback traffic; the <code>1,365 B</code> Wave 4 P2MR mix first differs at <code>119</code> fallbacks
+        (<code>343</code> vs <code>344</code> tx/blk). These results rest on two assumptions: (a) equal per-tx
+        verification cost (<code>18,036</code> block cost units, the projected <code>0xBA</code> cost) for both
+        fallback sizes, so a cheaper compact verifier would add capacity; (b) the native <code>0xBA</code> soft-fork
+        fallback, not the zero-fork Leaf 1 (<code>9,499 B</code>, <code>~81k-82k</code> block cost units, cost-bound
+        at <code>~88-90</code> tx/blk), where a single fallback already lowers the Wave 4 P2MR mixed maximum from
+        <code>334</code> to <code>331</code>.
       </div>
       <div class="kpi-sub" id="wave5Note">
         <strong>Wave 5 Zero-Copy, <code>W_v2-C</code>, and Mode J3 breakthroughs (measured on unmodified
@@ -226,21 +230,26 @@
         <code>6512481a</code> (Zero-Copy and <code>W_v2-C</code>) and <code>wave5-zerojoin-j3-608.log</code>
         <code>ecb1c303</code> (Mode J3), offline-tested, unaudited):</strong>
         (1) Zero-Fork <code>W_v2-C</code> single-sig HD consolidation (<code>0 B</code> EC key at rest, unlinkable HD
-        addresses, hardened <code>var(127)</code> leader-age guard) beats classical <code>40</code>-in P2PK's
-        <code>2,360</code> UTXOs/blk at <code>500k</code> res (<code>2,520</code> at <code>0</code> res) at
-        <code>M=40</code> Zero-Copy (<code>2,520</code> UTXOs/blk, <code>+6.8%</code>),
-        <code>M=200</code> Zero-Copy (<code>2,800</code> UTXOs/blk at <code>500k</code> res, <code>+18.6%</code> /
-        <code>3,000</code> at <code>0</code> res vs classical <code>2,520</code> at <code>0</code> res), and
-        <code>M=1,404</code> Baseline (<code>2,808</code> UTXOs/blk, <code>+19.0%</code>, <code>70.0 B/UTXO</code>;
-        requires <code>4.9M</code> tx cost policy; <code>2,618</code> at <code>M=374</code> under <code>1M</code>).
-        (2) Zero-Copy P2MR (<code>1,304 B</code> / <code>17,856</code> JIT) Lean 4.24.0 mixed-cost <code>0xBA</code>
-        fallback parity cutoff is <code>116/366</code> (<code>31.69%</code>; first diff <code>364</code> vs
-        <code>366</code> at <code>117</code> fallbacks), under both explicit assumptions: (a) equal <code>18,036</code>
-        JIT verification cost for both fallback sizes, and (b) native <code>0xBA</code> soft-fork fallback, not
-        zero-fork Leaf 1.
-        (3) Mode J3 true <code>O(k)</code> unlinkable PQ-ZeroJoin reaches <code>k_max = 125/125</code> (wire-bound even
-        at <code>1M</code> <code>application.conf</code>), <code>467,957</code> cost at <code>k=64</code>, and
-        <code>960-1,056</code> anonymous participants/blk.
+        addresses, hardened <code>var(127)</code> leader-age guard) beats classical <code>40</code>-in P2PK at
+        <code>500k</code> reserve (<code>2,520-2,808</code> vs <code>2,360</code> UTXOs/blk): plain baseline
+        <code>M=40</code> ties classical <code>2,360</code>, while <code>M=40</code> Zero-Copy anchor reaches
+        <code>2,520</code> (<code>+6.8%</code>), <code>M=200</code> Zero-Copy anchor reaches <code>2,800</code>
+        (<code>+18.6%</code>), and <code>M=1,404</code> Baseline reaches <code>2,808</code> (<code>+19.0%</code>,
+        <code>70.0 B/UTXO</code>; requires <code>4.9M</code> tx cost policy; <code>2,618</code> at <code>M=374</code>
+        under <code>1M</code>); separately at <code>0</code> reserve, <code>W_v2-C</code> Zero-Copy anchor reaches
+        <code>2,720-3,000</code> vs classical <code>2,520</code> (<code>2,720</code> at <code>M=40</code>,
+        <code>3,000</code> at <code>M=200</code>).
+        (2) Zero-Copy P2MR (<code>1,304 B</code> / <code>17,856</code> block cost) Lean 4.24.0 mixed-cost
+        <code>0xBA</code> fallback parity cutoff is <code>116/366</code> (<code>31.69%</code>; first diff
+        <code>364</code> vs <code>366</code> at <code>117</code> fallbacks), under both explicit assumptions: (a)
+        equal <code>18,036</code> block cost units for both fallback sizes, and (b) native <code>0xBA</code>
+        soft-fork fallback, not zero-fork Leaf 1.
+        (3) Mode J3 true <code>O(k)</code> unlinkable PQ-ZeroJoin reaches <code>k_max = 125</code>
+        (<code>138/125</code> cost/size under <code>1M</code> <code>application.conf</code>; size-capped at
+        <code>&lt;= 96 KiB</code>), <code>467,957</code> block cost at <code>k=64</code>, and
+        <code>960-1,056</code> anonymous participants/blk across separate joins (<code>k &lt;= 125</code> per
+        anonymity set; <code>960</code> at <code>k = 32</code>, <code>500k</code> reserve; <code>1,056</code> at
+        <code>k = 32</code>, <code>0</code> reserve).
       </div>
     </div>
 

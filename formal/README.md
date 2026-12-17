@@ -124,12 +124,13 @@ through the shares below. Two assumptions determine that result.
    before the size limit binds.
 2. Both mixes assume the native Layer 2 `0xBA` soft-fork fallback. In
    `zeroForkFallbackParity`, only the fast path is zero-fork. The actual
-   zero-fork Leaf 1 fallback is 9,499 B at roughly 81,000-82,000 JIT units.
+   zero-fork Leaf 1 fallback is 9,499 B at roughly 81,000-82,000 block cost units.
    The [benchmark](../docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md) reports
    89-90 transactions per block at a pool mean of 81,070. With a fixed cost
    `c`, the maximum is `floor(7,476,734 / (c + 2,496))`. That gives 89 at
-   81,070 and 88 at the replay cost of 81,683. The maximum drops to 88 at
-   81,513, so 88 transactions fit across the full 81,000-82,000 range.
+   81,070 and drops to 88 at 81,513. The `F2_P_p2mr_leaf1_slhdsa_Blake2b_S320`
+   replay measured 81,683 block cost units, so 88 transactions fit at that
+   cost and across the full 81,000-82,000 range.
    One Leaf 1 fallback lowers the P2MR mixed maximum from 334 to 331.
 
 | Fast path | Last equal maximum (fallbacks/total) | First difference (8,106 B vs compact) |
@@ -141,8 +142,12 @@ through the shares below. Two assumptions determine that result.
 | --- | --- | --- |
 | P2MR fast path | 1,365 B with a 138 B P2MR stub and 528 B `R*`-folded WOTS+C signature | 19,866. The offline `F2_P_p2mr_leaf0_Blake2b_S320` replay measured both values on unmodified `ergo-6.0.8.jar`. |
 | Native fast path | 814 B = 548 B + 266 B (signature plus one-input, two-output overhead) | The token-free [Option A `UXMSS ctr=0` row](../docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md) in section 5 projects 16,636 = 13,003 + 33 + 3,600 (base, digest wrapper and verifier). |
-| Native `0xBA` fallback | 8,106 B = 7,856 B SLH-DSA-SHA2-128s + 250 B for one input and two outputs | The [Layer 2 projection](../docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md) gives 18,036 = 13,003 base + 33 digest wrapper + 5,000 verification. |
+| Native `0xBA` fallback | 8,106 B = 7,856 B SLH-DSA-SHA2-128s + 250 B for one input and two outputs | The [Layer 2 projection](../docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md) gives 18,036 block cost units = 13,003 base + 5,033 for the full custody script. |
 | Hypothetical compact fallback | 3,020 B = 2,754 B signature + 266 B conservative overhead | 18,036 by assumption, to isolate the effect of size. |
+
+For a 32 B digest, the `0xBA` opcode alone costs 50,008 JIT units. At
+10 JIT units per block cost unit, that rounds to 5,001 block cost units.
+The 5,033 figure includes the rest of the script.
 
 The compact estimate allows 16 B more overhead than `0xBA`. Both Lean proofs
 also check 3,004 B = 2,754 + 250. Both compact sizes stay strictly cost-bound
@@ -150,7 +155,7 @@ throughout the feasible range. The cutoffs remain 118/344 and 131/381 because
 only the 8,106 B fallback pushes the cost-limited block past `maxBlockSize`.
 
 The [budget inputs](../scripts/ergo-pq-migration-simulator.mjs) use mainnet
-epoch height 1,934,336 (8,001,091 cost units and 1,271,009 B) and the 6.0.8
+epoch height 1,934,336 (8,001,091 block cost units and 1,271,009 B) and the 6.0.8
 miner's 500,000-unit reserve. The block assembly replay measured 14,059 units
 and 424 B for emission, plus 10,298 units and 2,496 per user transaction for
 fee collection. That leaves 7,476,734 units before per-transaction charges.
@@ -187,7 +192,7 @@ enters the SLH-DSA-only state. A later SLH-DSA spend can fund a new vault box.
 [Wave 5](Wave5Theorems.lean) extends the Wave 4 counting and block budget
 proofs. Its 39 theorems cover combinatorics, arithmetic and abstract state
 machines. They provide no QROM or EUF-CMA reduction. The template semantics,
-wire sizes and JIT charges are inputs to the proofs. The
+wire sizes and transaction costs in block cost units are inputs to the proofs. The
 [review guide](REVIEW.md#review-the-wave-5-assumptions) gives boundary checks
 for each group.
 
@@ -227,35 +232,51 @@ dispatch rule and a shared hash computation. Lean does not execute the
 compiled script or establish collision resistance.
 
 For `k` inputs, `j3LinearLimits` gives a maximum of 125 under the 98,304 B
-relay limit using `152 + 782k` bytes. The separate 1,000,000-unit cost
-limit permits 138 using `10,300 + 7,151k`. These affine estimates do not
+relay limit using `152 + 782k` bytes. The separate limit of 1,000,000 block
+cost units permits 138 using `10,300 + 7,151k`. These affine estimates do not
 guarantee mempool admission.
+
+`j3MeasuredCosts` compares the affine cost with three Pack 3 transactions.
+
+| Pack 3 row | Inputs | Measured block cost units | Estimate minus measurement |
+| --- | ---: | ---: | ---: |
+| `J3_sweep_k125` | 125 | 904,168 | 7 |
+| `M_J3_k138` | 138 | 997,129 | 9 |
+| `M_J3_k139` | 139 | 1,004,279 | 10 |
 
 ### Consolidation capacity
 
-The [Wave 4 budget](#mixed-block-capacity) leaves 7,476,734 cost units
-and 1,270,585 B. Add 2,496 units per transaction to each fixed JIT charge.
-At each maximum the block fits both limits and one more transaction would
-exceed the cost budget.
+With a 500k reserve, the [Wave 4 budget](#mixed-block-capacity) leaves
+7,476,734 block cost units and 1,270,585 B. Lean fixes the size and cost
+of each Pack 4 pool's first transaction and adds 2,496 block cost units
+per transaction for fee collection. Each maximum fits both limits.
+One more transaction would exceed the cost budget.
 
-| Path | Inputs per transaction | Bytes | JIT | Transactions per block | Inputs per block |
+| Pack 4 row | Inputs per transaction | Bytes | Block cost per transaction | Transactions per block | UTXOs per block |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Classical P2PK | 40 | 3,792 | 122,996 | 59 | 2,360 |
-| W_v2-C zero-copy | 40 | 4,098 | 114,523 | 63 | 2,520 |
-| W_v2-C zero-copy | 200 | 15,139 | 511,100 | 14 | 2,800 |
-| W_v2-C baseline | 1,404 | 98,277 | 3,699,612 | 2 | 2,808 |
+| `p2pk40` (classical P2PK) | 40 | 3,792 | 122,996 | 59 | 2,360 |
+| `wv2c_opt40` (Zero-Copy anchor) | 40 | 4,098 | 114,523 | 63 | 2,520 |
+| `wv2c_opt200` (Zero-Copy anchor) | 200 | 15,139 | 511,100 | 14 | 2,800 |
+| `wv2c_49M` (baseline) | 1,404 | 98,277 | 3,699,612 | 2 | 2,808 |
 
-All three W_v2-C rows exceed 2,360 inputs per block. The 1,404-input
-baseline requires the 4,900,000-unit transaction policy. Its cost exceeds
-the 1,000,000-unit limit used for the smaller transactions.
+With a 500k reserve, the three W_v2-C rows span 2,520 to 2,808 UTXOs per
+block against 2,360 for classical P2PK. At `M=40`, reaching 2,520 requires
+the Zero-Copy anchor. Plain W_v2-C (`wv2c_40`) ties classical 40-input P2PK
+at 2,360. The 1,404-input baseline needs the 4,900,000-unit transaction
+policy because its cost exceeds the 1,000,000-unit limit.
+
+With zero reserve, the same three W_v2-C rows span 2,720 to 3,000 UTXOs
+per block against 2,520 for classical P2PK. The [Pack 4 replay](REVIEW.md#check-consolidation-against-pack-4)
+supplies the zero-reserve results and the plain `M=40` comparison.
 
 ### Zero-Copy P2MR parity
 
-The 1,304 B fast path costs 17,856 JIT units. A block fits 367 fast
-transactions. The mixed calculation makes two assumptions.
+Pack 4 row `B1_P2MR_Opt3_zeroCopy_winner` measured 1,304 B and 17,856
+block cost units for the fast path. A block fits 367 fast transactions.
+The mixed calculation makes two assumptions.
 
 1. The 8,106 B fallback and both hypothetical compact fallbacks (3,020 B
-   and 3,004 B) each cost 18,036 JIT units before fee collection.
+   and 3,004 B) each cost 18,036 block cost units before fee collection.
 2. The fallback uses native `0xBA` after a soft fork. The calculation
    excludes the zero-fork Leaf 1 verifier.
 

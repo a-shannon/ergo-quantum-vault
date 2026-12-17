@@ -34,6 +34,7 @@
  *   node scripts/check-docs-consistency.mjs [--scala-tests <N>] [--rule-b-negatives <M>]
  */
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -931,6 +932,7 @@ const REQUIRED_CLAIM_SHA256 = {
   "direct-value-wots-oracle-48-64": "c47b41a52e0c076524f04cda6febe5f5a186dae387068075d330c2ed1e4ffc4b",
   "reg01-145k-avl-saturation": "e4284a74bf339758b1008e8d523924698cc538753397d946113cd0d1e3d9a995",
   "l2-0xba-cross-impl-parity-11130": "9de70215b61830997de999c115050202b6ca9faf847e231be8f0081c0ebe466e",
+  // 277 B ErgoTree SHA-256 (the template itself, not a log); its carriage replay.log digest is pinned separately below
   "l2-277b-batch-custody-softfork": "1dedab78a3d5b15893fd6e3af47975729c841f63fb46743a9c600414467dcd84",
   "ergo2251-hardfork-and-var126-softfork": "30d62124435b0ebd1233504ec8f85c55d77ed61915ddf84a8e9d32cf7c615677",
   "m1-three-vectors-608": "1541ed53885ee9c0bc7ec2fb7e21e06a18e4f5e592066cf9c7f2303c357ea3cc",
@@ -940,6 +942,13 @@ const REQUIRED_CLAIM_SHA256 = {
   "wave4-burn-and-zerojoin-608": "be27b3b66fcc0d24726be1b7b3a81187e50608bdc59c488c24f741944b408384",
   "wave5-zerojoin-j3-608": "ecb1c30334db24dc5c62e9c78c2429fdd323827b4d9986e0f1ec042a3565472b",
   "wave5-wv2c-and-pareto-608": "6512481a15544f5afd2ac516a87495c34d86254e15f7ad2d4e59fdacff01bdfa",
+};
+// Extra evidence labels a claim's externalEvidenceRef must carry (fail closed if a digest is mislabeled or dropped)
+const REQUIRED_CLAIM_REF_SUBSTRINGS = {
+  "l2-277b-batch-custody-softfork": [
+    "SHA-256 of the 277 B ErgoTree itself (1dedab78)",
+    "replay.log has SHA-256 0da2fb1d46288b727451f0be9730cfa479359ba8b3e77e5c1d69ea2e37b4b226",
+  ],
 };
 const REQUIRED_CLAIM_IDS = Object.keys(REQUIRED_CLAIM_TIERS);
 const EXPECTED_CLAIM_COUNT = 33;
@@ -1021,6 +1030,11 @@ if (!fs.existsSync(claimsPath)) {
         errors.push(
           `docs/claims.json claim '${claim.id}' declares externalEvidenceSha256 '${claim.externalEvidenceSha256}' but has no hardcoded REQUIRED_CLAIM_SHA256 pin`
         );
+      }
+      for (const refSub of REQUIRED_CLAIM_REF_SUBSTRINGS[claim.id] || []) {
+        if (typeof claim.externalEvidenceRef !== "string" || !claim.externalEvidenceRef.includes(refSub)) {
+          errors.push(`docs/claims.json claim '${claim.id}' externalEvidenceRef missing required evidence label '${refSub}'`);
+        }
       }
       if (!Array.isArray(claim.anchorTokens) || claim.anchorTokens.length === 0) {
         errors.push(`docs/claims.json claim '${claim.id}' must define non-empty anchorTokens`);
@@ -1160,7 +1174,9 @@ const wave4Anchors = [
     required: [
       "| **`W_1shot-C` (`528 B` Blake2b `S=320`, `138 B` P2MR L0)** | `181 B` | **`1,365 B`** | **`19,866`** |",
       "with `1,365 B` P2MR fast spends the first difference appears at `119` fallbacks (`343` vs `344` tx/blk)",
-      "(a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost)",
+      "(a) equal per-tx verification cost (`18,036` block cost units, the projected `0xBA` cost; the `0xBA` opcode alone is `50,008` JIT units = `5,001` block cost units",
+      "| Resting Box | Tx Wire | `6.0.8` Block Cost |",
+      "the Wave 5 Zero-Copy verifiers for the same keys reach `350-407` tx/blk",
       "(b) the native `0xBA` soft-fork fallback, NOT the zero-fork Leaf 1 (`9,499 B`",
       "Lean does not prove any EU-CMA or QROM security bound",
       "prioritize finalized NIST FIPS 205 `0xBA`/`0xBB` alongside the zero-fork `W_1shot-C`/`W_Kshot-C` references once externally audited",
@@ -1211,19 +1227,23 @@ const wave5Anchors = [
     heading: "### 8.4 ",
     required: [
       "All results in this section are **offline-tested, unaudited** zero-fork references",
-      "`533 B` AST, `1,304 B` P2MR wire, `17,856` JIT -> **`367`/`391` P2MR tx/blk**",
-      "`591 B` inline tree, `729 B` wire, `16,237` JIT -> **`399`/`425` Inline tx/blk**",
+      "`533 B` AST, `1,304 B` P2MR wire, `17,856` block cost -> **`367`/`391` P2MR tx/blk**",
+      "`591 B` inline tree, `729 B` wire, `16,237` block cost -> **`399`/`425` Inline tx/blk**",
+      "| P2MR wire / block cost | P2MR tx/blk | Inline wire / block cost | Inline tx/blk |",
+      "`62` block cost units per HD script",
       "| **`w16_352`** | 16 | 32 | 352 | `528 B` | 128 | `1,005,639.90` | `1,304 B` / `17,431` | `375 / 400` | `729 B` / `15,837` | **`407 / 435`** |",
       "| **`w32_570`** | 32 | 26 | 570 | **`432 B`** | 236 | `76,557.76` |",
-      "classical 40-in P2PK assembles `2,360` UTXOs/blk; `W_v2-C` assembles `2,520` (`M=40`, Zero-Copy anchor)",
+      "classical 40-in P2PK assembles `2,360` UTXOs/blk; `W_v2-C` assembles `2,520` (`M=40`, Zero-Copy anchor; plain `M=40` without the anchor ties classical at `2,360`)",
+      "but only `+7.7%` vs a modeled `M=200` classical `2,600`",
+      "a `2,520-2,808` band. At zero reserve the same rows reach `2,720-3,000` (`2,720` at `M=40`, `3,000` at `M=200`) against classical `2,520`",
       "`2,808` (`M=1,404`, requires the `4,900,000` cost policy)",
       "**`116/366 = 58/183 = 31.69%`**",
       "at `117` fallbacks the maxima first differ (`364` vs `366` tx/blk)",
-      "(a) equal per-tx verification cost (`18,036` JIT) for the `8,106 B`, `3,020 B` and `3,004 B` fallbacks",
+      "(a) equal per-tx verification cost (`18,036` block cost units) for the `8,106 B`, `3,020 B` and `3,004 B` fallbacks",
       "(b) the native `0xBA` soft-fork fallback, excluding the zero-fork Leaf 1",
       "it does not prove any EUF-CMA or QROM bound",
     ],
-    forbidden: ["`342` vs `366`", "production-viable", "already delivering"],
+    forbidden: ["`342` vs `366`", "production-viable", "already delivering", "The `2,520-3,000` PQ UTXOs/blk band"],
   },
   {
     wave: 5,
@@ -1241,9 +1261,9 @@ const wave5Anchors = [
     heading: "### 3.1 ",
     required: [
       "**Mode J3 (Wave 5, `ZeroForkWave5Breakthroughs.scala`, offline-tested, unaudited on unmodified `ergo-6.0.8.jar` `103/103`",
-      "| **J3** | **YES** | Full, via the `36 B` `R4` tail | **true `O(k)`** | `1,137 B` | `50,200 B` / **`467,957`** | **`125/125`** (size-bound) |",
+      "| **J3** | **YES** | Full, via the `36 B` `R4` tail | **true `O(k)`** | `1,137 B` | `50,200 B` / **`467,957`** | **`138` / `125`** (size-bound at `125`) |",
       "enforces a defensive Leader-age guard `(HEIGHT - c0) < 1051200`",
-      "`960-1,056` anonymous participants per block",
+      "`960-1,056` anonymous participants per block across separate joins (`k <= 125`",
       "Only J1 and J3 offer unlinkability.",
     ],
     forbidden: ["Only J1 offers unlinkability", "Only Mode J1 provides"],
@@ -1282,6 +1302,9 @@ const wave5Anchors = [
       "1. Reject `ctr >= C_max` before hashing.",
       "6. Cap retries at `R_max <= 4`, then refuse.",
       "7. Use a device-side nonce only; never accept a host-chosen `R_dev`.",
+      "burns the leaf with no signature released",
+      "MUST atomically persist `(leafIdx, spendDigest, R_dev, ctr)` in non-volatile memory",
+      "`rMax` is an in-memory DoS cap that resets on reboot",
     ],
     forbidden: ["Category 5", "Bolos measured"],
   },
@@ -1295,12 +1318,28 @@ const wave5Anchors = [
       "`6512481a15544f5afd2ac516a87495c34d86254e15f7ad2d4e59fdacff01bdfa`",
       "`103/103` checks and `57/57` wire txs",
       "`186/186` checks and `85/85` wire txs",
-      "relayable `k_max = 125/125`",
+      "relayable `k_max = 125` (size-capped under `98,304 B`; `138/125` on the J1/J2 cost/size convention",
+      "`960-1,056` anonymous participants per block across separate joins (`k <= 125` per anonymity set;",
+      "Of these, `23/23` are Pack 3/4 parity pins extracted directly from the exported `fixtures-608.json` wire bytes of unmodified `ergo-6.0.8.jar` (`sigma-state 6.0.7`)",
+      "The other `3` are inline-only regression pins",
+      "verified locally against `sigma-state 6.0.3` only",
+      "it does not stop a direct `var(127)` storage-rent claim on an underfunded box",
+      "- **Custody Edge Warnings:** (1) `Split-R*` crash window",
+      "burns the leaf with no signature released",
+      "MUST atomically persist `(leafIdx, spendDigest, R_dev, ctr)` in non-volatile memory",
+      "`rMax` is an in-memory DoS cap that resets on reboot",
+      "but they do not stop a direct `var(127)` storage-rent claim on any box aged `>= 1,051,200` blocks",
+      "MUST hold `value > 2 * 2,500,000 * serializedBoxBytes` nanoERG",
       "`2,808` at `M=1,404`",
       "NOT QROM or EUF-CMA proofs",
-      "`116/366 = 58/183 = 31.69%` assumes equal `18,036` JIT fallback cost and the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1",
+      "`116/366 = 58/183 = 31.69%` assumes equal `18,036` block cost units per fallback and the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1",
     ],
-    forbidden: [],
+    forbidden: [
+      "relayable `k_max = 125/125`",
+      "All `26` Blake2b-256 digests match",
+      "regenerated from Pack 4's compiled inline trees",
+      "guard blocks the confirmed `var(127)` storage-rent drain",
+    ],
   },
   {
     wave: 5,
@@ -1309,11 +1348,16 @@ const wave5Anchors = [
     required: [
       "- **Wave 5 Zero-Fork Breakthroughs (offline-tested, unaudited, no live Mainnet tx yet; external human audit required):**",
       "`1,304 B` P2MR) `367` P2MR / `399` Inline tx/blk",
-      "`2,520-3,000` PQ UTXOs/blk (`2,808` at `M=1,404`) vs classical 40-in P2PK `2,360`",
-      "(`k_max = 125/125`, `467,957` cost at `k=64`",
+      "`W_v2-C` hardened HD consolidation `2,520-2,808` PQ UTXOs/blk vs classical 40-in P2PK `2,360` at `500k` reserve (`M=40` reaches `2,520` only with the Zero-Copy anchor, plain `M=40` ties at `2,360`",
+      "and `2,720-3,000` vs `2,520` at `0` reserve",
+      "(size-capped `k_max = 125`, `138/125` on the J1/J2 cost/size convention, `467,957` block cost at `k=64`",
+      "across separate joins of `k <= 125`, `1,056` at `k=32` and `0` reserve",
       "hardware `Split-R*` (`23.9x` fewer device hashes, `< 4 KB` RAM",
+      "`48-bit` `448 B` sig `2,514 B` / `17,180`, `64-bit` `576 B` sig `2,633 B` / `17,902`",
+      "designed to close `M1` for spends adopting its proposed digest, context and canonical-proof rules",
+      "--quick ~40-70s",
     ],
-    forbidden: [],
+    forbidden: ["`2,520-3,000` PQ UTXOs/blk", "`k_max = 125/125`", "closes `M1`", "--quick ~40s", "48/64-bit WOTS+ oracle `2,514 B` / `17,180` cost"],
   },
   {
     wave: 5,
@@ -1321,11 +1365,139 @@ const wave5Anchors = [
     heading: null,
     required: [
       "Wave 5 adds further **offline-tested, unaudited** zero-fork references",
-      "`116/366 = 31.69%`, assuming equal `18,036` JIT fallback cost and the native `0xBA` soft-fork fallback",
+      "`116/366 = 31.69%`, assuming equal `18,036` block cost units per fallback transaction and the native `0xBA` soft-fork fallback",
+      "no upstream PR for `0xBA`, `0xBB`, or Layer 1 has been opened",
+      "(Wave 5 Zero-Copy P2MR: `116/366 = 31.69%`, first difference `364` vs `366` at `117`)",
+      "lowers the Wave 5 Zero-Copy P2MR cutoff to `116/366 = 31.69%`",
+      "**`367` real CandGen** P2MR (`1,304 B`, `17,856` cost)",
+      "**`399` real CandGen**",
+      "**`350` real CandGen** `W_Kshot-C` (`1,674 B`, `18,823` cost)",
+      "**`166` real CandGen** Per-Guard Leaf 0 (`7,012 B`, `42,408` cost)",
+      "where `M=40` needs the Zero-Copy anchor to reach `2,520` while plain `M=40` ties at `2,360`",
+      "`2,720-3,000` vs `2,520` at zero reserve",
+      "size-capped `k_max = 125` (`138/125` on the J1/J2 cost/size convention)",
+      "draft PR `#2438` at `08dccb48` predates v6.0.8's `StorageRentClaimBuilder`",
+      "designed to close the `3` demonstrated Pure Mode `0` `M1` `tx.id` vectors (`28/28`) for spends adopting its proposed digest, context and canonical-proof rules",
+      "the native `0xBA` opcode alone is `50,008` JIT units = `5,001` block cost units",
+      "`48-bit` d14 `448 B` sig: `2,514 B` / `17,180` cost; `64-bit` d14 `576 B` sig: `2,633 B` / `17,902`",
+      "(`~40-70s`, prints pasteable",
+    ],
+    forbidden: ["custody closing `M1`", "also misses `StorageRentClaimBuilder.scala:141`", "`k_max = 125/125`", "zero upstream node/interpreter PRs opened", "(`~40s`", "Under 1 Minute Node Check"],
+  },
+  {
+    wave: 5,
+    file: "docs/PQ-MIGRATION-ARCHITECTURE.md",
+    heading: null,
+    required: [
+      "`5/5` parity tests, including the real-signed `2`-input `277 B` batch",
+      "Scala `1`, `2`, `10` and `40`-input measurements (and a separate co-spend)",
+      "upstream draft PR `#2438` (`08dccb48`) predates v6.0.8's `StorageRentClaimBuilder`, so rebasing it onto current master / `v6.0.8` (`c1a69f65`) must also cover `StorageRentClaimBuilder.scala:141` and `CandidateGenerator.scala:719-732`",
+      "`sigma-rust` `storage_rent.rs:52-53` already uses ungated `u64`",
+      "designed to close the `3` demonstrated `M1` `tx.id` vectors for spends adopting its proposed digest, context and canonical-proof rules",
+      "(`M=40` needs the Zero-Copy anchor for `2,520`, plain `M=40` ties at `2,360`; `2,720-3,000` vs `2,520` at zero reserve)",
+      "and `31.69%` (Wave 5 Zero-Copy, `116/366`) mixed-cost fallback parity notes",
+      "lowers the cutoff to `116/366 = 31.69%`, first difference `364` vs `366` at `117`",
+      "and docs guard in ~40-70s;",
+    ],
+    forbidden: ["`1..40`-in", "custody closing `M1`", "also misses `StorageRentClaimBuilder.scala:141`", "`k_max = 125/125`", "batch-custody parity", "~35-45s"],
+  },
+  {
+    wave: 5,
+    file: "docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md",
+    heading: "### 2.4 ",
+    required: [
+      "Scala `1d584fb9` JVM at `1`, `2`, `10` and `40` inputs plus a separate co-spend",
+      "A canonical miner-fee output adds `102 B` per transaction",
+      "`8,236 B` vs `15,917 B` for `2` inputs (`-48.26%`",
+      "`9,643 B` vs `315,890 B` for `40` inputs (`-96.95%`",
+      "| **`-48.26%`** (vs `15,917 B` matched placeholder-fee `2`-in `104 B`) |",
+      "| **`-96.95%`** (vs `315,890 B` matched placeholder-fee `40`-in `104 B`; `315,992 B` canonical fee) |",
+    ],
+    forbidden: ["`1..40`-in", "| **`-48.5%`** |"],
+  },
+  {
+    wave: 5,
+    file: "docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md",
+    heading: "### 2.5 ",
+    required: [
+      "(Designed to Close `M1`)",
+      "`0xBB` is **designed** to close the three demonstrated Pure Mode `0` `M1` `tx.id` vectors (`28/28`) for spends that adopt it",
+      "existing non-Schnorr outputs do not automatically inherit this protection",
+      "(modeled `-326 B` smaller wire tx vs the canonical-fee `0xBA` batch at `9,745 B`;",
+    ],
+    forbidden: ["(Closes `M1`)", "closes all `3` `M1` vectors", "(`-224 B` smaller wire tx)"],
+  },
+  {
+    wave: 5,
+    file: "docs/WALLET-INTEGRATION-SLHDSA.md",
+    heading: "## 7. ",
+    required: [
+      "is designed to close the three demonstrated `tx.id` vectors and the `proofBytes` vector for spends that adopt those rules",
+      "Existing non-Schnorr outputs do not automatically inherit this protection",
+      "it does not stop a direct `var(127)` storage-rent claim on any box aged `>= 1,051,200` blocks",
+      "MUST hold `value > 2 * 2,500,000 * serializedBoxBytes` nanoERG",
+    ],
+    forbidden: ["closes all four vectors at the consensus layer"],
+  },
+  {
+    wave: 5,
+    file: "formal/README.md",
+    heading: null,
+    required: [
+      "18,036 block cost units = 13,003 base + 5,033 for the full custody script",
+      "For a 32 B digest, the `0xBA` opcode alone costs 50,008 JIT units",
+    ],
+    forbidden: [],
+  },
+  {
+    wave: 5,
+    file: "formal/REVIEW.md",
+    heading: null,
+    required: [
+      "18,036 block cost units = 13,003 base + 5,033 for the full custody script",
+      "plain W_v2-C at `M=40` ties classical 40-input P2PK",
+    ],
+    forbidden: [],
+  },
+  {
+    wave: 5,
+    file: "docs/migration-simulator.html",
+    heading: null,
+    required: [
+      "<code>116/366 = 31.69%</code>, and <code>nativeFallbackParity</code>",
+      "verification cost (<code>18,036</code> block cost units, the projected <code>0xBA</code> cost)",
+      "<code>M=40</code> ties classical <code>2,360</code>, while <code>M=40</code> Zero-Copy anchor reaches",
+    ],
+    forbidden: [],
+  },
+  {
+    wave: 5,
+    file: "scripts/ergo-pq-migration-simulator.mjs",
+    heading: null,
+    required: [
+      "Wave 5 Zero-Copy P2MR at `116/366 = 31.69%`",
+      "(`18,036` block cost units, the projected `0xBA` cost)",
+      "plain baseline `M=40` ties classical `2,360`",
     ],
     forbidden: [],
   },
 ];
+// Live source pins: SECURITY_AUDIT_PACK.md Section 2.12 must cite the current LF-normalized SHA-256 of the Wave 5 sources
+{
+  const pack = readDoc("SECURITY_AUDIT_PACK.md");
+  const lfSha = (rp) => crypto.createHash("sha256").update(fs.readFileSync(path.join(repoRoot, rp), "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
+  for (const [rp, shortForm] of [
+    ["src/main/scala/ergo/quantum/ZeroForkWave5Breakthroughs.scala", false],
+    ["src/test/scala/ergo/quantum/ZeroForkWave5BreakthroughsSpec.scala", false],
+    ["formal/Wave5Theorems.lean", true],
+  ]) {
+    const sha = lfSha(rp);
+    const cite = shortForm ? `(\`${sha.slice(0, 8)}...\`)` : `(\`${sha}\``;
+    if (!pack.includes(cite)) {
+      errors.push(`SECURITY_AUDIT_PACK.md: stale SHA-256 pin for ${rp} (live LF-normalized digest ${sha})`);
+    }
+  }
+}
 let wave4AnchorsChecked = 0;
 let wave5AnchorsChecked = 0;
 for (const spec of [...wave4Anchors, ...wave5Anchors]) {
@@ -1356,6 +1528,18 @@ const wave5ForbiddenOverclaims = [
   { name: "false 2^70.18 collision figure (true leading term is 2^70.45)", re: /2\^70\.18/ },
   { name: "false 115.63-bit log2(N_320) figure (true value is 115.096)", re: /115\.63/ },
   { name: "unqualified 128-bit quantum security claim (n = 16 is NIST Category 1)", re: /(?<!\bnot |\bno |\bNOT |\bNO )\b128-bit (?:post-)?quantum\b/ },
+  {
+    name: "whole-transaction CandidateGenerator figure labeled as JIT (these are block cost units; 1 block cost unit = 10 JIT units)",
+    re: /\b(?:18,036|17,856|16,237|17,431|15,837|17,227|19,187|18,823|42,408|18,187|18,188|19,866|62|~81k-82k|81,000-82,000)`?(?:<\/code>)?\s+JIT\b/,
+  },
+  {
+    name: "unqualified 'closing M1 malleability' overclaim (Option C is designed to close M1 for Option C spends)",
+    re: /closing `M1` malleability/,
+  },
+  {
+    name: "stale '26/26 byte-exact 6.0.3 == 6.0.7 template parity' wording (23 Pack 3/4 parity + 3 local 6.0.3 inline pins)",
+    re: /`26\/26` byte-exact `6\.0\.3 == 6\.0\.7` template parity/,
+  },
 ];
 const selfRel = rel(fileURLToPath(import.meta.url));
 for (const filePath of trackedTextFiles) {

@@ -192,8 +192,8 @@ object ZeroForkWave5Breakthroughs {
     * Unified zero-copy `W_1shot-C` (`w = 16`, `n = 16`, `528 B` Blake2b-256 WOTS+C) verifier:
     *   - Linear `digest.slice(0, 16).flatMap` -> `allDigits` fixes single-use `ValDef` hoisting
     *     and eliminates quadratic `++` copies during digit extraction.
-    *   - Fast digit-sum check on `allDigits` preserves low-cost rejection (`< 2,000` JIT) on
-    *     malformed signatures before any WOTS chain hashing.
+    *   - Fast digit-sum check on `allDigits` preserves low-cost rejection (`< 2,000` block cost
+    *     units) on malformed signatures before any WOTS chain hashing.
     *   - Linear `idx32.flatMap` -> `wotsPkParts` eliminates quadratic `pAcc ++ endC` accumulation.
     *   - `533 B` standalone AST (`1,304 B` P2MR wire), `591 B` inline P2S tree (`729 B` wire).
     *
@@ -974,7 +974,16 @@ object ZeroForkWave5Breakthroughs {
     *   - Mandatory defensive Leader-age guard `c0 >= 0 && HEIGHT >= c0 && (HEIGHT - c0) < 1051200`
     *     ensures `INPUTS(0)` cannot be spent via expired storage-rent `var(127)` bypass without
     *     running its PQ spend script.
-    *   - Spend witness carries only `32 B` `var(0) = salt_i` (`62` JIT script cost, `69 B/in` wire).
+    *   - Spend witness carries only `32 B` `var(0) = salt_i` (`62` block cost units for script
+    *     verification, `69 B/in` wire).
+    *
+    * **Direct `var(127)` storage-rent confiscation notice:** The delegation age guard
+    * `(HEIGHT - c0) < 1051200` rejects an expired `INPUTS(0)` Master Anchor while Follower HD
+    * scripts execute, blocking delegated sweep bypasses, but does NOT prevent direct `var(127)`
+    * storage-rent confiscation of any underfunded box (`value <= storageFeeFactor * serializedBoxBytes`)
+    * once its age reaches `>= 1,051,200` blocks. Durable Master Anchor and HD boxes must carry
+    * `value > 2 * 2,500,000 * serializedBoxBytes` nanoERG (2 ceiling cycles) or be refreshed well
+    * before `1,051,200` blocks.
     */
   val HdDelegatedHardenedScript: String =
     """{
@@ -1082,6 +1091,13 @@ object ZeroForkWave5Breakthroughs {
     *   - Follower (`SELF.id != INPUTS(0).id`) verifies template equality outside `[pkOffset, pkOffset + 32)`,
     *     enforces `(HEIGHT - INPUTS(0).creationInfo._1) < 1051200`, and reads `H_outputs` from
     *     `carrier.R4` in strict `O(1)`.
+    *   - **Direct `var(127)` storage-rent confiscation notice:** The Leader-age guard
+    *     `(HEIGHT - INPUTS(0).creationInfo._1) < 1051200` rejects an expired `INPUTS(0)` Leader
+    *     while Follower scripts execute, but does NOT prevent direct `var(127)` storage-rent
+    *     confiscation of any underfunded box (`value <= storageFeeFactor * serializedBoxBytes`) at
+    *     age `>= 1,051,200` blocks. Durable boxes must carry
+    *     `value > 2 * 2,500,000 * serializedBoxBytes` nanoERG (2 ceiling cycles) or be refreshed
+    *     well before `1,051,200` blocks.
     *   - Both verify `W_16shot` over `msgDigest = blake2b256(zjDomain || SELF.id || H_outputs)`.
     */
   val ZeroJoinJ3Script: String =
@@ -1468,7 +1484,19 @@ object ZeroForkWave5Breakthroughs {
       * state only in RAM (`onPersistConsumed` defaults to a no-op for unit tests). Real hardware
       * custody MUST bind `onPersistConsumed` to atomic, fsynced/flash-committed, rollback-resistant
       * durable storage and MUST reload all persisted consumed leaf indices via
-      * `initialConsumedLeaves` on every restart before accepting any signing request.
+      * `initialConsumedLeaves` on every restart before accepting any signing request. Note that
+      * `rMax` is an in-memory DoS cap that resets on reboot; only durable consumed-leaf
+      * persistence enforces one-time-key safety across restarts.
+      *
+      * **Crash-window leaf burn warning:** Because `finalizeSignature` marks `leafIdx` consumed
+      * and invokes `onPersistConsumed(leafIdx)` strictly before running the WOTS chain walk, a
+      * crash or power loss between `onPersistConsumed(leafIdx)` and signature delivery burns that
+      * one-time leaf without a recoverable signature. For P2MR vaults (`W_1shot-C` P2MR,
+      * `W_Kshot-C`, `W_v2-C`), Leaf 1 `SLH-DSA` recovers funds. For inline `W_1shot-C` (which has
+      * no Leaf 1 fallback), production firmware must either atomically persist
+      * `(leafIdx, spendDigest, R_dev, ctr)` in the same NV commit for idempotent re-derivation of
+      * the exact same `(leafIdx, spendDigest)` or restrict inline `W_1shot-C` to ephemeral or
+      * P2MR-backed custody.
       *
       * @param pkSeed                16 B public seed.
       * @param skSeed                16 B secret seed (never leaves the device).
@@ -1579,6 +1607,14 @@ object ZeroForkWave5Breakthroughs {
         *      BEFORE computing/releasing any WOTS chain preimages (`321` digest+chain Blake2b-256 calls
         *      = `1` sum check + `320` chain steps, plus `32` `wotsSkElem` PRF derivations = `353` total,
         *      or `354` including `1` deterministic `R_dev` PRF derivation).
+        *
+        * **Crash-window leaf burn warning:** A crash or power loss after `onPersistConsumed(leafIdx)`
+        * and before signature delivery burns `leafIdx` without a recoverable signature. P2MR vaults
+        * (`W_1shot-C` P2MR, `W_Kshot-C`, `W_v2-C`) recover via Leaf 1 `SLH-DSA`; inline `W_1shot-C`
+        * (no Leaf 1) requires either atomic NV persistence of `(leafIdx, spendDigest, R_dev, ctr)`
+        * in the same commit for idempotent re-derivation of the exact same `(leafIdx, spendDigest)`
+        * or restriction to ephemeral/P2MR-backed custody. `rMax` is an in-memory DoS cap that resets
+        * on reboot; only durable consumed-leaf persistence enforces one-time-key safety.
         */
       def finalizeSignature(
           leafIdx: Int,

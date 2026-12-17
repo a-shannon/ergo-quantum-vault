@@ -50,9 +50,14 @@ private object ZeroForkWave5BreakthroughsSpec {
   )
 
   /**
-    * Exact serialized byte lengths and Blake2b-256 digests matching unmodified `ergo-6.0.8.jar`
-    * (`sigma-state 6.0.7`): 23 extracted directly from Pack 3 and Pack 4 exported `fixtures-608.json`
-    * wire bytes, and 3 regenerated from Pack 4's compiled inline trees on the pinned `ergo-6.0.8.jar`.
+    * Exact serialized byte lengths and Blake2b-256 digests pinned across 26 templates/ASTs:
+    *   - 23 extracted directly from manifested Pack 3 (3 entries in `wave5-zerojoin-j3-608/fixtures-608.json`)
+    *     and Pack 4 (20 entries in `wave5-wv2c-and-pareto-608/fixtures-608.json`, zero overlap) wire bytes
+    *     on unmodified `ergo-6.0.8.jar` (`sigma-state 6.0.7`);
+    *   - 3 inline-only variant regression digests (`Opt3b_zeroCopy_compactInline`,
+    *     `WKShotC_zeroCopy_inline`, `Pareto_w32_570_compact_inline`) verified locally in sbt against
+    *     `sigma-state 6.0.3` (not exported in Pack 4; their P2MR standalone AST counterparts are verified
+    *     in Pack 4).
     */
   val Wave5OracleParity: Map[String, (Int, String)] = Map(
     // Mode J3 external 6.0.8 pack
@@ -65,9 +70,9 @@ private object ZeroForkWave5BreakthroughsSpec {
     "Opt3_zeroCopy_winner_ast"      -> ((533,  "589e5a366fcfe402889834749788352c0be5d1f22860c90fde5a3038b94b318e")),
     "Opt3_zeroCopy_winner_inline"   -> ((591,  "5f1aab41ced642a06bd5bec2932f771395d218addb3481d54180e3179f161b9c")),
     "Opt3b_zeroCopy_compactAst"     -> ((464,  "bae6c53d68000f2ea9012077485491e75db3c10253b85759c77ac3cb01762dce")),
-    "Opt3b_zeroCopy_compactInline"  -> ((520,  "aa972ec99e9915d326f7cc44955f3c3fc5801a37dc38fd668953d88f354ac18b")),
+    "Opt3b_zeroCopy_compactInline"  -> ((520,  "aa972ec99e9915d326f7cc44955f3c3fc5801a37dc38fd668953d88f354ac18b")), // local sbt 6.0.3 regression pin (not exported in Pack 4)
     "WKShotC_zeroCopy_ast"          -> ((736,  "b4b9279bcdbfa0a332b0cfa1ee027f814ca89f1d534c0985d81e60260ccd8686")),
-    "WKShotC_zeroCopy_inline"       -> ((834,  "a0630d3a81c6981d61c2001849453e72c10b020aa56c7184b3f1265632f56aab")),
+    "WKShotC_zeroCopy_inline"       -> ((834,  "a0630d3a81c6981d61c2001849453e72c10b020aa56c7184b3f1265632f56aab")), // local sbt 6.0.3 regression pin (not exported in Pack 4)
     "Multisig6of10_zeroCopy_ast"    -> ((1189, "f4e1c92385df8bf59b7962c0e3de14aee6d26e50cab2a7ac789f7f1099d2db70")),
     "Pareto_w16_320_ast"            -> ((533,  "018734471a46bba36373a549bf8f68d78e5d9855769c7d091740f0b27417af26")),
     "Pareto_w16_320_inline"         -> ((591,  "36b121c6a176eacdafd0fe2d334e9a63d537e3ce37c3fe72439f9547041da165")),
@@ -82,15 +87,16 @@ private object ZeroForkWave5BreakthroughsSpec {
     "Pareto_w32_570_ast"            -> ((678,  "3f3bb3d39f94864e01c57ae2b33a2ced4a6292dc82eb60738d9c00e5c3a4fed2")),
     "Pareto_w32_570_inline"         -> ((782,  "196b8517ead29b3b70aa8615abe1eeaa6f45126022b450ff23dcc417dde4fc79")),
     "Pareto_w32_570_compact_ast"    -> ((532,  "2126147d22c69963d5c9601fa1670ea3f47840a4749112b8a707c02bfbd76515")),
-    "Pareto_w32_570_compact_inline" -> ((602,  "5cecfe1c050476239357a141ec37c712c5ce347f6a2cd831de70f06e020146ff"))
+    "Pareto_w32_570_compact_inline" -> ((602,  "5cecfe1c050476239357a141ec37c712c5ce347f6a2cd831de70f06e020146ff"))  // local sbt 6.0.3 regression pin (not exported in Pack 4)
   )
 }
 
 /**
   * Comprehensive verification suite for Wave 5 zero-fork PQ breakthroughs (`ZeroForkWave5Breakthroughs`)
   * under `sigma-state 6.0.3` (Sigma v6 / `ErgoTree v3`), pinning exact 6.0.3 == 6.0.7 Blake2b-256
-  * parity against unmodified `ergo-6.0.8.jar` (23 extracted directly from Pack 3 and Pack 4 exported
-  * `fixtures-608.json` wire bytes, plus 3 regenerated from Pack 4's compiled inline trees).
+  * parity against unmodified `ergo-6.0.8.jar` (23 distinct digests extracted directly from manifested
+  * Pack 3 [3] and Pack 4 [20] `fixtures-608.json` wire bytes, plus 3 inline-only variant regression
+  * digests verified locally in sbt against `sigma-state 6.0.3` and not exported in Pack 4).
   */
 class ZeroForkWave5BreakthroughsSpec extends AnyFunSuite {
   import ZeroForkBurnAndZeroJoin.{W16Height, W16PathBytes, W16SigBytes, W16WitBytes, indexOfUnique, parseTree}
@@ -254,7 +260,7 @@ class ZeroForkWave5BreakthroughsSpec extends AnyFunSuite {
   // 1. Exact 6.0.3 == 6.0.7 Template/Tree/AST Blake2b-256 Parity & BigInt DP Counts
   // ===============================================================================================
 
-  test("1. Exact 6.0.3 == 6.0.7 Blake2b-256 parity across all 26 templates/ASTs from both Wave 5 6.0.8 packs + exact BigInt DP") {
+  test("1. Exact 6.0.3 == 6.0.7 Blake2b-256 parity across 23 Pack 3/4 templates/ASTs + 3 inline-only sbt regression pins + exact BigInt DP") {
     // Mode J3 pack
     assert(j3PkOffset == 40)
     assertParity("J3_inline_template", j3TemplateBytes)
@@ -301,7 +307,7 @@ class ZeroForkWave5BreakthroughsSpec extends AnyFunSuite {
     assert(math.abs(exactDpExpectedTrials(8, 43, 205) - 30698.39) < 0.05)
     assert(math.abs(exactDpExpectedTrials(4, 64, 128) - 14670.37) < 0.05)
     assert(math.abs(exactDpExpectedTrials(32, 26, 570) - 76557.76) < 0.05)
-    info(s"[PARITY] All ${Wave5OracleParity.size}/${Wave5OracleParity.size} templates/ASTs matched 6.0.8 Blake2b-256 byte-for-byte")
+    info(s"[PARITY] All ${Wave5OracleParity.size}/${Wave5OracleParity.size} templates/ASTs matched pinned Blake2b-256 digests (23 Pack 3/4 6.0.8 parity + 3 inline-only 6.0.3 regression pins)")
   }
 
   // ===============================================================================================
@@ -605,7 +611,7 @@ class ZeroForkWave5BreakthroughsSpec extends AnyFunSuite {
     assert(r1.ok && r10.ok && r40.ok && r10z.ok)
     assert(r1.wireBytes == 1467 && r10.wireBytes == 2089 && r40.wireBytes == 4159)
     assert(r10z.wireBytes == 2028 && r10z.totalCost < r10.totalCost)
-    assert(r10.outcomes(1).cost == 62L, s"expected 62 JIT HD script cost, got ${r10.outcomes(1).cost}")
+    assert(r10.outcomes(1).cost == 62L, s"expected 62 block cost units for HD script, got ${r10.outcomes(1).cost}")
     assert((r40.wireBytes - r10.wireBytes) == 30 * 69, "marginal wire per HD input must be exact 69 B")
 
     // Positive Leaf 1 SLH-DSA fallback sweep (M = 4) + negative Leaf 1 sig bitflip

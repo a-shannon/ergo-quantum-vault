@@ -235,7 +235,7 @@ theorem j3FollowersAgree {x : J3Context} {t : J3Template} {hash : J3Hash}
   exact ⟨ea.trans eb.symm, eb⟩
 
 /-- Affine models for the boundary calculation. Serialization lengths can
-change at other counts and measured JIT costs vary across transactions. -/
+change at other counts and measured block costs vary across transactions. -/
 def j3Wire (k : Nat) : Nat := 152 + 782 * k
 def j3Cost (k : Nat) : Nat := 10300 + 7151 * k
 
@@ -251,7 +251,8 @@ theorem j3BoundaryValues :
     j3Cost 138 = 997138 ∧ 997138 ≤ 1000000 ∧
     j3Cost 139 = 1004289 ∧ 1000000 < 1004289 := by decide
 
-/-- The selected sweep and mempool rows, treated as supplied integers. -/
+/-- Pack 3 measured `J3_sweep_k125` at 904,168 block cost units,
+`M_J3_k138` at 997,129 and `M_J3_k139` at 1,004,279. -/
 theorem j3MeasuredCosts :
     904168 + 7 = j3Cost 125 ∧ 904168 ≤ 1000000 ∧
     997129 + 9 = j3Cost 138 ∧ 997129 ≤ 1000000 ∧
@@ -259,8 +260,10 @@ theorem j3MeasuredCosts :
 
 /-! ## Consolidation under the Wave 4 CandidateGenerator model
 
-These are inclusive budget checks, with emission bytes and no fee-collection
-bytes. Each row holds per-transaction costs and wire sizes fixed.
+These inclusive checks use a 500,000-unit reserve and count emission bytes
+but omit fee-collection bytes. The fixed transaction costs and wire sizes
+come from Pack 4 rows `p2pk40`, `wv2c_opt40`, `wv2c_opt200` and `wv2c_49M`,
+in theorem order. The two `opt` rows use the Zero-Copy anchor.
 -/
 
 theorem wave5Budget :
@@ -307,10 +310,11 @@ theorem baselineConsolidation1404 :
 
 /-! ## Zero-copy P2MR with mixed fallback charges
 
-The fast transaction uses 1,304 bytes and 17,856 cost units. As in Wave 4,
+Pack 4 row `B1_P2MR_Opt3_zeroCopy_winner` supplies the fast transaction
+size of 1,304 bytes and cost of 17,856 block cost units. As in Wave 4,
 the projected native 0xBA fallback (8,106 bytes) and hypothetical compact
-fallbacks (3,020 and 3,004 bytes) each cost 18,036 before the fee charge.
-The model excludes the zero-fork Leaf 1 verifier.
+fallbacks (3,020 and 3,004 bytes) each cost 18,036 block cost units before
+fee collection. The model excludes the zero-fork Leaf 1 verifier.
 -/
 
 theorem zeroCopyFastLimit (n : Nat) :
@@ -319,7 +323,7 @@ theorem zeroCopyFastLimit (n : Nat) :
   rw [wave5CostFits]
   exact ⟨by decide, by omega, wave5UniformMax (by decide) (by decide) (by decide)⟩
 
-/-- Each fallback adds 180 cost units. -/
+/-- Each fallback adds 180 block cost units. -/
 def zeroCopyCapacity (f : Nat) : Nat := (7476734 - 180 * f) / 20352
 
 theorem zeroCopyCostLimit (n f : Nat) :

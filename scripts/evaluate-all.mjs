@@ -7,7 +7,7 @@
  * a dozen shell commands or manage UTF-16 redirection quirks on Windows.
  *
  * Modes:
- *   --quick   (default) Pure Node.js checks (~35-45s, requires only Node 22+):
+ *   --quick   (default) Pure Node.js checks (~40-70s, requires only Node 22+):
  *             Rule B SDK (111 negatives, 9/9 classical dialects, Scheme 101 recovery),
  *             10-address HD parity, Pure-JS SLH-DSA SDK (4/4 ACVP, 8/8 spend vectors,
  *             31 builder guards, FIPS 205 `mod 15` workload oracle (10/10 fixtures),

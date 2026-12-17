@@ -29,7 +29,8 @@
  *   3. Emergency post-arming Q-Day recovery (Layer 1 Lanes 1, 2, optional 3, 4).
  *   4. Post-migration steady-state PQ spending throughput and mixed-traffic
  *      block-capacity headroom (Legacy P2PK vs Layer 0 vs Layer 2 `0xBA` vs
- *      experimental `SHRINCS` vs promoted zero-fork `W_v2` / Variant B / Airlock),
+ *      experimental `SHRINCS` vs promoted zero-fork `W_v2` / Variant B / Airlock /
+ *      Wave 4 `W_1shot-C` / `W_Kshot-C` / Burn-On-Expire),
  *      including the exact `CandidateGenerator` full-block law (fee + emission txs).
  *
  * Usage:
@@ -235,6 +236,56 @@ export const STEADY_STATE_PROFILES = Object.freeze([
     utxosPerTx: 1,
     basis: "Measured (ergo-6.0.8.jar; promoted-hardened-608.log C_solo_erg_only)",
     notes: "0 SLH-DSA sig during the crisis; watchtower push to the owner's own Pure PQ vault.",
+  },
+  // Wave 4 zero-fork profiles (W_1shot-C, W_Kshot-C, Burn-On-Expire), measured on unmodified ergo-6.0.8.jar
+  // + sigma-rust@e8689340 (wave4-promoted-608.log fe928868; wave4-burn-and-zerojoin-608.log be27b3b6)
+  {
+    id: "layer0-w1shot-c-p2mr",
+    label: "Layer 0 W_1shot-C Blake2b 528 B (138 B P2MR, S=320, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 1_365,
+    nodeCost: 19_866,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar + sigma-rust@e8689340; wave4-promoted-608.log fe928868; 334 assembled CandGen tx/blk)",
+    notes: "0 B EC key at rest; 528 B R*-folded WOTS+C Leaf 0 + Variant C SLH-DSA Leaf 1 fallback; requires strict local burn-before-sign discipline; 334 real CandGen tx/blk (356 at 0 res).",
+  },
+  {
+    id: "layer0-w1shot-c-inline",
+    label: "Layer 0 W_1shot-C Blake2b 528 B (Inline P2S, S=320, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 729,
+    nodeCost: 18_188,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar + sigma-rust@e8689340; wave4-promoted-608.log fe928868; 361 assembled CandGen tx/blk)",
+    notes: "Inline 668 B P2S (711 B resting box, < 1,717 B ergo#2251); 0 B AST on spend wire; 361 real CandGen tx/blk (385 at 0 res).",
+  },
+  {
+    id: "layer0-wkshot-c-h10-p2mr",
+    label: "Layer 0 Zero-Fork SHRINCS W_Kshot-C h=10 (1,024 spends, 138 B P2MR, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 1_726,
+    nodeCost: 20_761,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar + sigma-rust@e8689340; wave4-promoted-608.log fe928868; 321 assembled CandGen tx/blk)",
+    notes: "1,024 fast reusable-address PQ spends (21.8 ms h=10 keygen, promoted wave4-promoted-608 timing) + Variant C SLH-DSA Leaf 1 stateless fallback; requires monotonic NV state; 321 real CandGen tx/blk (342 at 0 res).",
+  },
+  {
+    id: "layer0-burn-on-expire-reveal",
+    label: "Layer 0 Burn-On-Expire Reveal (32 B witness, 138 B P2MR, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 883,
+    nodeCost: 14_727,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar + sigma-rust@e8689340 102/102; wave4-burn-and-zerojoin-608.log be27b3b6; 434 assembled CandGen tx/blk)",
+    notes: "2-phase bonded commit-reveal (k=30 maturity, T_expire=2,160 irreversible burn to 64 B V_slhdsa_only, B_grief=max(20 ERG, 1%)); 434 real CandGen reveals/blk (467 inline).",
   },
 ]);
 
@@ -935,6 +986,10 @@ export function formatMarkdownReport(report) {
   );
   lines.push(
     `- **Lane 4 (Unenrolled CEX omnibus declining drip \`D(v)\`):** \`Gate.io\` largest box (\`${e100.lane4DecliningDrip.gateLargestBoxErg.toLocaleString("en-US")} ERG\`) takes **\`${e100.lane4DecliningDrip.gatePeriods.toLocaleString("en-US")}\` periods (\`~${e100.lane4DecliningDrip.gateYears} years\`)**; \`KuCoin\` Rank #2 convex first-period ceiling is **\`<= ${e100.lane4DecliningDrip.kucoinFirstPeriodConvexCeilingErg.toLocaleString("en-US")} ERG\` (\`${e100.lane4DecliningDrip.kucoinFirstPeriodConvexCeilingPct}%\`)**.`
+  );
+  lines.push("");
+  lines.push(
+    "**Mixed-cost fallback parity (Lean 4.24.0, `formal/Wave4Theorems.lean`):** Machine-checked mixed-cost fallback parity theorems (`zeroForkFallbackParity` at `118/344 = 34.30%` P2MR, `nativeFallbackParity` at `131/381 = 34.38%` modeled Native) show that shrinking a stateless fallback from `7,856 B` (`0xBA`, `8,106 B` tx) to `2,754 B` (`3,020 B` / `3,004 B` tx) yields zero extra tx/blk below `34.3%` fallback traffic; the `1,365 B` P2MR mix first differs at `119` fallbacks (`343` vs `344` tx/blk). Both results rest on two assumptions: (a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost) for both fallback sizes, so a cheaper compact verifier would add capacity; (b) the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1 (`9,499 B`, `~81k-82k` JIT, cost-bound at `~88-90` tx/blk), where a single fallback already lowers the P2MR mixed maximum from `334` to `331`."
   );
   return lines.join("\n");
 }

@@ -3,6 +3,7 @@ import Lean.Meta.Eqns
 import Lean.Util.CollectAxioms
 import Stub
 import Wave2Theorems
+import Wave4Theorems
 
 #print axioms Slh.checkedOfBounds
 #print axioms Slh.addSafe
@@ -125,6 +126,50 @@ import Wave2Theorems
 #print axioms Slh.variantCByteStepDivRem
 #print axioms Slh.p6OptionC3DutyCycle
 
+#print axioms Slh.wotsCSpernerAntichain
+#print axioms Slh.wotsCStrictIncreaseExists
+#print axioms Slh.wotsCConstantVerifierSteps
+#print axioms Slh.wotsCVerifierSteps32
+#print axioms Slh.wotsCWordsExact
+#print axioms Slh.wotsCSumsSucc
+#print axioms Slh.wotsCSumsLength
+#print axioms Slh.wotsCSumsBound
+#print axioms Slh.wotsCWeightSplit
+#print axioms Slh.wotsCWeightDigit
+#print axioms Slh.wotsCWeightPower
+#print axioms Slh.wotsCCountExact
+#print axioms Slh.wotsCCountTotal
+#print axioms Slh.wotsCSumsReverse
+#print axioms Slh.wotsCCountSymmetry
+#print axioms Slh.wotsCCountSucc
+#print axioms Slh.wotsCCounts32
+#print axioms Slh.wotsCCountMirror32
+#print axioms Slh.wotsCTrials240
+#print axioms Slh.wotsCTrials280
+#print axioms Slh.wotsCTrials300
+#print axioms Slh.wotsCTrials320
+#print axioms Slh.wotsCEntropy320
+#print axioms Slh.guardStepMono
+#print axioms Slh.skipDeltaBound
+#print axioms Slh.guardTraceBounded
+#print axioms Slh.guardTraceNoDuplicateLeaf
+#print axioms Slh.fastCostLimits
+#print axioms Slh.zeroForkFixedThreshold
+#print axioms Slh.nativeFixedThreshold
+#print axioms Slh.zeroForkCostLimit
+#print axioms Slh.nativeCostLimit
+#print axioms Slh.maximumAtCostLimit
+#print axioms Slh.zeroForkUniformParity
+#print axioms Slh.nativeUniformParity
+#print axioms Slh.zeroForkFallbackParity
+#print axioms Slh.nativeFallbackParity
+#print axioms Slh.fallbackBoundaryCapacities
+#print axioms Slh.revealAndExpireDisjoint
+#print axioms Slh.slhDsaOnlyAbsorbing
+#print axioms Slh.slhDsaOnlyIrreversible
+#print axioms Slh.burnOnExpirePrincipalGain
+#print axioms Slh.burnOnExpireReachable
+
 open Lean
 
 run_cmd do
@@ -133,7 +178,7 @@ run_cmd do
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut count := 0
   for moduleName in [`Prim, `Gen, `Proof, `Layout, `Wots, `Chain, `CoreGen, `Assembly, `Paths, `Verifier,
-      `Vault, `PolicyGen, `Policy, `StubGen, `Stub, `Wave2Theorems] do
+      `Vault, `PolicyGen, `Policy, `StubGen, `Stub, `Wave2Theorems, `Wave4Theorems] do
     let some index := env.getModuleIdx? moduleName | throwError "Missing module {moduleName}"
     for info in env.header.moduleData[index.toNat]!.constants do
       if let .axiomInfo decl := info then
@@ -145,7 +190,11 @@ run_cmd do
         let constructorLemma := match decl.name with
           | .str parent suffix => env.isConstructor parent && ["sizeOf_spec", "inj", "injEq"].contains suffix
           | _ => false
-        unless constructorLemma || decl.name.isInternal || (Meta.declFromEqLikeName env decl.name).isSome do
+        -- Lean generates these recursion theorems for the two inductive predicates.
+        -- Their dependencies are checked above, alongside every other declaration.
+        let traceRecursor := [``Slh.GuardTrace.brecOn, ``Slh.VaultTrace.brecOn].contains decl.name
+        unless constructorLemma || traceRecursor || decl.name.isInternal ||
+            (Meta.declFromEqLikeName env decl.name).isSome do
           unless lines.contains s!"#print axioms {decl.name}" do
             throwError "Missing audit entry for {decl.name}"
           count := count + 1

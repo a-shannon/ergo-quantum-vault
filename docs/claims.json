@@ -322,28 +322,33 @@
       ]
     },
     {
-      "id": "lean4-wave2-formal-theorems",
-      "value": "Lean 4.24.0 axiom audit checks 112 named theorems and 8 projections (120 entries total, including 19 new theorems in formal/Wave2Theorems.lean with zero extra axioms)",
-      "anchorTokens": ["112", "120", "19"],
+      "id": "lean4-formal-theorems-155-163",
+      "value": "Lean 4.24.0 axiom audit checks 155 named theorems and 8 projections (163 entries total, including 19 Wave 2 theorems in formal/Wave2Theorems.lean and 43 Wave 4 theorems in formal/Wave4Theorems.lean, standard axioms only); the Wave 4 mixed-cost fallback parity 118/344 (P2MR) and 131/381 (modeled Native), first differing 343 vs 344 at 119 fallbacks with 1,365 B fast spends, assumes equal 18,036 JIT fallback cost and the native 0xBA fallback, not the 9,499 B zero-fork Leaf 1",
+      "anchorTokens": ["155", "163", "43", "118/344", "131/381", "343 vs 344", "18,036", "9,499 B"],
       "tier": "lean-formal",
       "sourceArtifact": "formal/Audit.lean",
       "checks": [
-        { "file": "README.md", "substring": "`112` named Lean 4 theorems + `8` projections = `120` audited entries incl. `19` Wave 2 theorems" },
-        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`112` named Lean 4 theorems + `8` projections = `120` audited entries" },
-        { "file": "formal/REVIEW.md", "substring": "112 named theorems" },
-        { "file": "formal/README.md", "substring": "112 named theorems" }
+        { "file": "README.md", "substring": "`155` named Lean 4 theorems + `8` projections = `163` audited entries incl. `19` Wave 2 + `43` Wave 4 theorems" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`155` named Lean 4 theorems + `8` projections = `163` audited entries" },
+        { "file": "formal/REVIEW.md", "substring": "155 named theorems" },
+        { "file": "formal/REVIEW.md", "substring": "43 from [Wave4Theorems.lean]" },
+        { "file": "formal/README.md", "substring": "155 named theorems" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "(`118/344 = 34.30%` P2MR, `131/381 = 34.38%` modeled Native; first difference `343` vs `344` at `119` fallbacks with `1,365 B` fast spends)" },
+        { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "with `1,365 B` P2MR fast spends the first difference appears at `119` fallbacks (`343` vs `344` tx/blk)" },
+        { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "(a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost)" },
+        { "file": "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md", "substring": "(b) the native `0xBA` soft-fork fallback, NOT the zero-fork Leaf 1 (`9,499 B`, `~81k-82k` JIT)" }
       ]
     },
     {
-      "id": "scala-suite-totals-148-25",
-      "value": "148 ScalaTest cases across 25 suites",
-      "anchorTokens": ["148", "25"],
+      "id": "scala-suite-totals-165-27",
+      "value": "165 ScalaTest cases across 27 suites",
+      "anchorTokens": ["165", "27"],
       "tier": "scala-test",
       "sourceArtifact": "build.sbt",
       "checks": [
-        { "file": "README.md", "substring": "`148/148` Scala tests across `25` suites" },
-        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "Runs all 148 Scala tests across 25 suites" },
-        { "file": "SECURITY_AUDIT_PACK.md", "substring": "**148 / 148** ScalaTest cases passed across 25 suites" }
+        { "file": "README.md", "substring": "`165/165` Scala tests across `27` suites" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "Runs all 165 Scala tests across 27 suites" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "**165 / 165** ScalaTest cases passed across 27 suites" }
       ]
     },
     {
@@ -381,6 +386,61 @@
         { "file": "docs/WALLET-QUICKSTART-CHECKLIST.md", "substring": "`7` normal / `36` low-res" },
         { "file": "docs/WALLET-QUICKSTART-CHECKLIST.md", "substring": "9,724 B" },
         { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "192-bit `Pay2SHAddress`" }
+      ]
+    },
+    {
+      "id": "wave4-zerofork-shrincs-608",
+      "value": "ZeroForkShrincsVaults.scala verified offline on unmodified ergo-6.0.8.jar (303/303 checks, 57/57 live 6.0.3 == 6.0.7 tree parity, 170 wire txs) and sigma-rust@e8689340 (45/45 MATCH): 528 B W_1shot-C on the 138 B P2MR stub at 1,365 B / 19,866 cost / 334 real CandidateGenerator tx/blk, Direct Inline P2S 729 B / 361 tx/blk, W_Kshot-C h=10 1,726 B / 321 tx/blk; baseline Variant C Leaf 1 costs 82,295 as a single fixture versus an 81,070 pool mean",
+      "anchorTokens": ["303/303", "57/57", "170 wire txs", "45/45", "1,365 B", "19,866", "334", "729 B", "361", "1,726 B", "321", "82,295", "81,070"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkShrincsVaults.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar wave4-promoted-608.log (303/303 checks, 57/57 tree parity, 170 wire txs: 55 accept / 115 reject; LF WAVE4-PROMOTED-SHA256SUMS.txt 3e75f303, 21/21 OK) + sigma-rust@e8689340 (45/45 MATCH, strict exact-count exit gate, sigma-rust-wave4-promoted-608.log 5cd9e718)",
+      "externalEvidenceSha256": "fe9288685753e37c71c1030d513c661cdd50ab679de4a467a40bb02bda0e837b",
+      "checks": [
+        { "file": "README.md", "substring": "`303/303` `ergo-6.0.8.jar` [`fe928868...`] + `45/45` `sigma-rust@e8689340`" },
+        { "file": "README.md", "substring": "`528 B` `W_1shot-C` `1,365 B` / `334` tx/blk" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "(**`334` real CandGen**, `1,365 B`, `19,866` cost)" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "Inline P2S `729 B` / `18,188`: `439` consensus (**`361` real CandGen**)" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "(**`321` real CandGen**, `1,726 B`, `20,761` cost)" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "`303/303` checks on unmodified `ergo-6.0.8.jar` (`57/57` live `6.0.3 == 6.0.7` tree parity, `170` wire txs" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "`45/45` `MATCH` on unmodified `sigma-rust@e8689340`" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "costs `82,295` as a single fixture versus an `81,070` pool mean" }
+      ]
+    },
+    {
+      "id": "wave4-per-guard-6of10-multisig-608",
+      "value": "138 B P2MR Per-Guard R4: Coll[Int] 6-of-10 singleton multisig (h=16): 873 B resting box (893 B at maximum counters), Leaf 0 fast path 7,062 B / 47,454 cost / 149 real CandidateGenerator tx/blk, Leaf 1 6-of-10 SLH-DSA recovery and rotation on the same box with the per-guard outR5/outR4 guard: 1,832 B Leaf 1 AST, 50,070 B wire, 408,209 single-fixture cost (4A P4), 406,661 bySize packed mean, 18 tx/blk; 33 dedicated Leaf 1 negatives",
+      "anchorTokens": ["873 B", "893 B", "7,062 B", "47,454", "149", "1,832 B", "50,070 B", "408,209", "406,661", "33"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkShrincsVaults.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar wave4-promoted-608.log (303/303 checks; Family 4 Leaf 1 single fixtures 408,209 for 4A P4 / 412,495 for 4B P4; CandidateGenerator bySize packed mean 406,661 at 18 tx/blk with 500k reserve, 19 with 0 reserve; 11 standalone + 11 Family 4A + 11 Family 4B Leaf 1 negatives) + sigma-rust@e8689340 (45/45 MATCH, 5cd9e718)",
+      "externalEvidenceSha256": "fe9288685753e37c71c1030d513c661cdd50ab679de4a467a40bb02bda0e837b",
+      "checks": [
+        { "file": "README.md", "substring": "`6-of-10` Per-Guard `R4` `7,062 B` / `149` tx/blk + `50,070 B` Leaf 1" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "**`149` real CandGen** Leaf 0 (`7,062 B` / `47,454` cost)" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "(`50,070 B`; `408,209` single-fixture cost, `406,661` `bySize` packed mean)" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "(`873 B` resting box, `893 B` at maximum counters" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "uses a `1,832 B` Leaf 1 AST and a `50,070 B` spend wire" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "Leaf 1 has `33` dedicated negatives" }
+      ]
+    },
+    {
+      "id": "wave4-burn-and-zerojoin-608",
+      "value": "ZeroForkBurnAndZeroJoin.scala verified offline on unmodified ergo-6.0.8.jar (136/136 checks) and sigma-rust@e8689340 (102/102): Burn-On-Expire 32 B witness reveal 883 B / 14,727 cost / 434 real CandidateGenerator tx/blk on the 138 B P2MR stub (381 B / 467 tx/blk inline); PQ-ZeroJoin Mode J1 k_max = 58/125 publishes only the 596 B var(0) witness and binds the full ordered OUTPUTS vector (equal-denomination input-output unlinkability, k = 64 at 50,166 B / 1,166,288 cost); Mode J2 k_max = 110/117 (k = 64 at 53,558 B / 540,154 cost) publishes (outputIndex, propHash) in var(1)/var(2), exposes the input-to-output permutation [2,7,1,6,5,0,3,4], provides no input-output unlinkability and requires exact-denomination, token-free inputs; 79 pinned fixtures (76 distinct txIds)",
+      "anchorTokens": ["136/136", "102/102", "883 B", "14,727", "434", "381 B", "467", "58/125", "110/117", "50,166 B", "53,558 B", "540,154", "[2,7,1,6,5,0,3,4]", "79"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkBurnAndZeroJoin.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar wave4-burn-and-zerojoin-608.log (136/136 checks, 102/102 txs; LF SHA256SUMS.txt d4f8d4cd, 20/20 OK) + sigma-rust@e8689340 (102/102, strict exact-count exit gate)",
+      "externalEvidenceSha256": "be27b3b66fcc0d24726be1b7b3a81187e50608bdc59c488c24f741944b408384",
+      "checks": [
+        { "file": "README.md", "substring": "`136/136` `ergo-6.0.8.jar` [`be27b3b6...`] + `102/102` `sigma-rust@e8689340`" },
+        { "file": "README.md", "substring": "`Burn-On-Expire` `32 B` witness `883 B` / `434` tx/blk reveal" },
+        { "file": "README.md", "substring": "`PQ-ZeroJoin` J1 `k_max = 58/125` gives equal-denomination input-output unlinkability; J2 (`110/117`) publishes the input-to-output permutation" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "(**`434` real CandGen**, `883 B`, `14,727` cost; `381 B` / `467` inline)" },
+        { "file": "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md", "substring": "`k = 64` fits at `50,166 B` / `1,166,288` cost" },
+        { "file": "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md", "substring": "(`53,558 B` / `540,154` vs `1,166,288`)" },
+        { "file": "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md", "substring": "(`[2,7,1,6,5,0,3,4]` in the 8-party positive fixture), so J2 **DOES NOT provide input-output unlinkability**" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "The suite pins `79` oracle fixtures (`76` distinct txIds, `79` distinct `(txId, height)` pairs)" }
       ]
     }
   ]

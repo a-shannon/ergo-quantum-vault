@@ -77,14 +77,110 @@ domains. The checks apply before any narrowing could discard high bits.
 
 `Audit.lean` checks the dependencies of every declaration in `Prim`,
 `Gen`, `Proof`, `Layout`, `Wots`, `Chain`, `CoreGen`, `Assembly`, `Paths`,
-`Verifier`, `Vault`, `PolicyGen`, `Policy`, `StubGen`, `Stub` and `Wave2Theorems`.
-It rejects local axiom declarations and allows only `propext`,
-`Classical.choice` and `Quot.sound` as dependencies. The audit requires
-120 `#print axioms` entries for 112 named theorems and eight projections
-of the `Bounds` hypotheses. The theorem count includes 19 from
-[`Wave2Theorems.lean`](Wave2Theorems.lean). Internal names, generated
-equations and constructor lemmas (`sizeOf_spec`, `inj`, `injEq`) still
-undergo dependency checks even though the audit omits them from the list.
+`Verifier`, `Vault`, `PolicyGen`, `Policy`, `StubGen`, `Stub`, `Wave2Theorems`
+and `Wave4Theorems`.
+It rejects locally declared axioms and allows only `propext`,
+`Classical.choice` and `Quot.sound` as dependencies. The 163 audited entries
+cover 155 named theorems and 8 `Bounds` projections, each with an explicit
+`#print axioms` command. The theorem count includes 19 from
+[`Wave2Theorems.lean`](Wave2Theorems.lean) and 43 from
+[`Wave4Theorems.lean`](Wave4Theorems.lean). The audit also checks the
+dependencies of internal names, generated equations, constructor lemmas
+(`sizeOf_spec`, `inj`, `injEq`) and the generated `GuardTrace.brecOn` and
+`VaultTrace.brecOn` recursors without counting them as separate entries.
+
+## Wave 4 mathematical models
+
+The 43 Wave 4 theorems are standalone mathematical proofs. The module
+imports only `Std`. No automatic correspondence with deployed ErgoScript
+or runtime code follows from these proofs.
+
+For WOTS+C, distinct digit vectors with the same sum must differ in both
+directions. With 32 base-16 digits of sum `S`, verification takes `480 - S`
+chain steps. `wotsCCountExact` counts the words of sum `S` without double
+counting. The trial bounds describe expected attempts only under independent,
+uniform sampling.
+
+### Guard histories
+
+`guardTraceNoDuplicateLeaf` covers Leaf 0 histories with monotone counters
+and fixed XMSS roots. Each guard uses an index at most once in that history.
+Different guards may use the same index. The separate on-chain
+[Leaf 1 recovery rule](../src/main/scala/ergo/quantum/ZeroForkShrincsVaults.scala)
+requires `outR5(g) != inR5(g)` or `outR4(g) >= inR4(g)` for every guard `g`.
+This prevents a counter rollback from reusing a WOTS leaf under an unchanged
+key. A reset requires rotation to a fresh XMSS root. The comparison checks
+only the previous key, so operators must never restore a retired one.
+
+### Mixed block capacity
+
+For a fixed number of fallbacks, `zeroForkFallbackParity` and
+`nativeFallbackParity` maximize the total transaction count under the cost
+and size limits. Shrinking the fallback adds zero transactions per block
+through the shares below. Two assumptions determine that result.
+
+1. Both the 8,106 B and 3,020 B fallbacks cost 18,036 block cost units per
+   transaction. A cheaper compact verifier could fit more transactions
+   before the size limit binds.
+2. Both mixes assume the native Layer 2 `0xBA` soft-fork fallback. In
+   `zeroForkFallbackParity`, only the fast path is zero-fork. The actual
+   zero-fork Leaf 1 fallback is 9,499 B at roughly 81,000-82,000 JIT units.
+   The [benchmark](../docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md) reports
+   89-90 transactions per block at a pool mean of 81,070. With a fixed cost
+   `c`, the maximum is `floor(7,476,734 / (c + 2,496))`. That gives 89 at
+   81,070 and 88 at the replay cost of 81,683. The maximum drops to 88 at
+   81,513, so 88 transactions fit across the full 81,000-82,000 range.
+   One Leaf 1 fallback lowers the P2MR mixed maximum from 334 to 331.
+
+| Fast path | Last equal maximum (fallbacks/total) | First difference (8,106 B vs compact) |
+| --- | --- | --- |
+| P2MR | 118/344 (34.30%) | 119 fallbacks, 343 vs 344 transactions |
+| Native | 131/381 (34.38%) | 132 fallbacks, 378 vs 381 transactions |
+
+| Transaction | Wire size | Block cost per transaction and source |
+| --- | --- | --- |
+| P2MR fast path | 1,365 B with a 138 B P2MR stub and 528 B `R*`-folded WOTS+C signature | 19,866. The offline `F2_P_p2mr_leaf0_Blake2b_S320` replay measured both values on unmodified `ergo-6.0.8.jar`. |
+| Native fast path | 814 B = 548 B + 266 B (signature plus one-input, two-output overhead) | The token-free [Option A `UXMSS ctr=0` row](../docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md) in section 5 projects 16,636 = 13,003 + 33 + 3,600 (base, digest wrapper and verifier). |
+| Native `0xBA` fallback | 8,106 B = 7,856 B SLH-DSA-SHA2-128s + 250 B for one input and two outputs | The [Layer 2 projection](../docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md) gives 18,036 = 13,003 base + 33 digest wrapper + 5,000 verification. |
+| Hypothetical compact fallback | 3,020 B = 2,754 B signature + 266 B conservative overhead | 18,036 by assumption, to isolate the effect of size. |
+
+The compact estimate allows 16 B more overhead than `0xBA`. Both Lean proofs
+also check 3,004 B = 2,754 + 250. Both compact sizes stay strictly cost-bound
+throughout the feasible range. The cutoffs remain 118/344 and 131/381 because
+only the 8,106 B fallback pushes the cost-limited block past `maxBlockSize`.
+
+The [budget inputs](../scripts/ergo-pq-migration-simulator.mjs) use mainnet
+epoch height 1,934,336 (8,001,091 cost units and 1,271,009 B) and the 6.0.8
+miner's 500,000-unit reserve. The block assembly replay measured 14,059 units
+and 424 B for emission, plus 10,298 units and 2,496 per user transaction for
+fee collection. That leaves 7,476,734 units before per-transaction charges.
+Lean uses inclusive limits and omits fee-collection bytes. Using the miner's
+strict comparisons gives the same [cutoffs](REVIEW.md#check-the-capacity-cutoffs)
+for these inputs.
+
+At a uniform charge of 16,636 plus 2,496 for fee collection, the Native
+maximum is 390 transactions. With 8,106 B fallbacks, `nativeUniformParity`
+allows that many through 130 fallbacks by size. Charging each fallback
+18,036 instead adds 1,400 units per fallback. At 390 transactions,
+`nativeFixedThreshold` then requires `f <= 10` to stay within budget.
+
+### Burn-On-Expire
+
+In [the contract](../src/main/scala/ergo/quantum/ZeroForkBurnAndZeroJoin.scala),
+anyone can arm the vault or burn the hash-lock path at expiry without owner
+authorization. Only reveal requires the preimage `s`. The SLH-DSA fallback
+requires the owner's SLH-DSA signature. Lean models balances and timing
+without checking those witnesses.
+
+During `[armH + k, armH + tExpire)`, the model lets reveal return an unarmed
+remainder up to principal plus bond. This conservatively overestimates the
+available payout because the contract refunds the challenger's bond minus
+the fee to the proposition committed in `R6`. At expiry, burning preserves
+at least the principal if the bond covers the fee. The transition is
+permissionless, but someone must execute it.
+
+`slhDsaOnlyIrreversible` rules out rearming that single vault box once it
+enters the SLH-DSA-only state. A later SLH-DSA spend can fund a new vault box.
 
 ## Digest indices
 
@@ -403,7 +499,8 @@ Out-of-domain evaluation errors are not modeled as authorization denials.
 * `PolicyReplay` uses test-only SHA-256 and BLAKE2b-256 implementations.
   `ReplayBlake.lean` follows RFC 7693 sections 2 and 3 for unkeyed 32-byte
   output and a low 64-bit byte counter. Seven zero-filled cases cover empty
-  input and the 128- and 256-byte boundaries. Neither hash is a proof axiom.
+  input and the 128- and 256-byte boundaries. Neither hash enters the proofs
+  as an assumption about a specific implementation.
 
 ### If Schnorr provides no protection
 

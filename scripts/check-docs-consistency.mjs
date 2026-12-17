@@ -18,7 +18,12 @@
  *     11-block contiguous anchor heights (`#1,940,080..#1,940,090`), recomputed class/template nanoERG,
  *     per-class sums, and `cohortCoveragePct`, plus zero P2PK/hex/Base58 disclosure in notes.
  *  7. `docs/claims.json` hardcoded evidence-tier allowlist and required claim IDs, non-circular source checks,
- *     and `anchorTokens` consistency binding each claim `value` to its document `checks[].substring`.
+ *     and `anchorTokens` consistency binding each claim `value` to its document `checks[].substring`;
+ *     every `externalEvidenceSha256` must be pinned in hardcoded `REQUIRED_CLAIM_SHA256` (an unpinned digest fails).
+ *  8. `formal/Audit.lean` live `#print axioms` count (with every entry distinct) and its README/REVIEW/architecture mirrors.
+ *  9. Wave 4 anchors: SHRINCS Section 8.3 `1,365 B` / `343` vs `344` parity boundary and Lean scope,
+ *     Layer 3 Section 3.1 Mode J1 `k_max = 58` and Mode J2 non-unlinkability, and "unaudited" qualifiers
+ *     in `README.md` and `docs/MAINTAINER-DECISION-BRIEF.md`.
  *
  * Usage:
  *   node scripts/check-docs-consistency.mjs [--scala-tests <N>] [--rule-b-negatives <M>]
@@ -309,8 +314,9 @@ const maintainerBriefText = readDoc("docs/MAINTAINER-DECISION-BRIEF.md");
 const walletQuickstartText = readDoc("docs/WALLET-QUICKSTART-CHECKLIST.md");
 
 const readmeLines = readmeText.split(/\r?\n/).length;
-if (readmeLines > 100) {
-  errors.push(`README.md exceeds concise front-door budget (${readmeLines} > 100 lines)`);
+const README_MAX_LINES = 86;
+if (readmeLines > README_MAX_LINES) {
+  errors.push(`README.md exceeds concise front-door budget (${readmeLines} > ${README_MAX_LINES} lines)`);
 }
 for (const reqLink of [
   "docs/PQ-MIGRATION-ARCHITECTURE.md",
@@ -900,11 +906,14 @@ const REQUIRED_CLAIM_TIERS = {
   "ergo2251-hardfork-and-var126-softfork": "offline-6.0.8",
   "m1-three-vectors-608": "offline-6.0.8",
   "l2-0xbb-proveslhdsa-softfork": "proposed",
-  "lean4-wave2-formal-theorems": "lean-formal",
-  "scala-suite-totals-148-25": "scala-test",
+  "lean4-formal-theorems-155-163": "lean-formal",
+  "scala-suite-totals-165-27": "scala-test",
   "wallet-sdk-guards-and-scorecard": "node-test",
   "fips205-compression-counts": "node-test",
   "wallet-eip19-qr-and-p2sh-guard": "modeled",
+  "wave4-zerofork-shrincs-608": "offline-6.0.8",
+  "wave4-per-guard-6of10-multisig-608": "offline-6.0.8",
+  "wave4-burn-and-zerojoin-608": "offline-6.0.8",
 };
 const REQUIRED_CLAIM_SHA256 = {
   "candidate-generator-p2pk-real-cap": "267727ad036898ba2cf15d05452a9c400b8c38b3b6595304d3dfde12a855e850",
@@ -918,6 +927,9 @@ const REQUIRED_CLAIM_SHA256 = {
   "ergo2251-hardfork-and-var126-softfork": "30d62124435b0ebd1233504ec8f85c55d77ed61915ddf84a8e9d32cf7c615677",
   "m1-three-vectors-608": "1541ed53885ee9c0bc7ec2fb7e21e06a18e4f5e592066cf9c7f2303c357ea3cc",
   "l2-0xbb-proveslhdsa-softfork": "4318b7b4b997f09a874e7d53a62a06bad38d278cc6a9a94bb9befd7ac895760f",
+  "wave4-zerofork-shrincs-608": "fe9288685753e37c71c1030d513c661cdd50ab679de4a467a40bb02bda0e837b",
+  "wave4-per-guard-6of10-multisig-608": "fe9288685753e37c71c1030d513c661cdd50ab679de4a467a40bb02bda0e837b",
+  "wave4-burn-and-zerojoin-608": "be27b3b66fcc0d24726be1b7b3a81187e50608bdc59c488c24f741944b408384",
 };
 const REQUIRED_CLAIM_IDS = Object.keys(REQUIRED_CLAIM_TIERS);
 const stripMdTicks = (s) => s.replace(/`/g, "");
@@ -991,9 +1003,10 @@ if (!fs.existsSync(claimsPath)) {
           );
         }
       } else if (claim.externalEvidenceSha256 !== undefined) {
-        if (typeof claim.externalEvidenceSha256 !== "string" || !/^[0-9a-f]{64}$/.test(claim.externalEvidenceSha256)) {
-          errors.push(`docs/claims.json claim '${claim.id}' externalEvidenceSha256 must be exact 64-hex`);
-        }
+        // Fail closed: a digest without a hardcoded pin (for example after deleting the pin) is unverifiable
+        errors.push(
+          `docs/claims.json claim '${claim.id}' declares externalEvidenceSha256 '${claim.externalEvidenceSha256}' but has no hardcoded REQUIRED_CLAIM_SHA256 pin`
+        );
       }
       if (!Array.isArray(claim.anchorTokens) || claim.anchorTokens.length === 0) {
         errors.push(`docs/claims.json claim '${claim.id}' must define non-empty anchorTokens`);
@@ -1071,9 +1084,16 @@ if (!fs.existsSync(auditLeanPath)) {
     .filter((l) => l.startsWith("#print axioms "));
   const liveAuditEntries = auditLines.length;
   const liveNamedTheorems = liveAuditEntries - 8;
-  if (liveAuditEntries !== 120 || liveNamedTheorems !== 112) {
+  const seenAuditEntries = new Set();
+  for (const entry of auditLines) {
+    if (seenAuditEntries.has(entry)) {
+      errors.push(`formal/Audit.lean duplicate #print axioms entry '${entry}' (every audited entry must be distinct)`);
+    }
+    seenAuditEntries.add(entry);
+  }
+  if (liveAuditEntries !== 163 || liveNamedTheorems !== 155) {
     errors.push(
-      `formal/Audit.lean expected 120 #print axioms entries (112 named theorems + 8 projections), found ${liveAuditEntries}`
+      `formal/Audit.lean expected 163 #print axioms entries (155 named theorems + 8 projections), found ${liveAuditEntries}`
     );
   }
   const formalReviewText = readDoc("formal/REVIEW.md");
@@ -1089,6 +1109,95 @@ if (!fs.existsSync(auditLeanPath)) {
   if (!readmeText.includes(`\`${liveNamedTheorems}\` named Lean 4 theorems + \`8\` projections = \`${liveAuditEntries}\` audited entries`)) {
     errors.push(`README.md: Lean theorem count drifted from formal/Audit.lean (${liveNamedTheorems}/${liveAuditEntries})`);
   }
+  if (!archText.includes(`(\`${liveNamedTheorems}\` named theorems + \`8\` projections = \`${liveAuditEntries}\` audited entries`)) {
+    errors.push(`docs/PQ-MIGRATION-ARCHITECTURE.md: Lean count drifted from formal/Audit.lean (expected ${liveNamedTheorems} named theorems / ${liveAuditEntries} entries)`);
+  }
+}
+
+// 9. Wave 4 anchors (SHRINCS Section 8.3 parity boundary + Lean scope, Layer 3 J1/J2, "unaudited" qualifiers)
+function markdownSection(text, headingPrefix) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => l.startsWith(headingPrefix));
+  if (start < 0) return null;
+  const level = /^#+/.exec(lines[start])[0].length;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    const h = /^(#+)\s/.exec(lines[i]);
+    if (h && h[1].length <= level) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
+const wave4Anchors = [
+  {
+    file: "docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md",
+    heading: "### 8.3 ",
+    required: [
+      "| **`W_1shot-C` (`528 B` Blake2b `S=320`, `138 B` P2MR L0)** | `181 B` | **`1,365 B`** | **`19,866`** |",
+      "with `1,365 B` P2MR fast spends the first difference appears at `119` fallbacks (`343` vs `344` tx/blk)",
+      "(a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost)",
+      "(b) the native `0xBA` soft-fork fallback, NOT the zero-fork Leaf 1 (`9,499 B`",
+      "Lean does not prove any EU-CMA or QROM security bound",
+      "prioritize finalized NIST FIPS 205 `0xBA`/`0xBB` alongside the zero-fork `W_1shot-C`/`W_Kshot-C` references once externally audited",
+      "about 2.6 ZEC at activation",
+    ],
+    forbidden: ["**zero bits** of EU-CMA/QROM loss", "`342` vs `344`", "already delivering", "production-viable", "ship finalized NIST", "~2.64 ZEC"],
+  },
+  {
+    file: "docs/LAYER3-COMPOSABLE-PRIVACY-BOUNDARY.md",
+    heading: "### 3.1 ",
+    required: [
+      "`k_max = 58` under `application.conf` (`1,000,000` cost",
+      "each input publishes only `var(0)` (the `596 B` `W_16shot` witness) and binds the entire ordered `OUTPUTS` vector",
+      "so J2 **DOES NOT provide input-output unlinkability**",
+      "J2 signers **MUST supply exact-denomination, token-free inputs**",
+      "offline-tested, unaudited zero-fork references",
+    ],
+    forbidden: ["work on unmodified `ergo-6.0.8.jar` today"],
+  },
+  {
+    file: "README.md",
+    heading: null,
+    required: [
+      "deployable-without-fork, **offline-tested, unaudited** **`ZeroForkPqShortcuts`**",
+      "(`Burn-On-Expire` + `PQ-ZeroJoin`), also offline-tested, unaudited.",
+      "- **Wave 4 Zero-Fork Contracts (offline-tested, unaudited, no live Mainnet tx yet):**",
+    ],
+    forbidden: [],
+  },
+  {
+    file: "docs/MAINTAINER-DECISION-BRIEF.md",
+    heading: null,
+    required: [
+      "Deployable-without-fork, **offline-tested, unaudited** shortcuts",
+      "Wave 4 adds two more **offline-tested, unaudited** zero-fork contracts",
+      "for offline-tested, unaudited contracts;",
+    ],
+    forbidden: [],
+  },
+];
+let wave4AnchorsChecked = 0;
+for (const spec of wave4Anchors) {
+  const full = readDoc(spec.file);
+  const scope = spec.heading ? markdownSection(full, spec.heading) : full;
+  if (scope === null) {
+    errors.push(`${spec.file}: missing section heading '${spec.heading}'`);
+    continue;
+  }
+  for (const req of spec.required) {
+    wave4AnchorsChecked += 1;
+    if (!scope.includes(req)) {
+      errors.push(`${spec.file}${spec.heading ? ` (${spec.heading.trim()})` : ""}: missing required Wave 4 anchor '${req}'`);
+    }
+  }
+  for (const bad of spec.forbidden) {
+    wave4AnchorsChecked += 1;
+    if (scope.includes(bad)) {
+      errors.push(`${spec.file}${spec.heading ? ` (${spec.heading.trim()})` : ""}: forbidden stale Wave 4 wording '${bad}'`);
+    }
+  }
 }
 
 if (errors.length > 0) {
@@ -1098,5 +1207,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `DOCS_CONSISTENCY_CHECK=PASS (trackedTextFiles=${trackedTextFiles.length} mdFiles=${allMd.length} linksChecked=${linksChecked} explorerTxChecked=${explorerTxChecked} scalaSuites=${suiteCount} scalaTests=${[...foundScalaCounts][0]} ruleBNegatives=${[...foundRuleBCounts][0]} readmeLines=${readmeLines} censusV2Contracts=${censusV2Contracts} claims=${claimsChecked} claimChecks=${claimChecksPassed})`
+  `DOCS_CONSISTENCY_CHECK=PASS (trackedTextFiles=${trackedTextFiles.length} mdFiles=${allMd.length} linksChecked=${linksChecked} explorerTxChecked=${explorerTxChecked} scalaSuites=${suiteCount} scalaTests=${[...foundScalaCounts][0]} ruleBNegatives=${[...foundRuleBCounts][0]} readmeLines=${readmeLines} censusV2Contracts=${censusV2Contracts} claims=${claimsChecked} claimChecks=${claimChecksPassed} wave4Anchors=${wave4AnchorsChecked})`
 );

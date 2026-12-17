@@ -11,7 +11,8 @@
  *      Layer 0 Hybrid `70`, SHRINCS `263` / `94`, size-bound profiles unchanged (`16`, `156`).
  *   2c. Exact `ergo-6.0.8.jar` `CandidateGenerator.collectTxs` full-block law (fee tx `10,298 + 2,496 * k`, emission
  *      tx `14,059` / `424 B`, strict limits): Legacy P2PK `470`, profiles (b) `107`, (c) `59`, (e) `458`, no-reserve
- *      `501`, Variant B Hoisted `86`, plus the 4 promoted zero-fork profiles (`439`, `86`, `7` x `260`, `419`).
+ *      `501`, Variant B Hoisted `86`, the 4 promoted zero-fork profiles (`439`, `86`, `7` x `260`, `419`), plus the
+ *      4 Wave 4 zero-fork profiles (`334`, `361`, `321`, `434`) and Lean 4.24.0 mixed-cost fallback parity note.
  *   2d. Dynamic parameter-voting envelope (`+10%` in `10` epochs / `14.2 d`, `2x` in `70` epochs / `71,680` blocks
  *      / `~99.6 d`), measured `reg01` saturation floor (`W_max = 46`) as additive enrollment fields.
  *   3. Proactive migration invariants, monotonicity across shares (`0.10..1.00`) & UTXOs (`1..65`),
@@ -129,6 +130,10 @@ check("candidate-generator-cost-reserve-exact", () => {
     "layer0-slhdsa-variant-b-hoisted": [95, 89],
     "layer0-p2mr-v2-crossaddr-batch": [8, 7],
     "layer0-quantum-airlock-solo": [521, 488],
+    "layer0-w1shot-c-p2mr": [402, 377],
+    "layer0-w1shot-c-inline": [439, 412],
+    "layer0-wkshot-c-h10-p2mr": [385, 361],
+    "layer0-burn-on-expire-reveal": [543, 509],
   };
   assert.equal(report.steadyState.length, Object.keys(expected).length);
   for (const s of report.steadyState) {
@@ -231,6 +236,10 @@ check("candidate-generator-full-block-law-exact", () => {
     "layer0-slhdsa-variant-b-hoisted": 86,
     "layer0-p2mr-v2-crossaddr-batch": 7,
     "layer0-quantum-airlock-solo": 419,
+    "layer0-w1shot-c-p2mr": 334,
+    "layer0-w1shot-c-inline": 361,
+    "layer0-wkshot-c-h10-p2mr": 321,
+    "layer0-burn-on-expire-reveal": 434,
   };
   assert.equal(report.steadyState.length, Object.keys(expectedCandidate).length);
   assert.equal(report.steadyState.length, STEADY_STATE_PROFILES.length);
@@ -270,6 +279,76 @@ check("candidate-generator-full-block-law-exact", () => {
   assert.equal(xa.utxosPerBlockAt100PctCandidate, 1_820);
   const al = byId.get("layer0-quantum-airlock-solo");
   assert.deepEqual([al.txBytes, al.nodeCost, al.utxosPerTx], [635, 15_348, 1]);
+
+  assert.ok(byId.get("layer0-wkshot-c-h10-p2mr").notes.includes("(21.8 ms h=10 keygen, promoted wave4-promoted-608 timing)"), "W_Kshot-C h=10 keygen must cite the promoted 21.8 ms timing");
+  for (const w4 of ["layer0-w1shot-c-p2mr", "layer0-w1shot-c-inline", "layer0-wkshot-c-h10-p2mr"]) {
+    assert.ok(byId.get(w4).basis.includes("wave4-promoted-608.log fe928868"), `${w4} basis must cite refreshed wave4-promoted-608.log fe928868`);
+  }
+  // Wave 4 zero-fork profiles pinned to wave4-promoted-608.log (fe928868) & wave4-burn-and-zerojoin-608.log (be27b3b6)
+  const wave4Expected = [
+    {
+      id: "layer0-w1shot-c-p2mr",
+      label: "Layer 0 W_1shot-C Blake2b 528 B (138 B P2MR, S=320, offline-tested, unaudited)",
+      txBytes: 1_365,
+      nodeCost: 19_866,
+      ceiling: 402,
+      afterReserve: 377,
+      candGen: 334,
+      candGenNoReserve: 356,
+    },
+    {
+      id: "layer0-w1shot-c-inline",
+      label: "Layer 0 W_1shot-C Blake2b 528 B (Inline P2S, S=320, offline-tested, unaudited)",
+      txBytes: 729,
+      nodeCost: 18_188,
+      ceiling: 439,
+      afterReserve: 412,
+      candGen: 361,
+      candGenNoReserve: 385,
+    },
+    {
+      id: "layer0-wkshot-c-h10-p2mr",
+      label: "Layer 0 Zero-Fork SHRINCS W_Kshot-C h=10 (1,024 spends, 138 B P2MR, offline-tested, unaudited)",
+      txBytes: 1_726,
+      nodeCost: 20_761,
+      ceiling: 385,
+      afterReserve: 361,
+      candGen: 321,
+      candGenNoReserve: 342,
+    },
+    {
+      id: "layer0-burn-on-expire-reveal",
+      label: "Layer 0 Burn-On-Expire Reveal (32 B witness, 138 B P2MR, offline-tested, unaudited)",
+      txBytes: 883,
+      nodeCost: 14_727,
+      ceiling: 543,
+      afterReserve: 509,
+      candGen: 434,
+      candGenNoReserve: 463,
+    },
+  ];
+  for (const w of wave4Expected) {
+    const p = byId.get(w.id);
+    assert.ok(p, `Missing Wave 4 profile: ${w.id}`);
+    assert.equal(p.label, w.label);
+    assert.ok(p.label.includes("offline-tested, unaudited"), `${w.id} label must include offline-tested, unaudited`);
+    assert.deepEqual(
+      [p.layer, p.forkRequired, p.quantumSafe, p.txBytes, p.nodeCost, p.utxosPerTx],
+      ["Layer 0", "None (v3 offline-tested, unaudited)", true, w.txBytes, w.nodeCost, 1]
+    );
+    assert.equal(p.at100PctBlock.txPerBlock, w.ceiling, `${w.id} consensus ceiling`);
+    assert.equal(p.at100PctBlock.bottleneck, "cost", `${w.id} bottleneck`);
+    assert.equal(p.at100PctBlock.effectiveTxPerBlockAfterReserve, w.afterReserve, `${w.id} after 500k reserve`);
+    assert.equal(p.effectiveCandidateTxPerBlock, w.candGen, `${w.id} real CandGen`);
+    assert.equal(
+      computeBlockCapacity(w.txBytes, w.nodeCost, 1.0, paramsNoReserve).effectiveCandidateTxPerBlock,
+      w.candGenNoReserve,
+      `${w.id} CandGen at 0 reserve`
+    );
+    assert.ok(w.candGen * (w.nodeCost + 2_496) + 10_298 + 14_059 < 7_501_091, `${w.id} CandGen N fits`);
+    assert.ok((w.candGen + 1) * (w.nodeCost + 2_496) + 10_298 + 14_059 >= 7_501_091, `${w.id} CandGen N+1 overflows`);
+  }
+
   for (const s of report.steadyState) {
     assert.ok(s.nodeCost < P.maxTransactionCostMainnet, `${s.id} under the 4.9M Mainnet tx cost`);
   }
@@ -282,6 +361,10 @@ check("candidate-generator-full-block-law-exact", () => {
   assert.ok(md.includes("| Selected Batch `W_max = 46` (45..48) (Writes/Blk, Blocks) |"), "Markdown must use Selected Batch W_max = 46 (45..48) header");
   assert.ok(md.includes("| Layer 0 Variant B Hoisted SLH-DSA (64 B stub, 1in/2out, offline-tested, unaudited) | 9,760 B | 83,536 | 89 | 95 | cost |"));
   assert.ok(/Variant B Hoisted[^\n]*\| 86 \|\n/.test(md), "Markdown Variant B row must end with 86");
+  assert.ok(/\| Layer 0 W_1shot-C Blake2b 528 B \(138 B P2MR, S=320, offline-tested, unaudited\) \| 1,365 B \| 19,866 \| 377 \| 402 \| cost \| [\d,]+ \| [\d.]+% \| 334 \|/.test(md), "Markdown W_1shot-C P2MR row must match");
+  assert.ok(/\| Layer 0 W_1shot-C Blake2b 528 B \(Inline P2S, S=320, offline-tested, unaudited\) \| 729 B \| 18,188 \| 412 \| 439 \| cost \| [\d,]+ \| [\d.]+% \| 361 \|/.test(md), "Markdown W_1shot-C Inline row must match");
+  assert.ok(/\| Layer 0 Zero-Fork SHRINCS W_Kshot-C h=10 \(1,024 spends, 138 B P2MR, offline-tested, unaudited\) \| 1,726 B \| 20,761 \| 361 \| 385 \| cost \| [\d,]+ \| [\d.]+% \| 321 \|/.test(md), "Markdown W_Kshot-C h=10 row must match");
+  assert.ok(/\| Layer 0 Burn-On-Expire Reveal \(32 B witness, 138 B P2MR, offline-tested, unaudited\) \| 883 B \| 14,727 \| 509 \| 543 \| cost \| [\d,]+ \| [\d.]+% \| 434 \|/.test(md), "Markdown Burn-On-Expire Reveal row must match");
   for (const mustHave of [
     "CandidateGenerator.collectTxs",
     "`10,298 + 2,496`",
@@ -295,8 +378,21 @@ check("candidate-generator-full-block-law-exact", () => {
     "pre-positioning tool, not a crisis lever",
     'mempoolSorting = "random"',
     "`FeePerByte` and `FeePerCycle`",
+    "Lean 4.24.0",
+    "formal/Wave4Theorems.lean",
+    "`118/344 = 34.30%`",
+    "`131/381 = 34.38%`",
+    "`7,856 B`",
+    "`2,754 B`",
+    "zero extra tx/blk below `34.3%` fallback traffic",
+    "`131/381 = 34.38%` modeled Native",
+    "(`0xBA`, `8,106 B` tx) to `2,754 B` (`3,020 B` / `3,004 B` tx)",
+    "the `1,365 B` P2MR mix first differs at `119` fallbacks (`343` vs `344` tx/blk)",
+    "(a) equal per-tx verification cost (`18,036` JIT, the projected `0xBA` cost) for both fallback sizes",
+    "(b) the native `0xBA` soft-fork fallback, not the zero-fork Leaf 1 (`9,499 B`, `~81k-82k` JIT, cost-bound at `~88-90` tx/blk)",
+    "lowers the P2MR mixed maximum from `334` to `331`",
   ]) {
-    assert.ok(md.includes(mustHave), `Markdown candidate/voting note missing: ${mustHave}`);
+    assert.ok(md.includes(mustHave), `Markdown candidate/voting/wave4 note missing: ${mustHave}`);
   }
   const jsonReport = JSON.parse(JSON.stringify(report));
   assert.equal(jsonReport.mainnetParams.collectFeesPerTxCost, 2_496);
@@ -521,7 +617,7 @@ check("interactive-html-executable-1440-parity", () => {
   assert.ok(!html.includes(".innerHTML"), "HTML must not use dynamic innerHTML");
   assert.ok(!/[\u2013\u2014]/.test(html), "HTML must not contain em/en dashes");
   assert.ok(!html.includes("64 (L2) / 131 (L0)"), "HTML must not claim unmodeled 64/131 Lane 1 blocks");
-  for (const mustHave of ["1,931,740", "145,091", "1,271,009", "8,001,091", "52,896", "145.8", "40,608.35", "156", "664", "8,209", "Optimistic Pre-AVL Upper Bound", "24,576 B", "26,560", "After 500k Reserve (Tx/Blk)", "Consensus Ceiling (Tx/Blk)", "CandidateGenerator.scala:750-769", "7,501,091", "8,001,091 - 500,000", "candidateGeneratorCostReserve: 500000", "effectiveBlockCostAfterReserve: 7501091", "<code>559</code> vs <code>596</code>", "<code>71</code> vs <code>76</code>", "<code>70</code> vs <code>75</code>", "not a consensus rule", "Real Candidate (Fee+Emis) (Tx/Blk)", "CandidateGenerator.collectTxs", "<code>470</code> tx/blk", "<code>86</code>", "<code>maxTransactionCost = 4,900,000</code>", "<code>+1%/epoch</code>", "<code>14.2 d</code>", "<code>~99.6 d</code>", "<code>71,680</code>", "not a crisis lever", "mempoolSorting = \"random\"", "13,520 entries", "W_max = 46", "31 with 1,000 markers", "24 with 26,560 markers"]) {
+  for (const mustHave of ["1,931,740", "145,091", "1,271,009", "8,001,091", "52,896", "145.8", "40,608.35", "156", "664", "8,209", "Optimistic Pre-AVL Upper Bound", "24,576 B", "26,560", "After 500k Reserve (Tx/Blk)", "Consensus Ceiling (Tx/Blk)", "CandidateGenerator.scala:750-769", "7,501,091", "8,001,091 - 500,000", "candidateGeneratorCostReserve: 500000", "effectiveBlockCostAfterReserve: 7501091", "<code>559</code> vs <code>596</code>", "<code>71</code> vs <code>76</code>", "<code>70</code> vs <code>75</code>", "not a consensus rule", "Real Candidate (Fee+Emis) (Tx/Blk)", "CandidateGenerator.collectTxs", "<code>470</code> tx/blk", "<code>86</code>", "<code>maxTransactionCost = 4,900,000</code>", "<code>+1%/epoch</code>", "<code>14.2 d</code>", "<code>~99.6 d</code>", "<code>71,680</code>", "not a crisis lever", "mempoolSorting = \"random\"", "13,520 entries", "W_max = 46", "31 with 1,000 markers", "24 with 26,560 markers", "Lean 4.24.0", "formal/Wave4Theorems.lean", "<code>118/344 = 34.30%</code>", "<code>131/381 = 34.38%</code>", "<code>7,856 B</code>", "<code>2,754 B</code>", "yields zero extra tx/blk below <code>34.3%</code> fallback traffic", "<code>131/381 = 34.38%</code> modeled Native", "(<code>0xBA</code>, <code>8,106 B</code> tx) to <code>2,754 B</code>", "(<code>3,020 B</code> / <code>3,004 B</code> tx)", "<code>119</code> fallbacks (<code>343</code> vs <code>344</code> tx/blk)", "(a) equal per-tx\n        verification cost (<code>18,036</code> JIT, the projected <code>0xBA</code> cost)", "(b) the native <code>0xBA</code> soft-fork fallback, not the zero-fork Leaf 1 (<code>9,499 B</code>,", "<code>~81k-82k</code> JIT, cost-bound at <code>~88-90</code> tx/blk)", "maximum from <code>334</code> to <code>331</code>"]) {
     assert.ok(html.includes(mustHave), `HTML missing expected static value: ${mustHave}`);
   }
 
@@ -576,6 +672,16 @@ check("interactive-html-executable-1440-parity", () => {
     assert.equal(h.nodeCost, STEADY_STATE_PROFILES[i].nodeCost, `HTML STEADY[${i}] nodeCost`);
     if (STEADY_STATE_PROFILES[i].forkRequired.includes("offline-tested, unaudited")) {
       assert.ok(h.label.includes("offline-tested, unaudited"), `HTML STEADY[${i}] must preserve offline-tested, unaudited qualifier`);
+    }
+    if (
+      [
+        "layer0-w1shot-c-p2mr",
+        "layer0-w1shot-c-inline",
+        "layer0-wkshot-c-h10-p2mr",
+        "layer0-burn-on-expire-reveal",
+      ].includes(STEADY_STATE_PROFILES[i].id)
+    ) {
+      assert.equal(h.label, STEADY_STATE_PROFILES[i].label, `HTML STEADY[${i}] Wave 4 exact label parity`);
     }
   });
 
@@ -710,6 +816,17 @@ check("interactive-html-executable-1440-parity", () => {
           const vbIdx = report.steadyState.findIndex((s) => s.id === "layer0-slhdsa-variant-b-hoisted");
           const vbCells = els.steadyBody.children[vbIdx].children.map((c) => c.textContent);
           assert.deepEqual([vbCells[3], vbCells[7], vbCells[8]], ["95", "89", "86"]);
+          // Wave 4 zero-fork rows: exact [ceiling, afterReserve, realCandGen] at every selector combo
+          for (const [id, want] of [
+            ["layer0-w1shot-c-p2mr", ["402", "377", "334"]],
+            ["layer0-w1shot-c-inline", ["439", "412", "361"]],
+            ["layer0-wkshot-c-h10-p2mr", ["385", "361", "321"]],
+            ["layer0-burn-on-expire-reveal", ["543", "509", "434"]],
+          ]) {
+            const idx = report.steadyState.findIndex((s) => s.id === id);
+            const cells = els.steadyBody.children[idx].children.map((c) => c.textContent);
+            assert.deepEqual([cells[3], cells[7], cells[8]], want, `HTML ${id} row parity`);
+          }
           htmlCombosChecked += 1;
         }
       }

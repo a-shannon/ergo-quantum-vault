@@ -207,6 +207,19 @@
         <code>mempoolSorting = "random"</code> makes one startup draw between <code>FeePerByte</code> and
         <code>FeePerCycle</code>, kept for the node's lifetime.
       </div>
+      <div class="kpi-sub">
+        <strong>Mixed-cost fallback parity (Lean 4.24.0, <code>formal/Wave4Theorems.lean</code>):</strong>
+        Machine-checked mixed-cost fallback parity theorems (<code>zeroForkFallbackParity</code> at
+        <code>118/344 = 34.30%</code> P2MR, <code>nativeFallbackParity</code> at <code>131/381 = 34.38%</code> modeled Native)
+        show that shrinking a stateless fallback from <code>7,856 B</code> (<code>0xBA</code>, <code>8,106 B</code> tx) to <code>2,754 B</code>
+        (<code>3,020 B</code> / <code>3,004 B</code> tx)
+        yields zero extra tx/blk below <code>34.3%</code> fallback traffic; the <code>1,365 B</code> P2MR mix first differs at
+        <code>119</code> fallbacks (<code>343</code> vs <code>344</code> tx/blk). Both results rest on two assumptions: (a) equal per-tx
+        verification cost (<code>18,036</code> JIT, the projected <code>0xBA</code> cost) for both fallback sizes, so a cheaper compact
+        verifier would add capacity; (b) the native <code>0xBA</code> soft-fork fallback, not the zero-fork Leaf 1 (<code>9,499 B</code>,
+        <code>~81k-82k</code> JIT, cost-bound at <code>~88-90</code> tx/blk), where a single fallback already lowers the P2MR mixed
+        maximum from <code>334</code> to <code>331</code>.
+      </div>
     </div>
 
     <h2>Emergency Reference Bounds (If Unmigrated at Q-Day Under Layer 1 Rev 5)</h2>
@@ -313,7 +326,11 @@
         { label: "Layer 0 W_v2 Single-Copy P2MR-PQ (Peacetime Leaf 0, offline-tested, unaudited)", txBytes: 364, nodeCost: 14524 },
         { label: "Layer 0 Variant B Hoisted SLH-DSA (64 B stub, offline-tested, unaudited)", txBytes: 9760, nodeCost: 83536 },
         { label: "Layer 0 W_v2 Cross-Address Sweep (260 addrs, <= 1M cost, offline-tested, unaudited)", txBytes: 39202, nodeCost: 998409 },
-        { label: "Layer 0 Quantum Airlock Solo Evacuation (offline-tested, unaudited)", txBytes: 635, nodeCost: 15348 }
+        { label: "Layer 0 Quantum Airlock Solo Evacuation (offline-tested, unaudited)", txBytes: 635, nodeCost: 15348 },
+        { label: "Layer 0 W_1shot-C Blake2b 528 B (138 B P2MR, S=320, offline-tested, unaudited)", txBytes: 1365, nodeCost: 19866 },
+        { label: "Layer 0 W_1shot-C Blake2b 528 B (Inline P2S, S=320, offline-tested, unaudited)", txBytes: 729, nodeCost: 18188 },
+        { label: "Layer 0 Zero-Fork SHRINCS W_Kshot-C h=10 (1,024 spends, 138 B P2MR, offline-tested, unaudited)", txBytes: 1726, nodeCost: 20761 },
+        { label: "Layer 0 Burn-On-Expire Reveal (32 B witness, 138 B P2MR, offline-tested, unaudited)", txBytes: 883, nodeCost: 14727 }
       ];
 
       function cap(txBytes, nodeCost, share) {

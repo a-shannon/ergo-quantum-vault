@@ -6,7 +6,14 @@
  *   1. Exact Block #1,931,740 census ingestion (`145,091` P2PK addrs, `77,810,269.12 ERG`, `9,922` whales).
  *   2. Exact steady-state block capacities & bottlenecks (Legacy P2PK `596`, Layer 0 Pure `76`,
  *      Layer 0 Hybrid `75`, Layer 0 Mode 2 `40`-UTXO batch `16` = `640` UTXOs/blk, Layer 2 Native `0xBA`
- *      `156`, SHRINCS `280` / `101`).
+ *      `156`, SHRINCS `280` / `101`), plus the reference miner's `500,000` cost reserve
+ *      (`CandidateGenerator.scala:750-769`, `7,501,091` effective): Legacy P2PK `559`, Layer 0 Pure `71`,
+ *      Layer 0 Hybrid `70`, SHRINCS `263` / `94`, size-bound profiles unchanged (`16`, `156`).
+ *   2c. Exact `ergo-6.0.8.jar` `CandidateGenerator.collectTxs` full-block law (fee tx `10,298 + 2,496 * k`, emission
+ *      tx `14,059` / `424 B`, strict limits): Legacy P2PK `470`, profiles (b) `107`, (c) `59`, (e) `458`, no-reserve
+ *      `501`, Variant B Hoisted `86`, plus the 4 promoted zero-fork profiles (`439`, `86`, `7` x `260`, `419`).
+ *   2d. Dynamic parameter-voting envelope (`+10%` in `10` epochs / `14.2 d`, `2x` in `70` epochs / `71,680` blocks
+ *      / `~99.6 d`), measured `reg01` saturation floor (`W_max = 46`) as additive enrollment fields.
  *   3. Proactive migration invariants, monotonicity across shares (`0.10..1.00`) & UTXOs (`1..65`),
  *      multi-chunk min headroom (`65` UTXOs @ `95%` -> `5.02%`), exact nanoERG totals, and custom fee heading.
  *   4. Peacetime Layer 1 `0x01` enrollment `64` writes/blk cap and strict zero-capacity fail-closed behavior (`1%` share).
@@ -26,12 +33,14 @@ import { fileURLToPath } from "node:url";
 import {
   ERGO_MAINNET_PARAMS,
   buildCohorts,
+  STEADY_STATE_PROFILES,
   buildFullSimulationReport,
   computeBlockCapacity,
   formatMarkdownReport,
   loadMainnetCensus,
   simulateEmergencyLanes,
   simulateLayer1PeacetimeEnrollment,
+  simulateParamVotingEnvelope,
   simulateProactiveMigration,
 } from "./ergo-pq-migration-simulator.mjs";
 
@@ -82,6 +91,264 @@ check("steady-state-capacities-exact", () => {
 
   assert.equal(byId.get("experimental-shrincs-leaf0").at100PctBlock.txPerBlock, 280);
   assert.equal(byId.get("experimental-shrincs-stateless").at100PctBlock.txPerBlock, 101);
+});
+
+// 2b. Reference-miner cost reserve (ergo-6.0.8.jar CandidateGenerator.scala:750-769): exact 500,000 math,
+//     additive to the consensus-ceiling fields above (which must stay unchanged)
+check("candidate-generator-cost-reserve-exact", () => {
+  assert.equal(ERGO_MAINNET_PARAMS.maxBlockCost, 8_001_091);
+  assert.equal(ERGO_MAINNET_PARAMS.candidateGeneratorCostReserve, 500_000);
+  assert.equal(ERGO_MAINNET_PARAMS.effectiveBlockCostAfterReserve, 7_501_091);
+  assert.equal(
+    ERGO_MAINNET_PARAMS.effectiveBlockCostAfterReserve,
+    ERGO_MAINNET_PARAMS.maxBlockCost - ERGO_MAINNET_PARAMS.candidateGeneratorCostReserve
+  );
+
+  // Legacy P2PK 1in/2out (13,406 cost): 596 at the consensus ceiling vs 559 after the reserve
+  const p2pk = computeBlockCapacity(253, 13_406, 1.0);
+  assert.equal(p2pk.txPerBlock, 596);
+  assert.equal(p2pk.maxByCost, 596);
+  assert.equal(p2pk.effectiveTxPerBlockAfterReserve, 559);
+  assert.equal(p2pk.maxByCostAfterReserve, 559);
+  assert.equal(p2pk.bottleneckAfterReserve, "cost");
+  assert.equal(Math.floor(8_001_091 / 13_406), 596);
+  assert.equal(Math.floor(7_501_091 / 13_406), 559);
+  assert.ok(559 * 13_406 <= 7_501_091 && 560 * 13_406 > 7_501_091, "559 is the last P2PK tx fitting 7,501,091");
+  assert.ok(596 * 13_406 <= 8_001_091 && 597 * 13_406 > 8_001_091, "596 is the last P2PK tx fitting 8,001,091");
+
+  // Every steady-state profile: [consensus ceiling, after 500k reserve] at 100% block
+  const expected = {
+    "legacy-p2pk-schnorr": [596, 559],
+    "layer0-slhdsa-pure-1in": [76, 71],
+    "layer0-slhdsa-hybrid-mode0": [75, 70],
+    "layer0-slhdsa-pure-batch40": [16, 16], // size-bound: reserve does not bind
+    "layer2-native-0xba": [156, 156], // size-bound: reserve does not bind
+    "experimental-shrincs-leaf0": [280, 263],
+    "experimental-shrincs-stateless": [101, 94],
+    "layer0-p2mr-v2-leaf0": [550, 516],
+    "layer0-slhdsa-variant-b-hoisted": [95, 89],
+    "layer0-p2mr-v2-crossaddr-batch": [8, 7],
+    "layer0-quantum-airlock-solo": [521, 488],
+  };
+  assert.equal(report.steadyState.length, Object.keys(expected).length);
+  for (const s of report.steadyState) {
+    const [ceiling, afterReserve] = expected[s.id];
+    assert.equal(s.at100PctBlock.txPerBlock, ceiling, `${s.id} consensus ceiling`);
+    assert.equal(s.at100PctBlock.effectiveTxPerBlockAfterReserve, afterReserve, `${s.id} after reserve`);
+    assert.equal(s.effectiveTxPerBlockAfterReserve, afterReserve, `${s.id} report field`);
+    assert.equal(s.utxosPerBlockAt100PctAfterReserve, afterReserve * s.utxosPerTx);
+    // Independent recomputation of the documented formula
+    const byCost = Math.floor((8_001_091 - 500_000) / s.nodeCost);
+    const bySize = Math.floor(1_271_009 / s.txBytes);
+    assert.equal(afterReserve, Math.min(bySize, byCost), `${s.id} formula`);
+    for (let pct = 5; pct <= 100; pct += 5) {
+      const c = computeBlockCapacity(s.txBytes, s.nodeCost, pct / 100);
+      assert.ok(c.effectiveTxPerBlockAfterReserve <= c.txPerBlock, `${s.id} @ ${pct}%: reserve can only lower capacity`);
+      assert.equal(
+        c.effectiveTxPerBlockAfterReserve,
+        Math.min(c.maxBySize, Math.floor(((8_001_091 - 500_000) * (pct / 100)) / s.nodeCost)),
+        `${s.id} @ ${pct}%: share-scaled formula`
+      );
+    }
+  }
+  assert.equal(report.steadyState.find((s) => s.id === "layer0-slhdsa-pure-batch40").utxosPerBlockAt100PctAfterReserve, 640);
+
+  // 25% share spot values and custom params without a reserve (falls back to the consensus ceiling)
+  const p2pk25 = computeBlockCapacity(253, 13_406, 0.25);
+  assert.equal(p2pk25.txPerBlock, 149);
+  assert.equal(p2pk25.effectiveTxPerBlockAfterReserve, 139);
+  const { candidateGeneratorCostReserve: _noReserve, ...paramsNoReserve } = ERGO_MAINNET_PARAMS;
+  const noReserve = computeBlockCapacity(253, 13_406, 1.0, paramsNoReserve);
+  assert.equal(noReserve.effectiveTxPerBlockAfterReserve, 596);
+  assert.equal(noReserve.txPerBlock, 596);
+
+  // Markdown steady-state table shows both columns, the exact P2PK row and the explanatory note
+  const md = formatMarkdownReport(report);
+  assert.ok(md.includes("| After 500k Reserve (Tx/Blk, 100%) | Consensus Ceiling (Tx/Blk, 100%) |"), "Markdown must show both capacity columns");
+  assert.ok(md.includes("| Legacy P2PK Schnorr (Baseline) | 253 B | 13,406 | 559 | 596 | cost |"), "Markdown P2PK row must read 559 after reserve vs 596 ceiling");
+  assert.ok(md.includes("| Layer 0 Pure SLH-DSA (64 B stub, 1in/2out) | 9,724 B | 104,400 | 71 | 76 | cost |"), "Markdown Layer 0 Pure row must read 71 vs 76");
+  assert.ok(md.includes("| Layer 0 Hybrid SLH-DSA Mode 0 (64 B stub, 1in/2out) | 9,919 B | 106,569 | 70 | 75 | cost |"), "Markdown Layer 0 Hybrid row must read 70 vs 75");
+  for (const mustHave of ["CandidateGenerator.scala:750-769", "`7,501,091`", "`8,001,091 - 500,000`", "not a consensus rule"]) {
+    assert.ok(md.includes(mustHave), `Markdown reserve note missing: ${mustHave}`);
+  }
+  const jsonReport = JSON.parse(JSON.stringify(report));
+  assert.equal(jsonReport.mainnetParams.candidateGeneratorCostReserve, 500_000);
+  assert.equal(jsonReport.mainnetParams.effectiveBlockCostAfterReserve, 7_501_091);
+});
+
+// 2c. Exact CandidateGenerator.collectTxs full-block law (candidate-block-assembly-608.log): the reserved budget also
+//     pays the emission tx (14,059 / 424 B) and the fee-collection tx (10,298 + 2,496 per user tx), strict limits
+check("candidate-generator-full-block-law-exact", () => {
+  const P = ERGO_MAINNET_PARAMS;
+  assert.equal(P.collectFeesBaseCost, 10_298);
+  assert.equal(P.collectFeesPerTxCost, 2_496);
+  assert.equal(P.collectEmissionCost, 14_059);
+  assert.equal(P.collectEmissionTxBytes, 424);
+  assert.equal(P.maxTransactionCostMainnet, 4_900_000);
+  assert.equal(P.maxTransactionCostBaseDefault, 1_000_000);
+  assert.equal(P.paramVotingStepPct, 1);
+  assert.equal(P.paramVotingEpochBlocks, 1_024);
+  assert.equal(P.paramVotingDoubleEpochs, 70);
+  assert.equal(P.reg01MaxWritesAt145kEmptyRegMiner, 46);
+  // Measured fee-collection tx costs reproduce the linear law exactly (k = 1, 2, 3, 10, 50)
+  for (const [k, cost] of [[1, 12_794], [2, 15_290], [3, 17_786], [10, 35_258], [50, 135_098]]) {
+    assert.equal(P.collectFeesBaseCost + P.collectFeesPerTxCost * k, cost, `fee tx cost k=${k}`);
+  }
+
+  // Legacy P2PK: 470 real candidate vs 559 reserve-only vs 596 consensus ceiling
+  const p2pk = computeBlockCapacity(253, 13_406, 1.0);
+  assert.equal(p2pk.effectiveCandidateTxPerBlock, 470);
+  assert.equal(p2pk.fullCandByCost, 470);
+  assert.equal(p2pk.fullCandBySize, 5_022);
+  assert.equal(p2pk.bottleneckCandidate, "cost");
+  assert.equal(p2pk.effectiveTxPerBlockAfterReserve, 559, "reserve-only field unchanged");
+  assert.equal(p2pk.txPerBlock, 596, "consensus ceiling unchanged");
+  // Measured block 470: user 6,300,820 + fee tx 1,183,418 + emission 14,059 = 7,498,297 < 7,501,091; 471 overflows
+  assert.equal(470 * 13_406 + 10_298 + 2_496 * 470 + 14_059, 7_498_297);
+  assert.ok(471 * 13_406 + 10_298 + 2_496 * 471 + 14_059 >= 7_501_091, "N + 1 = 471 must break the strict cost limit");
+
+  // Other collectTxs fixtures from the log (closed form == measured, emission = yes, reserve = 500,000)
+  assert.equal(computeBlockCapacity(1_992, 66_796, 1.0).effectiveCandidateTxPerBlock, 107); // (b) 20-in consolidation
+  assert.equal(computeBlockCapacity(3_792, 122_996, 1.0).effectiveCandidateTxPerBlock, 59); // (c) 40-in consolidation
+  assert.equal(computeBlockCapacity(329, 13_797, 1.0).effectiveCandidateTxPerBlock, 458); // (e) P2MR-PQ leaf 0
+  // Reserve 0 ceiling (collectTxs with the full 8,001,091): 501 for plain P2PK
+  const { candidateGeneratorCostReserve: _r, ...paramsNoReserve } = P;
+  assert.equal(computeBlockCapacity(253, 13_406, 1.0, paramsNoReserve).effectiveCandidateTxPerBlock, 501);
+  // Params without the collect* keys fall back to the reserve-only cost division (minus the strict 1)
+  const { collectFeesBaseCost: _a, collectFeesPerTxCost: _b, collectEmissionCost: _c, collectEmissionTxBytes: _d, ...legacyParams } = P;
+  assert.equal(computeBlockCapacity(253, 13_406, 1.0, legacyParams).effectiveCandidateTxPerBlock, 559);
+
+  // Every steady-state profile at 100% block
+  const expectedCandidate = {
+    "legacy-p2pk-schnorr": 470,
+    "layer0-slhdsa-pure-1in": 69,
+    "layer0-slhdsa-hybrid-mode0": 68,
+    "layer0-slhdsa-pure-batch40": 16, // size-bound
+    "layer2-native-0xba": 156, // size-bound
+    "experimental-shrincs-leaf0": 241,
+    "experimental-shrincs-stateless": 91,
+    "layer0-p2mr-v2-leaf0": 439,
+    "layer0-slhdsa-variant-b-hoisted": 86,
+    "layer0-p2mr-v2-crossaddr-batch": 7,
+    "layer0-quantum-airlock-solo": 419,
+  };
+  assert.equal(report.steadyState.length, Object.keys(expectedCandidate).length);
+  assert.equal(report.steadyState.length, STEADY_STATE_PROFILES.length);
+  for (const s of report.steadyState) {
+    const want = expectedCandidate[s.id];
+    assert.equal(s.effectiveCandidateTxPerBlock, want, `${s.id} real candidate`);
+    assert.equal(s.at100PctBlock.effectiveCandidateTxPerBlock, want, `${s.id} capacity field`);
+    assert.equal(s.utxosPerBlockAt100PctCandidate, want * s.utxosPerTx, `${s.id} candidate UTXOs/blk`);
+    assert.ok(want <= s.at100PctBlock.effectiveTxPerBlockAfterReserve, `${s.id}: fee + emission can only lower capacity`);
+    // Independent recomputation of the documented closed form
+    const byCost = Math.floor((8_001_091 - 500_000 - 1 - 10_298 - 14_059) / (s.nodeCost + 2_496));
+    const bySize = Math.floor((1_271_009 - 1 - 424) / s.txBytes);
+    assert.equal(want, Math.min(byCost, bySize), `${s.id} closed form`);
+    // The chosen N must satisfy the strict cost limit, N + 1 must not (cost-bound) or be size-blocked
+    assert.ok(want * (s.nodeCost + 2_496) + 10_298 + 14_059 < 7_501_091, `${s.id} N fits`);
+    // Size sanity including a conservative fee-tx byte bound (<= 100 + 35 B per collected fee box)
+    assert.ok(want * s.txBytes + 424 + 100 + 35 * want < 1_271_009, `${s.id} N fits by size with fee tx bytes`);
+    // Share scaling: floor(fullBlock * share), never above the reserve-only value at the same share
+    for (let pct = 5; pct <= 100; pct += 5) {
+      const c = computeBlockCapacity(s.txBytes, s.nodeCost, pct / 100);
+      assert.equal(c.effectiveCandidateTxPerBlock, Math.floor(want * (pct / 100)), `${s.id} @ ${pct}%`);
+      assert.ok(c.effectiveCandidateTxPerBlock <= c.effectiveTxPerBlockAfterReserve + 1, `${s.id} @ ${pct}% bounded`);
+    }
+  }
+
+  // Promoted zero-fork profiles pinned to promoted-hardened-608.log
+  const byId = new Map(report.steadyState.map((s) => [s.id, s]));
+  const v2 = byId.get("layer0-p2mr-v2-leaf0");
+  assert.deepEqual([v2.txBytes, v2.nodeCost, v2.utxosPerTx, v2.forkRequired], [364, 14_524, 1, "None (v3 offline-tested, unaudited)"]);
+  const vb = byId.get("layer0-slhdsa-variant-b-hoisted");
+  assert.deepEqual([vb.txBytes, vb.nodeCost, vb.utxosPerTx], [9_760, 83_536, 1]);
+  assert.equal(byId.get("layer0-slhdsa-pure-1in").nodeCost - vb.nodeCost, 20_864, "Variant B saves 20,864 vs 104,400");
+  const xa = byId.get("layer0-p2mr-v2-crossaddr-batch");
+  assert.deepEqual([xa.txBytes, xa.nodeCost, xa.utxosPerTx], [39_202, 998_409, 260]);
+  assert.ok(xa.nodeCost < P.maxTransactionCostBaseDefault, "cross-address sweep stays under the 1,000,000 base cost");
+  assert.ok(xa.txBytes <= P.maxP2pRelayTxBytes);
+  assert.equal(xa.utxosPerBlockAt100PctCandidate, 1_820);
+  const al = byId.get("layer0-quantum-airlock-solo");
+  assert.deepEqual([al.txBytes, al.nodeCost, al.utxosPerTx], [635, 15_348, 1]);
+  for (const s of report.steadyState) {
+    assert.ok(s.nodeCost < P.maxTransactionCostMainnet, `${s.id} under the 4.9M Mainnet tx cost`);
+  }
+
+  // Markdown: new column appended last, exact rows, note text
+  const md = formatMarkdownReport(report);
+  assert.ok(md.includes("| Free Cost % @ 25% | Real Candidate (Fee+Emis) (Tx/Blk, 100%) |"), "Markdown must append the Real Candidate column");
+  assert.ok(md.includes("| Legacy P2PK Schnorr (Baseline) | 253 B | 13,406 | 559 | 596 | cost |"));
+  assert.ok(/\| Legacy P2PK Schnorr \(Baseline\) \| 253 B \| 13,406 \| 559 \| 596 \| cost \| [\d,]+ \| [\d.]+% \| 470 \|/.test(md), "Markdown P2PK row must end with 470");
+  assert.ok(md.includes("| Selected Batch `W_max = 46` (45..48) (Writes/Blk, Blocks) |"), "Markdown must use Selected Batch W_max = 46 (45..48) header");
+  assert.ok(md.includes("| Layer 0 Variant B Hoisted SLH-DSA (64 B stub, 1in/2out, offline-tested, unaudited) | 9,760 B | 83,536 | 89 | 95 | cost |"));
+  assert.ok(/Variant B Hoisted[^\n]*\| 86 \|\n/.test(md), "Markdown Variant B row must end with 86");
+  for (const mustHave of [
+    "CandidateGenerator.collectTxs",
+    "`10,298 + 2,496`",
+    "`14,059`",
+    "**`470`**",
+    "`maxTransactionCost = 4,900,000`",
+    "`1,000,000`",
+    "`+1%/epoch`",
+    "`+10%` in `10` epochs (`14.2 d`)",
+    "`70` epochs (`71,680` blocks, `~99.6 d`)",
+    "pre-positioning tool, not a crisis lever",
+    'mempoolSorting = "random"',
+    "`FeePerByte` and `FeePerCycle`",
+  ]) {
+    assert.ok(md.includes(mustHave), `Markdown candidate/voting note missing: ${mustHave}`);
+  }
+  const jsonReport = JSON.parse(JSON.stringify(report));
+  assert.equal(jsonReport.mainnetParams.collectFeesPerTxCost, 2_496);
+  assert.equal(jsonReport.mempoolSorting, "random");
+});
+
+// 2d. Dynamic parameter-voting envelope (Parameters.updateParams) and measured reg01 saturation floor
+check("param-voting-envelope-and-reg01-floor", () => {
+  const pv = simulateParamVotingEnvelope();
+  assert.deepEqual(report.paramVotingEnvelope, pv);
+  assert.equal(pv.plus10Pct.epochs, 10);
+  assert.equal(pv.plus10Pct.blocks, 10_240);
+  assert.equal(pv.plus10Pct.days, 14.2);
+  assert.equal(pv.double.epochs, ERGO_MAINNET_PARAMS.paramVotingDoubleEpochs);
+  assert.equal(pv.double.blocks, 71_680);
+  assert.equal(pv.double.days, 99.6);
+  assert.equal(pv.double.valueReached, 16_056_250, "log: 70 epochs -> 16,056,250");
+  // Independent replay of the log anchors: first step +80,010; 7 epochs -> 8,578,250; 23 epochs -> 10,058,664
+  let v = 8_001_091;
+  const reached = {};
+  for (let e = 1; e <= 70; e += 1) {
+    v += Math.floor(v / 100);
+    reached[e] = v;
+  }
+  assert.equal(reached[1], 8_081_101);
+  assert.equal(reached[7], 8_578_250);
+  assert.ok(reached[6] < 8_500_000);
+  assert.equal(reached[23], 10_058_664);
+  assert.ok(reached[22] < 10_000_000);
+  assert.equal(reached[70], 16_056_250);
+  assert.ok(reached[69] < 16_002_182);
+
+  // reg01 measured floor: additive fields, existing optimistic 64-write fields unchanged
+  const full = simulateLayer1PeacetimeEnrollment({ cohort: cohorts.all, blockShare: 1.0 });
+  assert.equal(full.enrollmentsPerBlock, 64);
+  assert.equal(full.blocks, 2_268);
+  assert.equal(full.measuredReg01WmaxAt145kEmptyRegMiner, 46);
+  assert.equal(full.measuredReg01WritesPerBlock, 46);
+  assert.equal(full.measuredReg01Blocks, 3_155);
+  assert.equal(full.measuredReg01Days, 4.38);
+  const whalesQ = simulateLayer1PeacetimeEnrollment({ cohort: cohorts.whales9922, blockShare: 0.25 });
+  assert.equal(whalesQ.measuredReg01WritesPerBlock, 11);
+  assert.equal(whalesQ.measuredReg01Blocks, 902);
+  const { reg01MaxWritesAt145kEmptyRegMiner: _w, ...noReg01 } = ERGO_MAINNET_PARAMS;
+  const legacy = simulateLayer1PeacetimeEnrollment({ cohort: cohorts.all, blockShare: 1.0, params: noReg01 });
+  assert.equal(legacy.measuredReg01WritesPerBlock, null);
+  assert.equal(legacy.measuredReg01Blocks, null);
+  assert.equal(legacy.enrollmentsPerBlock, 64);
+  const md = formatMarkdownReport(report);
+  for (const mustHave of ["`13,520` entries", "`W_max = 46`", "`31` with `1,000`", "`24` with `26,560`", "| 46 (3,155 blks) |"]) {
+    assert.ok(md.includes(mustHave), `Markdown reg01 note missing: ${mustHave}`);
+  }
 });
 
 // 3. Proactive migration invariants, monotonicity across shares & UTXO counts, and headroom conservation
@@ -254,12 +521,63 @@ check("interactive-html-executable-1440-parity", () => {
   assert.ok(!html.includes(".innerHTML"), "HTML must not use dynamic innerHTML");
   assert.ok(!/[\u2013\u2014]/.test(html), "HTML must not contain em/en dashes");
   assert.ok(!html.includes("64 (L2) / 131 (L0)"), "HTML must not claim unmodeled 64/131 Lane 1 blocks");
-  for (const mustHave of ["1,931,740", "145,091", "1,271,009", "8,001,091", "52,896", "145.8", "40,608.35", "156", "664", "8,209", "Optimistic Pre-AVL Upper Bound", "24,576 B", "26,560"]) {
+  for (const mustHave of ["1,931,740", "145,091", "1,271,009", "8,001,091", "52,896", "145.8", "40,608.35", "156", "664", "8,209", "Optimistic Pre-AVL Upper Bound", "24,576 B", "26,560", "After 500k Reserve (Tx/Blk)", "Consensus Ceiling (Tx/Blk)", "CandidateGenerator.scala:750-769", "7,501,091", "8,001,091 - 500,000", "candidateGeneratorCostReserve: 500000", "effectiveBlockCostAfterReserve: 7501091", "<code>559</code> vs <code>596</code>", "<code>71</code> vs <code>76</code>", "<code>70</code> vs <code>75</code>", "not a consensus rule", "Real Candidate (Fee+Emis) (Tx/Blk)", "CandidateGenerator.collectTxs", "<code>470</code> tx/blk", "<code>86</code>", "<code>maxTransactionCost = 4,900,000</code>", "<code>+1%/epoch</code>", "<code>14.2 d</code>", "<code>~99.6 d</code>", "<code>71,680</code>", "not a crisis lever", "mempoolSorting = \"random\"", "13,520 entries", "W_max = 46", "31 with 1,000 markers", "24 with 26,560 markers"]) {
     assert.ok(html.includes(mustHave), `HTML missing expected static value: ${mustHave}`);
   }
 
   const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);
   assert.ok(scriptMatch, "Missing inline <script> in docs/migration-simulator.html");
+
+  // PARAMS mirror: every HTML key must equal the CLI value; every CandidateGenerator/voting/reg01 key must be mirrored
+  const paramsMatch = /var PARAMS = (\{[\s\S]*?\});/.exec(scriptMatch[1]);
+  assert.ok(paramsMatch, "Missing PARAMS object in HTML script");
+  const htmlParams = vm.runInNewContext(`(${paramsMatch[1]})`);
+  for (const [k, v] of Object.entries(htmlParams)) {
+    assert.equal(v, ERGO_MAINNET_PARAMS[k], `HTML PARAMS.${k} must mirror the CLI value`);
+  }
+  for (const k of ["collectFeesBaseCost", "collectFeesPerTxCost", "collectEmissionCost", "collectEmissionTxBytes", "maxTransactionCostMainnet", "maxTransactionCostBaseDefault", "paramVotingStepPct", "paramVotingEpochBlocks", "paramVotingDoubleEpochs", "reg01MaxWritesAt145kEmptyRegMiner", "candidateGeneratorCostReserve", "maxBlockCost", "maxBlockSizeBytes"]) {
+    assert.ok(Object.hasOwn(htmlParams, k), `HTML PARAMS missing ${k}`);
+  }
+  // Boundary differential: run the HTML cap() itself against the CLI on exact-divisor inputs where dropping the
+  // strict "- 1" (correctLimits needs total < limit) would change the integer result
+  const capMatch = /function cap\(txBytes, nodeCost, share\) \{[\s\S]*?\n      \}\n/.exec(scriptMatch[1]);
+  assert.ok(capMatch, "Missing cap() in HTML script");
+  const htmlCap = vm.runInNewContext(`var PARAMS = ${paramsMatch[1]};\n${capMatch[0]}\ncap;`, { Math, Number });
+  const costNumer = 8_001_091 - 500_000 - 10_298 - 14_059; // 7,476,734 before the strict - 1
+  const sizeNumer = 1_271_009 - 424; // 1,270,585 before the strict - 1
+  const costDivisors = [];
+  for (let d = 2_497; d <= 200_000; d += 1) if (costNumer % d === 0) costDivisors.push(d);
+  const sizeDivisors = [];
+  for (let d = 100; d <= 98_304; d += 1) if (sizeNumer % d === 0) sizeDivisors.push(d);
+  assert.ok(costDivisors.length > 0 && sizeDivisors.length > 0, "boundary divisors must exist");
+  let boundaryCases = 0;
+  for (const d of costDivisors) {
+    const nodeCost = d - 2_496;
+    const cli = computeBlockCapacity(100, nodeCost, 1.0);
+    assert.equal(cli.fullCandByCost, costNumer / d - 1, `strict cost limit at nodeCost=${nodeCost}`);
+    assert.equal(htmlCap(100, nodeCost, 1.0).effectiveCandidateTxPerBlock, cli.effectiveCandidateTxPerBlock, `HTML cap() cost boundary ${nodeCost}`);
+    boundaryCases += 1;
+  }
+  for (const txBytes of sizeDivisors) {
+    const cli = computeBlockCapacity(txBytes, 1, 1.0);
+    assert.equal(cli.fullCandBySize, sizeNumer / txBytes - 1, `strict size limit at txBytes=${txBytes}`);
+    assert.equal(htmlCap(txBytes, 1, 1.0).effectiveCandidateTxPerBlock, cli.effectiveCandidateTxPerBlock, `HTML cap() size boundary ${txBytes}`);
+    boundaryCases += 1;
+  }
+  assert.ok(boundaryCases >= 2);
+
+  // STEADY mirror: same order, bytes and cost as STEADY_STATE_PROFILES
+  const steadyMatch = /var STEADY = (\[[\s\S]*?\]);/.exec(scriptMatch[1]);
+  assert.ok(steadyMatch, "Missing STEADY array in HTML script");
+  const htmlSteady = vm.runInNewContext(`(${steadyMatch[1]})`);
+  assert.equal(htmlSteady.length, STEADY_STATE_PROFILES.length);
+  htmlSteady.forEach((h, i) => {
+    assert.equal(h.txBytes, STEADY_STATE_PROFILES[i].txBytes, `HTML STEADY[${i}] txBytes`);
+    assert.equal(h.nodeCost, STEADY_STATE_PROFILES[i].nodeCost, `HTML STEADY[${i}] nodeCost`);
+    if (STEADY_STATE_PROFILES[i].forkRequired.includes("offline-tested, unaudited")) {
+      assert.ok(h.label.includes("offline-tested, unaudited"), `HTML STEADY[${i}] must preserve offline-tested, unaudited qualifier`);
+    }
+  });
 
   function makeEl(id, initialVal = "") {
     return {
@@ -371,11 +689,27 @@ check("interactive-html-executable-1440-parity", () => {
             const s = report.steadyState[rIdx];
             const rowCells = els.steadyBody.children[rIdx].children.map((c) => c.textContent);
             const cSel = computeBlockCapacity(s.txBytes, s.nodeCost, share);
+            assert.equal(rowCells[0], htmlSteady[rIdx].label);
+            assert.ok(rowCells[0].length > 0);
+            assert.equal(rowCells[1], `${s.txBytes.toLocaleString("en-US")} B`);
+            assert.equal(rowCells[2], s.nodeCost.toLocaleString("en-US"));
             assert.equal(rowCells[3], String(s.at100PctBlock.txPerBlock));
             assert.equal(rowCells[4], s.at100PctBlock.bottleneck);
             assert.equal(rowCells[5], cSel.txPerDay.toLocaleString("en-US"));
             assert.equal(rowCells[6], `${cSel.remainingFreeCostPct.toFixed(2)}%`);
+            assert.equal(rowCells.length, 9);
+            assert.equal(rowCells[7], String(s.at100PctBlock.effectiveTxPerBlockAfterReserve));
+            assert.equal(rowCells[8], String(s.effectiveCandidateTxPerBlock));
           }
+          // Legacy P2PK row: 596 consensus ceiling vs 559 after the 500,000 reserve, at every selector combo
+          const p2pkCells = els.steadyBody.children[0].children.map((c) => c.textContent);
+          assert.equal(p2pkCells[3], "596");
+          assert.equal(p2pkCells[7], "559");
+          assert.equal(p2pkCells[8], "470");
+          // Variant B Hoisted row: 95 ceiling / 89 after reserve / 86 real candidate
+          const vbIdx = report.steadyState.findIndex((s) => s.id === "layer0-slhdsa-variant-b-hoisted");
+          const vbCells = els.steadyBody.children[vbIdx].children.map((c) => c.textContent);
+          assert.deepEqual([vbCells[3], vbCells[7], vbCells[8]], ["95", "89", "86"]);
           htmlCombosChecked += 1;
         }
       }

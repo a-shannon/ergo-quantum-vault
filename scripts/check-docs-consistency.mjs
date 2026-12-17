@@ -12,7 +12,13 @@
  *     `--scala-tests <N>`, Rule B negative-case count via `--rule-b-negatives <M>`, Canary #0
  *     rent window `#2,982,872`/`#2,982,873`, Hybrid block `#1,937,559`, README conciseness).
  *  5. `docs/slhdsa-spend-vectors-v1.json` pure-ASCII hygiene, `8` positive cases (`6` sig-bearing),
- *     `6` replayable negative/behavioral controls, exact `64 B` stub formula match, and zero secret fields.
+ *     `6` replayable negative/behavioral controls, exact `64 B` stub formula match, and zero secret fields,
+ *     plus `docs/upstream-sigma-rust-hybrid-cosign-bundle-v1.json` pinned commit and secret hygiene.
+ *  6. `docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json` pure-ASCII hygiene, strict recursive schema key allowlist,
+ *     11-block contiguous anchor heights (`#1,940,080..#1,940,090`), recomputed class/template nanoERG,
+ *     per-class sums, and `cohortCoveragePct`, plus zero P2PK/hex/Base58 disclosure in notes.
+ *  7. `docs/claims.json` hardcoded evidence-tier allowlist and required claim IDs, non-circular source checks,
+ *     and `anchorTokens` consistency binding each claim `value` to its document `checks[].substring`.
  *
  * Usage:
  *   node scripts/check-docs-consistency.mjs [--scala-tests <N>] [--rule-b-negatives <M>]
@@ -135,8 +141,8 @@ function listTrackedTextFiles() {
 }
 
 const trackedTextFiles = listTrackedTextFiles();
-// Include untracked docs/scripts newly created in a clean working tree before staging
-const extraDirs = ["docs", "scripts", "formal", ".github"];
+// Include untracked docs/scripts/src newly created in a clean working tree before staging
+const extraDirs = ["docs", "scripts", "formal", ".github", "src"];
 const seenPaths = new Set(trackedTextFiles.map((p) => path.resolve(p)));
 for (const top of ["README.md", "DESIGN.md", "SECURITY_AUDIT_PACK.md"]) {
   const full = path.resolve(repoRoot, top);
@@ -162,6 +168,7 @@ const forbiddenPatterns = [
   { name: "em-dash (U+2014)", re: /\u2014/ },
   { name: "en-dash (U+2013)", re: /\u2013/ },
   { name: "Windows local user path", re: /\b[A-Za-z]:(?:[/\\]|\\\\)(?:Users|Documents and Settings)(?:[/\\]|\\\\)/i },
+  { name: "Windows local drive path", re: /(?:^|[\s(`"'=]|file:\/\/)[A-Za-z]:(?:[/\\]|\\\\)[A-Za-z0-9_.-]+(?:[/\\]|\\\\)/ },
   { name: "POSIX local home path", re: /(?:^|[\s(`"'=]|file:\/\/)\/(?:Users|home)\/[A-Za-z0-9._-]+(?:\/|$|[\s)`"',;:])/ },
 ];
 
@@ -302,8 +309,8 @@ const maintainerBriefText = readDoc("docs/MAINTAINER-DECISION-BRIEF.md");
 const walletQuickstartText = readDoc("docs/WALLET-QUICKSTART-CHECKLIST.md");
 
 const readmeLines = readmeText.split(/\r?\n/).length;
-if (readmeLines > 130) {
-  errors.push(`README.md exceeds concise front-door budget (${readmeLines} > 130 lines)`);
+if (readmeLines > 100) {
+  errors.push(`README.md exceeds concise front-door budget (${readmeLines} > 100 lines)`);
 }
 for (const reqLink of [
   "docs/PQ-MIGRATION-ARCHITECTURE.md",
@@ -312,6 +319,9 @@ for (const reqLink of [
   "docs/ECOSYSTEM-DEFI-FALLOUT-MATRIX.md",
   "docs/WALLET-QUICKSTART-CHECKLIST.md",
   "docs/migration-simulator.html",
+  "docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json",
+  "docs/claims.json",
+  "scripts/ergo-pq-readiness-scorecard.mjs",
 ]) {
   if (!readmeText.includes(reqLink)) {
     errors.push(`README.md must link ${reqLink}`);
@@ -474,6 +484,554 @@ if (!fs.existsSync(rustBundlePath)) {
   }
 }
 
+// 6. Validate sanitized Mainnet P2S Census v2 snapshot (pure-ASCII, recursive key allowlist, exact sums & zero P2PK/hex/Base58 disclosure)
+const censusV2Path = path.join(repoRoot, "docs", "MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json");
+let censusV2Contracts = 0;
+function checkAllowedKeys(obj, allowedSet, label) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    errors.push(`${label}: expected plain object`);
+    return;
+  }
+  for (const key of Object.keys(obj)) {
+    if (!allowedSet.has(key)) {
+      errors.push(`${label}: unexpected or disallowed key '${key}'`);
+    }
+  }
+}
+function checkNoHexOrAddressLeak(val, label) {
+  if (typeof val === "string") {
+    if (/\b9[1-9A-HJ-NP-Za-km-z]{30,}\b/.test(val)) {
+      errors.push(`${label}: suspicious Base58 Mainnet address fragment in free text`);
+    }
+    if (/(?<![0-9a-fA-F])(?:0x)?[0-9a-fA-F]{8,}(?![0-9a-fA-F])/.test(val)) {
+      errors.push(`${label}: unexpected hex identifier in free text`);
+    }
+  } else if (Array.isArray(val)) {
+    val.forEach((item, idx) => checkNoHexOrAddressLeak(item, `${label}[${idx}]`));
+  } else if (val && typeof val === "object") {
+    errors.push(`${label}: unexpected nested object in free-text/scalar field`);
+  } else {
+    errors.push(`${label}: expected string or string array, got ${typeof val}`);
+  }
+}
+function checkCleanString(val, label) {
+  if (typeof val !== "string" || val.length === 0) {
+    errors.push(`${label}: expected non-empty string`);
+    return;
+  }
+  checkNoHexOrAddressLeak(val, label);
+}
+if (!fs.existsSync(censusV2Path)) {
+  errors.push("Missing docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json");
+} else {
+  const raw = fs.readFileSync(censusV2Path, "utf8");
+  for (let i = 0; i < raw.length; i++) {
+    if (raw.charCodeAt(i) > 0x7f) {
+      errors.push(`docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json contains non-ASCII char at offset ${i}`);
+      break;
+    }
+  }
+  if (/\b9[1-9A-HJ-NP-Za-km-z]{50}\b/.test(raw)) {
+    errors.push("docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json must not embed any Ergo Mainnet P2PK address");
+  }
+  const parsed = JSON.parse(raw);
+  checkAllowedKeys(
+    parsed,
+    new Set([
+      "schema",
+      "schemaVersion",
+      "title",
+      "generatedAtUtc",
+      "consensusAnchor",
+      "cohort",
+      "method",
+      "classSummary",
+      "templateSummary",
+      "architecturalNotes",
+      "evidence",
+    ]),
+    "censusV2"
+  );
+  if (
+    parsed.schema !== "ergo-pq-p2s-census-v2" ||
+    parsed.schemaVersion !== 1 ||
+    parsed.consensusAnchor?.network !== "mainnet" ||
+    parsed.consensusAnchor?.headerChainContiguous !== true
+  ) {
+    errors.push("docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json invalid schema, version, network, or non-contiguous anchor headers");
+  }
+  if (parsed.consensusAnchor) {
+    checkAllowedKeys(
+      parsed.consensusAnchor,
+      new Set([
+        "network",
+        "height",
+        "headerId",
+        "stateRoot",
+        "timestampUtc",
+        "role",
+        "cohortPinHeight",
+        "cohortPinHeaderId",
+        "cohortPinStateRoot",
+        "cohortPinRole",
+        "fetchEndHeight",
+        "fetchEndHeaderId",
+        "reconfirmedHeight",
+        "reconfirmedHeaderId",
+        "reconfirmedStateRoot",
+        "reconfirmedRole",
+        "headerChainContiguous",
+        "windowHeaders",
+      ]),
+      "censusV2.consensusAnchor"
+    );
+    if (typeof parsed.generatedAtUtc !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(parsed.generatedAtUtc)) {
+      errors.push("censusV2.generatedAtUtc must be exact ISO-8601 UTC timestamp");
+    }
+    checkCleanString(parsed.consensusAnchor.role, "censusV2.consensusAnchor.role");
+    checkCleanString(parsed.consensusAnchor.cohortPinRole, "censusV2.consensusAnchor.cohortPinRole");
+    checkCleanString(parsed.consensusAnchor.reconfirmedRole, "censusV2.consensusAnchor.reconfirmedRole");
+    if (typeof parsed.consensusAnchor.timestampUtc !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(parsed.consensusAnchor.timestampUtc)) {
+      errors.push("censusV2.consensusAnchor.timestampUtc must be exact ISO-8601 UTC timestamp");
+    }
+    const wh = parsed.consensusAnchor.windowHeaders;
+    if (!Array.isArray(wh) || wh.length !== 11) {
+      errors.push(`docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json expected 11 windowHeaders, got ${wh?.length}`);
+    } else {
+      wh.forEach((hdr, idx) => {
+        checkAllowedKeys(hdr, new Set(["height", "headerId", "stateRoot", "timestampUtc"]), `censusV2.windowHeaders[${idx}]`);
+        const expectedHeight = 1940080 + idx;
+        if (hdr.height !== expectedHeight) {
+          errors.push(`censusV2.windowHeaders[${idx}]: expected height ${expectedHeight}, got ${hdr.height}`);
+        }
+        if (typeof hdr.headerId !== "string" || !/^[0-9a-f]{64}$/.test(hdr.headerId)) {
+          errors.push(`censusV2.windowHeaders[${idx}]: invalid 64-hex headerId`);
+        }
+        if (typeof hdr.stateRoot !== "string" || !/^[0-9a-f]{66}$/.test(hdr.stateRoot)) {
+          errors.push(`censusV2.windowHeaders[${idx}]: invalid 66-hex stateRoot`);
+        }
+        if (typeof hdr.timestampUtc !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(hdr.timestampUtc)) {
+          errors.push(`censusV2.windowHeaders[${idx}]: invalid ISO-8601 UTC timestampUtc`);
+        }
+      });
+      if (
+        parsed.consensusAnchor.height !== wh[0].height ||
+        parsed.consensusAnchor.headerId !== wh[0].headerId ||
+        parsed.consensusAnchor.stateRoot !== wh[0].stateRoot ||
+        parsed.consensusAnchor.cohortPinHeight !== wh[7].height ||
+        parsed.consensusAnchor.cohortPinHeaderId !== wh[7].headerId ||
+        parsed.consensusAnchor.cohortPinStateRoot !== wh[7].stateRoot ||
+        parsed.consensusAnchor.fetchEndHeight !== wh[9].height ||
+        parsed.consensusAnchor.fetchEndHeaderId !== wh[9].headerId ||
+        parsed.consensusAnchor.reconfirmedHeight !== wh[10].height ||
+        parsed.consensusAnchor.reconfirmedHeaderId !== wh[10].headerId ||
+        parsed.consensusAnchor.reconfirmedStateRoot !== wh[10].stateRoot
+      ) {
+        errors.push("docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json anchor pins disagree with windowHeaders");
+      }
+    }
+  }
+  if (!parsed.cohort || typeof parsed.cohort !== "object" || Array.isArray(parsed.cohort)) {
+    errors.push("censusV2.cohort is required");
+  } else {
+    checkAllowedKeys(
+      parsed.cohort,
+      new Set([
+        "definition",
+        "cohortThresholdErg",
+        "cohortThresholdBasis",
+        "cohortNominalThresholdErg",
+        "contractsAtOrAboveNominalThreshold",
+        "smallestCohortContractErg",
+        "contractsDecoded",
+        "contractsInCohort",
+        "distinctTemplates",
+        "treeSizeRangeBytes",
+        "cohortErg",
+        "cohortNanoErg",
+        "totalNonProtocolContractSupplyErg",
+        "totalNonProtocolContractSupplyBasis",
+        "cohortCoveragePct",
+        "addressesWithOneTree",
+        "balanceCrossChecked",
+      ]),
+      "censusV2.cohort"
+    );
+    for (const numField of ["cohortThresholdErg", "cohortNominalThresholdErg", "smallestCohortContractErg", "totalNonProtocolContractSupplyErg"]) {
+      if (typeof parsed.cohort[numField] !== "number" || !Number.isFinite(parsed.cohort[numField]) || parsed.cohort[numField] <= 0) {
+        errors.push(`censusV2.cohort.${numField} must be a finite positive number`);
+      }
+    }
+    if (!Number.isInteger(parsed.cohort.contractsAtOrAboveNominalThreshold) || parsed.cohort.contractsAtOrAboveNominalThreshold <= 0) {
+      errors.push("censusV2.cohort.contractsAtOrAboveNominalThreshold must be a positive integer");
+    }
+    const tsr = parsed.cohort.treeSizeRangeBytes;
+    if (!Array.isArray(tsr) || tsr.length !== 2 || !Number.isInteger(tsr[0]) || !Number.isInteger(tsr[1]) || tsr[0] <= 0 || tsr[1] < tsr[0]) {
+      errors.push("censusV2.cohort.treeSizeRangeBytes must be a 2-element array of positive integers [min, max]");
+    }
+    if (!parsed.cohort.balanceCrossChecked || typeof parsed.cohort.balanceCrossChecked !== "object" || Array.isArray(parsed.cohort.balanceCrossChecked)) {
+      errors.push("censusV2.cohort.balanceCrossChecked is required");
+    } else {
+      checkAllowedKeys(
+        parsed.cohort.balanceCrossChecked,
+        new Set(["addressesMatchingNodeBoxSum", "addressesWithCappedBoxFetch", "note"]),
+        "censusV2.cohort.balanceCrossChecked"
+      );
+      if (
+        !Number.isInteger(parsed.cohort.balanceCrossChecked.addressesMatchingNodeBoxSum) ||
+        !Number.isInteger(parsed.cohort.balanceCrossChecked.addressesWithCappedBoxFetch)
+      ) {
+        errors.push("censusV2.cohort.balanceCrossChecked counts must be integers");
+      }
+      const checkedTotal =
+        (parsed.cohort.balanceCrossChecked.addressesMatchingNodeBoxSum || 0) +
+        (parsed.cohort.balanceCrossChecked.addressesWithCappedBoxFetch || 0);
+      if (checkedTotal !== parsed.cohort.contractsDecoded) {
+        errors.push(`censusV2.cohort.balanceCrossChecked sum (${checkedTotal}) != contractsDecoded (${parsed.cohort.contractsDecoded})`);
+      }
+    }
+  }
+  if (!parsed.method || typeof parsed.method !== "object" || Array.isArray(parsed.method)) {
+    errors.push("censusV2.method is required");
+  } else {
+    checkAllowedKeys(parsed.method, new Set(["decoder", "templateHash", "classification", "limits"]), "censusV2.method");
+    checkCleanString(parsed.method.decoder, "censusV2.method.decoder");
+    checkCleanString(parsed.method.templateHash, "censusV2.method.templateHash");
+    checkCleanString(parsed.method.classification, "censusV2.method.classification");
+    if (!Array.isArray(parsed.method.limits) || parsed.method.limits.length === 0) {
+      errors.push("censusV2.method.limits must be a non-empty string array");
+    } else {
+      parsed.method.limits.forEach((lim, idx) => checkCleanString(lim, `censusV2.method.limits[${idx}]`));
+    }
+  }
+  if (!parsed.evidence || typeof parsed.evidence !== "object" || Array.isArray(parsed.evidence)) {
+    errors.push("censusV2.evidence is required");
+  } else {
+    checkAllowedKeys(parsed.evidence, new Set(["privateArchiveFiles", "privateArchiveManifestSha256", "note"]), "censusV2.evidence");
+    if (!Number.isInteger(parsed.evidence.privateArchiveFiles) || parsed.evidence.privateArchiveFiles <= 0) {
+      errors.push("censusV2.evidence.privateArchiveFiles must be a positive integer");
+    }
+    if (typeof parsed.evidence.privateArchiveManifestSha256 !== "string" || !/^[0-9a-f]{64}$/.test(parsed.evidence.privateArchiveManifestSha256)) {
+      errors.push("censusV2.evidence.privateArchiveManifestSha256 must be exact 64-hex");
+    }
+    checkCleanString(parsed.evidence.note, "censusV2.evidence.note");
+  }
+  checkCleanString(parsed.title, "censusV2.title");
+  if (parsed.cohort) {
+    checkCleanString(parsed.cohort.definition, "censusV2.cohort.definition");
+    checkCleanString(parsed.cohort.cohortThresholdBasis, "censusV2.cohort.cohortThresholdBasis");
+    checkCleanString(parsed.cohort.totalNonProtocolContractSupplyBasis, "censusV2.cohort.totalNonProtocolContractSupplyBasis");
+    checkCleanString(parsed.cohort.balanceCrossChecked?.note, "censusV2.cohort.balanceCrossChecked.note");
+  }
+  if (Array.isArray(parsed.architecturalNotes)) {
+    parsed.architecturalNotes.forEach((n, idx) => {
+      checkAllowedKeys(n, new Set(["id", "basis", "note", "migrationRelevance"]), `censusV2.architecturalNotes[${idx}]`);
+      checkCleanString(n.id, `censusV2.architecturalNotes[${idx}].id`);
+      checkCleanString(n.basis, `censusV2.architecturalNotes[${idx}].basis`);
+      checkCleanString(n.note, `censusV2.architecturalNotes[${idx}].note`);
+      checkCleanString(n.migrationRelevance, `censusV2.architecturalNotes[${idx}].migrationRelevance`);
+    });
+  } else {
+    errors.push("censusV2.architecturalNotes must be an array");
+  }
+
+  const decodedCount = parsed.cohort?.contractsDecoded;
+  censusV2Contracts = decodedCount || 0;
+  if (
+    decodedCount !== 75 ||
+    parsed.cohort?.contractsInCohort !== 75 ||
+    parsed.cohort?.distinctTemplates !== 35 ||
+    parsed.cohort?.addressesWithOneTree !== 75
+  ) {
+    errors.push(`docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json expected 75/75 contracts and 35 templates, got ${decodedCount}/${parsed.cohort?.contractsInCohort}/${parsed.cohort?.distinctTemplates}`);
+  }
+  const cohortNanoStr = parsed.cohort?.cohortNanoErg;
+  if (typeof cohortNanoStr !== "string" || !/^\d+$/.test(cohortNanoStr)) {
+    errors.push("censusV2.cohort.cohortNanoErg must be a decimal integer string");
+  } else {
+    const cohortNano = BigInt(cohortNanoStr);
+    const cohortErgExact = Number(cohortNano) / 1e9;
+    if (Math.abs((parsed.cohort?.cohortErg ?? -1) - cohortErgExact) > 1e-9) {
+      errors.push(`censusV2.cohort.cohortErg (${parsed.cohort?.cohortErg}) disagrees with cohortNanoErg (${cohortNanoStr})`);
+    }
+    const recomputedCovPct = Number(((cohortErgExact / parsed.cohort.totalNonProtocolContractSupplyErg) * 100).toFixed(3));
+    if (Math.abs((parsed.cohort?.cohortCoveragePct ?? -1) - recomputedCovPct) > 0.001) {
+      errors.push(`censusV2.cohort.cohortCoveragePct (${parsed.cohort?.cohortCoveragePct}) disagrees with recomputed ${recomputedCovPct}`);
+    }
+
+    const expectedClasses = new Set(["A", "B", "C", "D", "E", "F", "G"]);
+    const classMap = new Map();
+    const classSummary = Array.isArray(parsed.classSummary) ? parsed.classSummary : [];
+    if (classSummary.length !== 7) {
+      errors.push(`censusV2.classSummary expected 7 rows, got ${classSummary.length}`);
+    }
+    let classCountSum = 0;
+    let classNanoSum = 0n;
+    classSummary.forEach((row, idx) => {
+      checkAllowedKeys(
+        row,
+        new Set(["classId", "rule", "contractCount", "erg", "nanoErg", "sharePct", "exposureInterpretation"]),
+        `censusV2.classSummary[${idx}]`
+      );
+      checkNoHexOrAddressLeak(row.rule, `censusV2.classSummary[${idx}].rule`);
+      checkNoHexOrAddressLeak(row.exposureInterpretation, `censusV2.classSummary[${idx}].exposureInterpretation`);
+      if (!expectedClasses.has(row.classId) || classMap.has(row.classId)) {
+        errors.push(`censusV2.classSummary[${idx}]: invalid or duplicate classId '${row.classId}'`);
+      }
+      if (!Number.isInteger(row.contractCount) || row.contractCount <= 0 || typeof row.nanoErg !== "string" || !/^\d+$/.test(row.nanoErg)) {
+        errors.push(`censusV2.classSummary[${idx}]: invalid contractCount or nanoErg`);
+        return;
+      }
+      const n = BigInt(row.nanoErg);
+      classCountSum += row.contractCount;
+      classNanoSum += n;
+      classMap.set(row.classId, { contractCount: row.contractCount, nanoErg: n });
+      if (Math.abs(row.erg - Number(n) / 1e9) > 1e-9) {
+        errors.push(`censusV2.classSummary[${idx}]: erg disagrees with nanoErg`);
+      }
+      const expShare = Number(((Number(n) / Number(cohortNano)) * 100).toFixed(2));
+      if (Math.abs(row.sharePct - expShare) > 0.01) {
+        errors.push(`censusV2.classSummary[${idx}]: sharePct (${row.sharePct}) disagrees with recomputed ${expShare}`);
+      }
+    });
+    if (classCountSum !== decodedCount || classNanoSum !== cohortNano) {
+      errors.push(`censusV2.classSummary totals mismatch (count=${classCountSum}/${decodedCount}, nanoErg=${classNanoSum}/${cohortNano})`);
+    }
+
+    const templateSummary = Array.isArray(parsed.templateSummary) ? parsed.templateSummary : [];
+    if (templateSummary.length !== 35) {
+      errors.push(`censusV2.templateSummary expected 35 rows, got ${templateSummary.length}`);
+    }
+    const seenTplHashes = new Set();
+    const tplByClass = new Map();
+    let tplCountSum = 0;
+    let tplNanoSum = 0n;
+    const [minTreeB, maxTreeB] = parsed.cohort?.treeSizeRangeBytes || [0, 0];
+    let observedMinTree = Infinity;
+    let observedMaxTree = -Infinity;
+    templateSummary.forEach((row, idx) => {
+      checkAllowedKeys(
+        row,
+        new Set(["templateHash", "treeSizeBytes", "classId", "contractCount", "erg", "nanoErg", "sharePct", "threshold"]),
+        `censusV2.templateSummary[${idx}]`
+      );
+      if (typeof row.templateHash !== "string" || !/^[0-9a-f]{64}$/.test(row.templateHash) || seenTplHashes.has(row.templateHash)) {
+        errors.push(`censusV2.templateSummary[${idx}]: invalid or duplicate 64-hex templateHash`);
+      }
+      seenTplHashes.add(row.templateHash);
+      if (!expectedClasses.has(row.classId)) {
+        errors.push(`censusV2.templateSummary[${idx}]: invalid classId '${row.classId}'`);
+      }
+      if (!Number.isInteger(row.treeSizeBytes) || row.treeSizeBytes <= 0) {
+        errors.push(`censusV2.templateSummary[${idx}]: invalid treeSizeBytes`);
+      } else {
+        observedMinTree = Math.min(observedMinTree, row.treeSizeBytes);
+        observedMaxTree = Math.max(observedMaxTree, row.treeSizeBytes);
+      }
+      if (row.threshold !== undefined) {
+        checkCleanString(row.threshold, `censusV2.templateSummary[${idx}].threshold`);
+      }
+      if (!Number.isInteger(row.contractCount) || row.contractCount <= 0 || typeof row.nanoErg !== "string" || !/^\d+$/.test(row.nanoErg)) {
+        errors.push(`censusV2.templateSummary[${idx}]: invalid contractCount or nanoErg`);
+        return;
+      }
+      const n = BigInt(row.nanoErg);
+      tplCountSum += row.contractCount;
+      tplNanoSum += n;
+      const prev = tplByClass.get(row.classId) || { contractCount: 0, nanoErg: 0n };
+      tplByClass.set(row.classId, { contractCount: prev.contractCount + row.contractCount, nanoErg: prev.nanoErg + n });
+      if (Math.abs(row.erg - Number(n) / 1e9) > 1e-9) {
+        errors.push(`censusV2.templateSummary[${idx}]: erg disagrees with nanoErg`);
+      }
+      const expShare = Number(((Number(n) / Number(cohortNano)) * 100).toFixed(2));
+      if (Math.abs(row.sharePct - expShare) > 0.01) {
+        errors.push(`censusV2.templateSummary[${idx}]: sharePct (${row.sharePct}) disagrees with recomputed ${expShare}`);
+      }
+    });
+    if (observedMinTree !== minTreeB || observedMaxTree !== maxTreeB) {
+      errors.push(`censusV2.cohort.treeSizeRangeBytes [${minTreeB},${maxTreeB}] disagrees with observed [${observedMinTree},${observedMaxTree}]`);
+    }
+    if (tplCountSum !== decodedCount || tplNanoSum !== cohortNano) {
+      errors.push(`censusV2.templateSummary totals mismatch (count=${tplCountSum}/${decodedCount}, nanoErg=${tplNanoSum}/${cohortNano})`);
+    }
+    for (const cid of expectedClasses) {
+      const cls = classMap.get(cid);
+      const agg = tplByClass.get(cid) || { contractCount: 0, nanoErg: 0n };
+      if (!cls || cls.contractCount !== agg.contractCount || cls.nanoErg !== agg.nanoErg) {
+        errors.push(`censusV2 class '${cid}' mismatch between classSummary and templateSummary`);
+      }
+    }
+  }
+}
+
+// 7. Validate mechanical claim ledger (docs/claims.json) against target documents (hardcoded tiers/IDs, non-circular sources, anchorTokens)
+const claimsPath = path.join(repoRoot, "docs", "claims.json");
+const HARDCODED_ALLOWED_TIERS = new Set([
+  "mainnet",
+  "offline-6.0.8",
+  "scala-test",
+  "node-test",
+  "cross-impl-parity",
+  "modeled",
+  "proposed",
+]);
+const NON_MD_REQUIRED_TIERS = new Set(["mainnet", "scala-test", "node-test", "modeled"]);
+const REQUIRED_CLAIM_TIERS = {
+  "p2pk-exposure-census-1931740": "mainnet",
+  "p2s-census-v2-sanitized-1940080": "mainnet",
+  "candidate-generator-p2pk-real-cap": "offline-6.0.8",
+  "candidate-generator-l0-pure-real-cap": "offline-6.0.8",
+  "candidate-generator-modeled-shortcut-rates": "modeled",
+  "variant-b-hoisted-slhdsa-cost": "offline-6.0.8",
+  "wv2-cross-address-batching-portable": "offline-6.0.8",
+  "quantum-airlock-solo-hardened": "offline-6.0.8",
+  "arm-then-finalize-hardened": "offline-6.0.8",
+  "reg01-145k-avl-saturation": "offline-6.0.8",
+  "param-voting-doubling-envelope": "modeled",
+  "l1-arm-disarm-cadence": "scala-test",
+  "l1-p6-option-c2-governance": "scala-test",
+  "l1-cor-trueprop-carrier-a-closed": "offline-6.0.8",
+  "l2-0xba-cross-impl-parity-11130": "cross-impl-parity",
+  "l2-277b-batch-custody-softfork": "proposed",
+  "scala-suite-totals-131-24": "scala-test",
+  "wallet-sdk-guards-and-scorecard": "node-test",
+  "fips205-compression-counts": "node-test",
+  "wallet-eip19-qr-and-p2sh-guard": "modeled",
+};
+const REQUIRED_CLAIM_IDS = Object.keys(REQUIRED_CLAIM_TIERS);
+const stripMdTicks = (s) => s.replace(/`/g, "");
+let claimsChecked = 0;
+let claimChecksPassed = 0;
+if (!fs.existsSync(claimsPath)) {
+  errors.push("Missing docs/claims.json");
+} else {
+  const raw = fs.readFileSync(claimsPath, "utf8");
+  for (let i = 0; i < raw.length; i++) {
+    if (raw.charCodeAt(i) > 0x7f) {
+      errors.push(`docs/claims.json contains non-ASCII char at offset ${i}`);
+      break;
+    }
+  }
+  const parsed = JSON.parse(raw);
+  checkAllowedKeys(parsed, new Set(["schema", "schemaVersion", "description", "allowedTiers", "claims"]), "claims.json");
+  const declaredTiers = Array.isArray(parsed.allowedTiers) ? parsed.allowedTiers : [];
+  if (
+    declaredTiers.length !== HARDCODED_ALLOWED_TIERS.size ||
+    new Set(declaredTiers).size !== HARDCODED_ALLOWED_TIERS.size ||
+    declaredTiers.some((t) => !HARDCODED_ALLOWED_TIERS.has(t))
+  ) {
+    errors.push(`docs/claims.json allowedTiers must exactly match hardcoded tier set (${[...HARDCODED_ALLOWED_TIERS].join(", ")})`);
+  }
+  const docCache = new Map();
+  if (parsed.schema !== "ergo-pq-claims-ledger" || parsed.schemaVersion !== 1 || !Array.isArray(parsed.claims)) {
+    errors.push("docs/claims.json invalid schema or claims array");
+  } else {
+    const seenIds = new Set();
+    for (const claim of parsed.claims) {
+      claimsChecked += 1;
+      checkAllowedKeys(
+        claim,
+        new Set(["id", "value", "anchorTokens", "tier", "sourceArtifact", "externalEvidenceRef", "externalEvidenceSha256", "checks"]),
+        `claims.json[${claim?.id || claimsChecked}]`
+      );
+      if (!claim.id || typeof claim.id !== "string" || seenIds.has(claim.id)) {
+        errors.push(`docs/claims.json duplicate or missing claim id '${claim.id}'`);
+      }
+      seenIds.add(claim.id);
+      if (!HARDCODED_ALLOWED_TIERS.has(claim.tier)) {
+        errors.push(`docs/claims.json claim '${claim.id}' uses disallowed tier '${claim.tier}'`);
+      } else if (!Object.prototype.hasOwnProperty.call(REQUIRED_CLAIM_TIERS, claim.id)) {
+        errors.push(`docs/claims.json claim '${claim.id}' is not registered in hardcoded REQUIRED_CLAIM_TIERS`);
+      } else if (claim.tier !== REQUIRED_CLAIM_TIERS[claim.id]) {
+        errors.push(`docs/claims.json claim '${claim.id}' tier '${claim.tier}' disagrees with pinned tier '${REQUIRED_CLAIM_TIERS[claim.id]}'`);
+      }
+      if (typeof claim.value !== "string" || claim.value.trim().length < 10) {
+        errors.push(`docs/claims.json claim '${claim.id}' must have a non-trivial value string`);
+      }
+      const src = claim.sourceArtifact;
+      const srcLower = typeof src === "string" ? src.toLowerCase() : "";
+      if (
+        typeof src !== "string" ||
+        !src ||
+        srcLower === "license" ||
+        srcLower === "readme.md" ||
+        !fs.existsSync(path.join(repoRoot, src))
+      ) {
+        errors.push(`docs/claims.json claim '${claim.id}' invalid or missing sourceArtifact: '${src}'`);
+      } else if (NON_MD_REQUIRED_TIERS.has(claim.tier) && srcLower.endsWith(".md")) {
+        errors.push(`docs/claims.json claim '${claim.id}' (tier=${claim.tier}) must cite a code/data sourceArtifact, not Markdown '${src}'`);
+      } else if (srcLower.endsWith(".md") && (typeof claim.externalEvidenceRef !== "string" || claim.externalEvidenceRef.trim().length < 8)) {
+        errors.push(`docs/claims.json claim '${claim.id}' uses Markdown sourceArtifact without externalEvidenceRef`);
+      }
+      if (claim.externalEvidenceSha256 !== undefined) {
+        if (typeof claim.externalEvidenceSha256 !== "string" || !/^[0-9a-f]{64}$/.test(claim.externalEvidenceSha256)) {
+          errors.push(`docs/claims.json claim '${claim.id}' externalEvidenceSha256 must be exact 64-hex`);
+        }
+      }
+      if (!Array.isArray(claim.anchorTokens) || claim.anchorTokens.length === 0) {
+        errors.push(`docs/claims.json claim '${claim.id}' must define non-empty anchorTokens`);
+      } else {
+        for (const tok of claim.anchorTokens) {
+          if (typeof tok !== "string" || tok.trim().length < 2 || !/[0-9]/.test(tok)) {
+            errors.push(`docs/claims.json claim '${claim.id}' invalid anchorToken '${tok}' (must be >=2 chars and contain a digit)`);
+          } else if (typeof claim.value === "string" && !claim.value.includes(tok)) {
+            errors.push(`docs/claims.json claim '${claim.id}' anchorToken '${tok}' not present in claim.value`);
+          }
+        }
+      }
+      if (!Array.isArray(claim.checks) || claim.checks.length === 0) {
+        errors.push(`docs/claims.json claim '${claim.id}' must define at least one document check`);
+        continue;
+      }
+      const coveredTokens = new Set();
+      for (const chk of claim.checks) {
+        checkAllowedKeys(chk, new Set(["file", "substring"]), `claims.json[${claim.id}].check`);
+        if (chk.file === src) {
+          errors.push(`docs/claims.json claim '${claim.id}' circular self-source: check target equals sourceArtifact '${src}'`);
+        }
+        if (typeof chk.substring !== "string" || chk.substring.trim().length < 4) {
+          errors.push(`docs/claims.json claim '${claim.id}' check substring too short or empty: '${chk.substring}'`);
+          continue;
+        }
+        const normalizedSub = stripMdTicks(chk.substring);
+        let matchedAnyToken = false;
+        for (const tok of claim.anchorTokens || []) {
+          if (normalizedSub.includes(tok)) {
+            matchedAnyToken = true;
+            coveredTokens.add(tok);
+          }
+        }
+        if (!matchedAnyToken) {
+          errors.push(`docs/claims.json claim '${claim.id}' check substring '${chk.substring}' contains none of anchorTokens [${(claim.anchorTokens || []).join(", ")}]`);
+        }
+        const targetAbs = path.join(repoRoot, chk.file);
+        if (!fs.existsSync(targetAbs)) {
+          errors.push(`docs/claims.json claim '${claim.id}' check target missing: '${chk.file}'`);
+          continue;
+        }
+        if (!docCache.has(chk.file)) {
+          docCache.set(chk.file, fs.readFileSync(targetAbs, "utf8"));
+        }
+        if (!docCache.get(chk.file).includes(chk.substring)) {
+          errors.push(`docs/claims.json claim '${claim.id}' drift: '${chk.substring}' not found in ${chk.file}`);
+        } else {
+          claimChecksPassed += 1;
+        }
+      }
+      for (const tok of claim.anchorTokens || []) {
+        if (!coveredTokens.has(tok)) {
+          errors.push(`docs/claims.json claim '${claim.id}' anchorToken '${tok}' is not covered by any check substring`);
+        }
+      }
+    }
+    for (const reqId of REQUIRED_CLAIM_IDS) {
+      if (!seenIds.has(reqId)) {
+        errors.push(`docs/claims.json missing required claim id '${reqId}'`);
+      }
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error("DOCS_CONSISTENCY_CHECK=FAIL");
   for (const e of errors) console.error("  -", e);
@@ -481,5 +1039,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `DOCS_CONSISTENCY_CHECK=PASS (trackedTextFiles=${trackedTextFiles.length} mdFiles=${allMd.length} linksChecked=${linksChecked} explorerTxChecked=${explorerTxChecked} scalaSuites=${suiteCount} scalaTests=${[...foundScalaCounts][0]} ruleBNegatives=${[...foundRuleBCounts][0]} readmeLines=${readmeLines})`
+  `DOCS_CONSISTENCY_CHECK=PASS (trackedTextFiles=${trackedTextFiles.length} mdFiles=${allMd.length} linksChecked=${linksChecked} explorerTxChecked=${explorerTxChecked} scalaSuites=${suiteCount} scalaTests=${[...foundScalaCounts][0]} ruleBNegatives=${[...foundRuleBCounts][0]} readmeLines=${readmeLines} censusV2Contracts=${censusV2Contracts} claims=${claimsChecked} claimChecks=${claimChecksPassed})`
 );

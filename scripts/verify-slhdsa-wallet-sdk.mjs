@@ -17,8 +17,17 @@
  *      (Pure Mode 0, Hybrid Mode 0, Hybrid Mode 1, Mode 3, full dataInputs), default `maxFeeNano` cap,
  *      strict `maxOwnStubOutputBytes` / `minAnchorRemainingBlocks` parsing, default signer
  *      self-verification, conservative fee estimation, EIP-12 co-sign extension parity, and offline
- *      `verifyStatelessSlhDsaTx` verification (incl. real upstream sigma-rust Hybrid Mode 0 bundles).
- *   4. Optional `--emit-bundle <path>` emitting a 6-case JSON transaction bundle (`5` accept + `1` reject)
+ *      `verifyStatelessSlhDsaTx` verification (incl. real upstream sigma-rust Hybrid Mode 0 bundles),
+ *      strict single canonical Sigma constant per `R4..R9` register (trailing bytes, truncated payloads
+ *      and unsupported types rejected), `allowOversizedStub` opt-in above `858 B`, verifier rejection of
+ *      outputs below the max input `creationHeight`, and strict-boolean `allowExternalFunding` that
+ *      never under-conserves vault ERG.
+ *   4. Test-only FIPS 205 `mod 15` workload and SHA-256 compression oracle (`10/10` fixtures): closed-form
+ *      `steps(c) = 45 + 15 * ((c >>> 4) + (c >>> 8))` over all `481` WOTS+ checksums, exact per-layer checksum
+ *      reconstruction and SHA-256 call counts on all `4` ACVP and `6` SLH-DSA-bearing spend vectors, and exact
+ *      midstate compression counts (`292,352` keygen, `2,218,488` 32-byte core sign) from an isolated reference
+ *      that must match the SDK public key and deterministic signature bytes.
+ *   5. Optional `--emit-bundle <path>` emitting a 6-case JSON transaction bundle (`5` accept + `1` reject)
  *      for direct consensus verification by Scala `SigmaPropVerifier` (`sbt "run verify-js-slhdsa-tx <path>"`).
  *
  * Usage:
@@ -44,6 +53,7 @@ import {
 import {
   CONSENSUS_STORAGE_PERIOD,
   DEFAULT_MAX_FEE_NANO,
+  DEFAULT_MAX_OWN_STUB_BOX_BYTES,
   DEFAULT_STORAGE_RENT_REFRESH_AGE,
   HYBRID_DOMAIN_MAINNET,
   MINER_FEE_ERGO_TREE_HEX,
@@ -157,6 +167,390 @@ function runOptionalOpenSslDifferential(kp) {
   return "PASS";
 }
 
+// --- Test-only FIPS 205 `mod 15` workload and SHA-256 compression oracle ---
+// Self-contained SLH-DSA-SHA2-128s reference (own FIPS 180-4 compression, own ADRSc layout) with
+// isolated counters. It never touches the SDK internals: the SDK is only used as a black-box
+// differential (public key and deterministic signature bytes must match exactly).
+const ORACLE_SHA256_K = Uint32Array.from([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+const ORACLE_SHA256_IV = Uint32Array.from([
+  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+]);
+const ORACLE_ADRS = { WOTS_HASH: 0, WOTS_PK: 1, TREE: 2, FORS_TREE: 3, FORS_ROOTS: 4, WOTS_PRF: 5, FORS_PRF: 6 };
+
+function makeOracleCounter() {
+  return { compressions: 0, calls: 0, tweaks: 0 };
+}
+
+function oracleCompress(ctr, st, buf, off, w) {
+  ctr.compressions += 1;
+  for (let i = 0; i < 16; i++) {
+    const o = off + 4 * i;
+    w[i] = ((buf[o] << 24) | (buf[o + 1] << 16) | (buf[o + 2] << 8) | buf[o + 3]) >>> 0;
+  }
+  for (let i = 16; i < 64; i++) {
+    const a = w[i - 15];
+    const b = w[i - 2];
+    const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
+    const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);
+    w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+  }
+  let [a, b, c, d, e, f, g, h] = st;
+  for (let i = 0; i < 64; i++) {
+    const t1 = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) +
+      ((e & f) ^ (~e & g)) + ORACLE_SHA256_K[i] + w[i]) >>> 0;
+    const t2 = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) +
+      ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+    h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+  }
+  st[0] = (st[0] + a) >>> 0; st[1] = (st[1] + b) >>> 0; st[2] = (st[2] + c) >>> 0; st[3] = (st[3] + d) >>> 0;
+  st[4] = (st[4] + e) >>> 0; st[5] = (st[5] + f) >>> 0; st[6] = (st[6] + g) >>> 0; st[7] = (st[7] + h) >>> 0;
+}
+
+/** Pad `msg` (whose first `prefixBytes` were already absorbed into `st`) and finish SHA-256. */
+function oracleFinish(ctr, st, msg, prefixBytes) {
+  const total = prefixBytes + msg.length;
+  const blocks = Math.ceil((msg.length + 9) / 64);
+  const buf = new Uint8Array(blocks * 64);
+  buf.set(msg, 0);
+  buf[msg.length] = 0x80;
+  const bits = BigInt(total) * 8n;
+  for (let i = 0; i < 8; i++) buf[buf.length - 1 - i] = Number((bits >> BigInt(8 * i)) & 0xffn);
+  const w = new Uint32Array(64);
+  for (let off = 0; off < buf.length; off += 64) oracleCompress(ctr, st, buf, off, w);
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 8; i++) {
+    out[4 * i] = st[i] >>> 24; out[4 * i + 1] = (st[i] >>> 16) & 0xff; out[4 * i + 2] = (st[i] >>> 8) & 0xff; out[4 * i + 3] = st[i] & 0xff;
+  }
+  return out;
+}
+
+function oracleSha256(ctr, ...parts) {
+  ctr.calls += 1;
+  return oracleFinish(ctr, Uint32Array.from(ORACLE_SHA256_IV), Buffer.concat(parts.map((p) => Buffer.from(p))), 0);
+}
+
+function oracleHmacSha256(ctr, key16, ...parts) {
+  const k = new Uint8Array(64);
+  k.set(key16, 0);
+  const ipad = k.map((x) => x ^ 0x36);
+  const opad = k.map((x) => x ^ 0x5c);
+  return oracleSha256(ctr, opad, oracleSha256(ctr, ipad, ...parts));
+}
+
+/** FIPS 205 Sec. 11.2.1 SHA2 tweakable hash with a once-per-key `PK.seed || 0^48` midstate. */
+function makeOracleTweaker(ctr, pkSeed16) {
+  const mid = Uint32Array.from(ORACLE_SHA256_IV);
+  const first = new Uint8Array(64);
+  first.set(pkSeed16, 0);
+  oracleCompress(ctr, mid, first, 0, new Uint32Array(64));
+  return function tweak(adrs22, ...bodies) {
+    ctr.calls += 1;
+    ctr.tweaks += 1;
+    return oracleFinish(ctr, Uint32Array.from(mid), Buffer.concat([Buffer.from(adrs22), ...bodies.map((b) => Buffer.from(b))]), 64).subarray(0, 16);
+  };
+}
+
+function oracleAdrs(layer, tree, type, keyPair, word2, word3) {
+  const a = Buffer.alloc(22);
+  a[0] = layer;
+  a.writeBigUInt64BE(BigInt(tree), 1);
+  a[9] = type;
+  a.writeUInt32BE(keyPair >>> 0, 10);
+  a.writeUInt32BE(word2 >>> 0, 14);
+  a.writeUInt32BE(word3 >>> 0, 18);
+  return a;
+}
+
+/** FIPS 205 Alg. 4 `base_2^b`. */
+function oracleBase2b(x, b, outLen) {
+  const out = [];
+  let inIdx = 0;
+  let bits = 0;
+  let total = 0;
+  for (let i = 0; i < outLen; i++) {
+    while (bits < b) {
+      total = (total << 8) | x[inIdx++];
+      bits += 8;
+    }
+    bits -= b;
+    out.push((total >>> bits) & ((1 << b) - 1));
+    total &= (1 << bits) - 1;
+  }
+  return out;
+}
+
+/** WOTS+ digits for a 16-byte message: returns the 35 digits and the checksum `c = sum(15 - d_i)`. */
+function oracleWotsDigits(msg16) {
+  const d = oracleBase2b(msg16, 4, 32);
+  const c = d.reduce((acc, v) => acc + (15 - v), 0);
+  const csumBytes = Uint8Array.of(((c << 4) >>> 8) & 0xff, (c << 4) & 0xff);
+  return { digits: d.concat(oracleBase2b(csumBytes, 4, 3)), c };
+}
+
+function oracleMsgPrime(ctx, msg) {
+  return Buffer.concat([Buffer.from([0x00, ctx.length]), Buffer.from(ctx), Buffer.from(msg)]);
+}
+
+function oracleHmsg(ctr, r16, pk32, mPrime) {
+  const inner = oracleSha256(ctr, r16, pk32.subarray(0, 16), pk32.subarray(16, 32), mPrime);
+  const md = oracleSha256(ctr, r16, pk32.subarray(0, 16), inner, Uint8Array.of(0, 0, 0, 0)).subarray(0, 30);
+  let tree = 0n;
+  for (let i = 21; i < 28; i++) tree = (tree << 8n) | BigInt(md[i]);
+  tree &= (1n << 54n) - 1n;
+  const leaf = ((md[28] << 8) | md[29]) & 0x1ff;
+  return { forsIdx: oracleBase2b(md.subarray(0, 21), 12, 14), tree, leaf };
+}
+
+/** Independent FIPS 205 Pure verification; returns the verdict, the 7 layer checksums and the call counters. */
+function oracleVerify(pk32, ctx, msg, sig) {
+  const ctr = makeOracleCounter();
+  const tweak = makeOracleTweaker(ctr, pk32.subarray(0, 16));
+  const r = sig.subarray(0, 16);
+  const { forsIdx, tree, leaf } = oracleHmsg(ctr, r, pk32, oracleMsgPrime(ctx, msg));
+  let pos = 16;
+  const roots = [];
+  for (let i = 0; i < 14; i++) {
+    const idx = i * 4096 + forsIdx[i];
+    let node = tweak(oracleAdrs(0, tree, ORACLE_ADRS.FORS_TREE, leaf, 0, idx), sig.subarray(pos, pos + 16));
+    pos += 16;
+    for (let j = 0; j < 12; j++) {
+      const auth = sig.subarray(pos, pos + 16);
+      pos += 16;
+      const a = oracleAdrs(0, tree, ORACLE_ADRS.FORS_TREE, leaf, j + 1, idx >>> (j + 1));
+      node = ((forsIdx[i] >>> j) & 1) === 0 ? tweak(a, node, auth) : tweak(a, auth, node);
+    }
+    roots.push(node);
+  }
+  let node = tweak(oracleAdrs(0, tree, ORACLE_ADRS.FORS_ROOTS, leaf, 0, 0), ...roots);
+  const checksums = [];
+  let curTree = tree;
+  let curLeaf = leaf;
+  for (let layer = 0; layer < 7; layer++) {
+    const { digits, c } = oracleWotsDigits(node);
+    checksums.push(c);
+    const ends = [];
+    for (let ch = 0; ch < 35; ch++) {
+      let t = sig.subarray(pos + 16 * ch, pos + 16 * (ch + 1));
+      for (let s = digits[ch]; s < 15; s++) t = tweak(oracleAdrs(layer, curTree, ORACLE_ADRS.WOTS_HASH, curLeaf, ch, s), t);
+      ends.push(t);
+    }
+    pos += 35 * 16;
+    node = tweak(oracleAdrs(layer, curTree, ORACLE_ADRS.WOTS_PK, curLeaf, 0, 0), ...ends);
+    for (let k = 0; k < 9; k++) {
+      const auth = sig.subarray(pos, pos + 16);
+      pos += 16;
+      const a = oracleAdrs(layer, curTree, ORACLE_ADRS.TREE, 0, k + 1, curLeaf >>> (k + 1));
+      node = ((curLeaf >>> k) & 1) === 0 ? tweak(a, node, auth) : tweak(a, auth, node);
+    }
+    curLeaf = Number(curTree & 0x1ffn);
+    curTree >>= 9n;
+  }
+  assert.equal(pos, 7856, "oracle verifier consumed a non-canonical signature length");
+  return { ok: Buffer.from(node).equals(Buffer.from(pk32.subarray(16, 32))), checksums, ctr };
+}
+
+function oracleWotsChainEnd(tweak, skSeed, layer, tree, kp, ch, stop) {
+  let t = tweak(oracleAdrs(layer, tree, ORACLE_ADRS.WOTS_PRF, kp, ch, 0), skSeed);
+  const at = [t];
+  for (let s = 0; s < stop; s++) {
+    t = tweak(oracleAdrs(layer, tree, ORACLE_ADRS.WOTS_HASH, kp, ch, s), t);
+    at.push(t);
+  }
+  return at;
+}
+
+/** XMSS tree over all 512 leaves of (layer, tree); optionally signs `msg16` with leaf `sigLeaf`. */
+function oracleXmss(tweak, skSeed, layer, tree, sigLeaf, msg16) {
+  const digits = msg16 ? oracleWotsDigits(msg16).digits : null;
+  let level = [];
+  const sigParts = [];
+  for (let kp = 0; kp < 512; kp++) {
+    const ends = [];
+    for (let ch = 0; ch < 35; ch++) {
+      const chain = oracleWotsChainEnd(tweak, skSeed, layer, tree, kp, ch, 15);
+      if (digits && kp === sigLeaf) sigParts.push(chain[digits[ch]]);
+      ends.push(chain[15]);
+    }
+    level.push(tweak(oracleAdrs(layer, tree, ORACLE_ADRS.WOTS_PK, kp, 0, 0), ...ends));
+  }
+  const auth = [];
+  let idx = sigLeaf;
+  for (let h = 1; h <= 9; h++) {
+    auth.push(level[idx ^ 1]);
+    const next = [];
+    for (let j = 0; j < level.length / 2; j++) next.push(tweak(oracleAdrs(layer, tree, ORACLE_ADRS.TREE, 0, h, j), level[2 * j], level[2 * j + 1]));
+    level = next;
+    idx >>>= 1;
+  }
+  return { root: level[0], sig: Buffer.concat([...sigParts, ...auth].map((x) => Buffer.from(x))) };
+}
+
+function oracleKeygen(seed48) {
+  const ctr = makeOracleCounter();
+  const s = Buffer.from(seed48);
+  const tweak = makeOracleTweaker(ctr, s.subarray(32, 48));
+  const { root } = oracleXmss(tweak, s.subarray(0, 16), 6, 0n, 0, null);
+  return { pk: Buffer.concat([s.subarray(32, 48), Buffer.from(root)]), ctr };
+}
+
+/** Deterministic (`optRand = PK.seed`) FIPS 205 Pure signing with an empty context. */
+function oracleSign(seed48, pk32, msg) {
+  const ctr = makeOracleCounter();
+  const s = Buffer.from(seed48);
+  const skSeed = s.subarray(0, 16);
+  const skPrf = s.subarray(16, 32);
+  const pkSeed = s.subarray(32, 48);
+  const mPrime = oracleMsgPrime(new Uint8Array(0), msg);
+  const r = oracleHmacSha256(ctr, skPrf, pkSeed, mPrime).subarray(0, 16);
+  const { forsIdx, tree, leaf } = oracleHmsg(ctr, r, pk32, mPrime);
+  const tweak = makeOracleTweaker(ctr, pkSeed);
+  const parts = [r];
+  const roots = [];
+  for (let i = 0; i < 14; i++) {
+    let level = [];
+    for (let j = 0; j < 4096; j++) {
+      const sk = tweak(oracleAdrs(0, tree, ORACLE_ADRS.FORS_PRF, leaf, 0, i * 4096 + j), skSeed);
+      if (j === forsIdx[i]) parts.push(sk);
+      level.push(tweak(oracleAdrs(0, tree, ORACLE_ADRS.FORS_TREE, leaf, 0, i * 4096 + j), sk));
+    }
+    let idx = forsIdx[i];
+    for (let h = 1; h <= 12; h++) {
+      parts.push(level[idx ^ 1]);
+      const next = [];
+      const base = (i * 4096) >>> h;
+      for (let j = 0; j < level.length / 2; j++) next.push(tweak(oracleAdrs(0, tree, ORACLE_ADRS.FORS_TREE, leaf, h, base + j), level[2 * j], level[2 * j + 1]));
+      level = next;
+      idx >>>= 1;
+    }
+    roots.push(level[0]);
+  }
+  let node = tweak(oracleAdrs(0, tree, ORACLE_ADRS.FORS_ROOTS, leaf, 0, 0), ...roots);
+  let curTree = tree;
+  let curLeaf = leaf;
+  for (let layer = 0; layer < 7; layer++) {
+    const x = oracleXmss(tweak, skSeed, layer, curTree, curLeaf, node);
+    parts.push(x.sig);
+    node = x.root;
+    curLeaf = Number(curTree & 0x1ffn);
+    curTree >>= 9n;
+  }
+  assert.ok(Buffer.from(node).equals(Buffer.from(pk32.subarray(16, 32))), "oracle signer hypertree root mismatch");
+  return { sig: Buffer.concat(parts.map((p) => Buffer.from(p))), ctr };
+}
+
+/** Checks 1-3 of the `mod 15` workload oracle; returns the number of fixtures closed (expected 10). */
+function runFips205Mod15Oracle({ acvp, spendRecords, signerKp, signMsg32 }) {
+  // (1) Closed-form workload over every WOTS+ checksum c in 0..480 (len1 = 32 digits of 4 bits)
+  const steps = (c) => 45 + 15 * ((c >>> 4) + (c >>> 8));
+  const perLayer = new Map();
+  for (let c = 0; c <= 480; c++) {
+    const digitSum = (c >>> 8) + ((c >>> 4) & 0xf) + (c & 0xf);
+    assert.equal(steps(c), c + 45 - digitSum, `steps(${c}) closed form`);
+    perLayer.set(steps(c), (perLayer.get(steps(c)) || []).concat([c]));
+  }
+  assert.equal(perLayer.size, 31, "31 distinct per-layer verification chain-step values");
+  assert.equal(perLayer.has(285), false, "285 per-layer steps are impossible");
+  assert.deepEqual(perLayer.get(510), [480], "510 per-layer steps occur only for c = 480");
+  for (const v of perLayer.keys()) assert.equal(v % 15, 0);
+  const FIXED_TWEAKS = 14 * (1 + 12) + 1 + 7 * (1 + 9); // FORS leaves + auth + roots, then per layer T_len + 9 auth
+  assert.equal(FIXED_TWEAKS, 253);
+  let sums = new Set([0]);
+  for (let layer = 0; layer < 7; layer++) {
+    const next = new Set();
+    for (const acc of sums) for (const v of perLayer.keys()) next.add(acc + v);
+    sums = next;
+  }
+  const totals = [...sums].map((x) => x + FIXED_TWEAKS).sort((a, b) => a - b);
+  assert.equal(totals.length, 218, "7-layer sumset has 218 distinct tweakable-hash totals");
+  assert.equal(totals[0], 568);
+  assert.equal(totals[totals.length - 1], 3823);
+  assert.ok(totals.every((t) => t % 15 === 13), "every verification tweakable-hash total is 13 mod 15");
+  assert.ok(totals.every((t) => (t + 2) % 15 === 0 && t + 2 >= 570 && t + 2 <= 3825), "SHA-256 calls 570..3825 are 0 mod 15");
+
+  // (2) Reconstruct c_0..c_6 and count actual SHA-256 calls on all 10 SLH-DSA-bearing fixtures.
+  // The workload is the one the SDK boolean verifier executes: Pure mode with an empty context, so
+  // M' = 0x00 || 0x00 || M even for the context-bearing ACVP tcId 258 (which the SDK must reject).
+  const expectedAcvpTweaks = { 258: 2188, 266: 2128, 159: 2143, 471: 2158 };
+  // Full FIPS 205 control with the vector's own context: tcId 258 verifies and its workload changes.
+  const expectedAcvpContextTweaks = { 258: 2068 };
+  const expectedSpendTweaks = {
+    "pure-mode0-single": 2008,
+    "pure-mode0-datainput-and-r4": 2098,
+    "pure-mode2-multitoken-batch": 1978,
+    "hybrid-mode0-dual": 2218,
+    "hybrid-mode1-cold-escape": 2113,
+    "hybrid-mode2-cold-batch": 2278,
+  };
+  const fixtures = [
+    ...acvp.cases.map((tc) => ({
+      label: `acvp-${tc.tcId}`,
+      pk: Buffer.from(tc.pk, "hex"),
+      ctx: Buffer.alloc(0),
+      msg: Buffer.from(tc.message, "hex"),
+      sig: Buffer.from(tc.signature, "hex"),
+      expectOk: tc.testPassed && tc.context.length === 0,
+      expectTweak: expectedAcvpTweaks[tc.tcId],
+    })),
+    ...spendRecords.map((s) => ({
+      label: s.id,
+      pk: Buffer.from(s.pk),
+      ctx: Buffer.alloc(0),
+      msg: Buffer.from(s.msg),
+      sig: Buffer.from(s.sig),
+      expectOk: true,
+      expectTweak: expectedSpendTweaks[s.id],
+    })),
+  ];
+  assert.equal(fixtures.length, 10);
+  let closed = 0;
+  for (const fx of fixtures) {
+    assert.equal(Number.isInteger(fx.expectTweak), true, `${fx.label}: no pinned tweak count`);
+    const res = oracleVerify(fx.pk, fx.ctx, fx.msg, fx.sig);
+    assert.equal(res.ok, fx.expectOk, `${fx.label}: independent FIPS 205 verdict`);
+    assert.equal(res.checksums.length, 7);
+    assert.ok(res.checksums.every((c) => Number.isInteger(c) && c >= 0 && c <= 480), `${fx.label}: checksum range`);
+    const tweak = FIXED_TWEAKS + res.checksums.reduce((acc, c) => acc + steps(c), 0);
+    assert.equal(res.ctr.tweaks, tweak, `${fx.label}: counted tweakable hashes vs closed form`);
+    assert.equal(tweak, fx.expectTweak, `${fx.label}: pinned tweakable-hash count`);
+    assert.equal(res.ctr.calls, tweak + 2, `${fx.label}: observedCalls === tweak + 2 (H_msg inner + MGF1)`);
+    assert.equal(tweak % 15, 13, `${fx.label}: tweak % 15`);
+    assert.equal(res.ctr.calls % 15, 0, `${fx.label}: observedCalls % 15`);
+    closed += 1;
+  }
+  let contextControls = 0;
+  for (const tc of acvp.cases.filter((x) => x.context.length > 0)) {
+    const res = oracleVerify(Buffer.from(tc.pk, "hex"), Buffer.from(tc.context, "hex"), Buffer.from(tc.message, "hex"), Buffer.from(tc.signature, "hex"));
+    assert.equal(res.ok, tc.testPassed, `acvp-${tc.tcId}: FIPS 205 verdict with the vector context`);
+    const tweak = FIXED_TWEAKS + res.checksums.reduce((acc, c) => acc + steps(c), 0);
+    assert.equal(res.ctr.tweaks, tweak);
+    assert.equal(tweak, expectedAcvpContextTweaks[tc.tcId], `acvp-${tc.tcId}: pinned context workload`);
+    assert.equal(res.ctr.calls, tweak + 2);
+    assert.equal(tweak % 15, 13);
+    contextControls += 1;
+  }
+  assert.equal(contextControls, 1);
+
+  // (3) Exact midstate compression counts with black-box byte parity against the SDK
+  const kg = oracleKeygen(signerKp.seed48);
+  assert.ok(kg.pk.equals(Buffer.from(signerKp.pkBytes)), "oracle keygen public key must match the SDK");
+  assert.equal(kg.ctr.compressions, 292352, "keygen: 1 midstate + 512 x (35 x 16 + 10) + 511");
+  assert.equal(signMsg32.length, 32);
+  const sg = oracleSign(signerKp.seed48, kg.pk, signMsg32);
+  const sdkSig = signSlhDsaSha2_128s(signerKp, signMsg32, { deterministic: true });
+  assert.ok(sg.sig.equals(Buffer.from(sdkSig)), "oracle deterministic signature must match the SDK byte for byte");
+  assert.equal(sg.ctr.compressions, 2218488, "32-byte core sign: 4 PRF_msg + 4 H_msg + 1 midstate + 172,022 FORS + 7 x 292,351 XMSS");
+  return closed;
+}
+
 function main() {
   const args = process.argv.slice(2);
   const emitIdx = args.indexOf("--emit-bundle");
@@ -208,6 +602,7 @@ function main() {
 
   let verifiedSpendVectors = 0;
   let verifiedSigCases = 0;
+  const oracleSpendRecords = [];
   for (const c of vec.positiveCases) {
     assert.equal(c.scalaVerifiedOk, true);
     // Recompute every input and dataInput boxId from (bytesWithoutRef, transactionId, index)
@@ -250,6 +645,7 @@ function main() {
       // Verify exact Sigma ByteArrayConstant prefix (0e + b0 3d VLQ for 7,856 B) in exported extensionsHex[0]["1"]
       const expectedExt1Hex = "0eb03d" + Buffer.from(sig).toString("hex");
       assert.equal(c.extensionsHex[0]["1"], expectedExt1Hex, `[${c.id}] exported extensionsHex[0]['1'] VLQ/sig mismatch`);
+      oracleSpendRecords.push({ id: c.id, pk: signerKp.pkBytes, msg: dig, sig: Buffer.from(c.sigB64, "base64") });
       verifiedSigCases += 1;
     } else {
       assert.equal(c.digestMode, null);
@@ -393,7 +789,8 @@ function main() {
   const flippedByte = (parseInt(origExt1.slice(-2), 16) ^ 0x01).toString(16).padStart(2, "0");
   tamperedTx.inputs[0].spendingProof.extension["1"] = origExt1.slice(0, -2) + flippedByte;
 
-  // 6. Comprehensive negative & >2^53 builder guards (27 guards: G1-G15 baseline + G16-G27 hardening)
+  // 6. Comprehensive negative & >2^53 builder guards (31 guards: G1-G15 baseline + G16-G27 hardening
+  //    + G28-G31: strict register constants, allowOversizedStub, verifier monotonic heights, allowExternalFunding)
   let guardCount = 0;
 
   // G1: Values & token amounts > 2^53 rejected in default number mode, preserved bit-exact in string mode
@@ -897,6 +1294,339 @@ function main() {
   mustFail(verifyStatelessSlhDsaTx({ signedTx: escSwap, inputBoxes: [jsHyb1, jsHyb0], height: H, vaultKind: "hybrid" }), /escapePqPkHash/, "Mode 1 escape key substitution");
   guardCount += 1;
 
+  // G28: every R4..R9 value must be exactly one canonical Sigma constant (zero trailing bytes, no truncated
+  // payload, supported type). Enforced by the box serializer, so it covers outputs, inputs and dataInputs.
+  const pk33 = classicalPkHex;
+  const identity33 = "00".repeat(33);
+  const validRegisterConstants = [
+    "0100", "0101", // SBoolean
+    "0200", "02ff", // SByte
+    "0300", "03ffff03", // SShort (ZigZag VLQ, min value)
+    "0402", "04ffffffff0f", // SInt
+    "0504", "05ffffffffffffffffff01", // SLong (10-byte VLQ)
+    "060101", "06020080", "0620" + "7f" + "ff".repeat(31), // SBigInt (minimal two's complement, <= 32 B)
+    "07" + pk33, "07" + identity33, // SGroupElement
+    "08cd" + pk33, "08ce" + pk33.repeat(4), "08d2", "08d3", // SSigmaProp: ProveDlog, ProveDHTuple, trivial
+    "089602cd" + pk33 + "d3", "08980102cd" + pk33 + "cd" + pk33, // CAND, CTHRESHOLD
+    "0e00", "0e03616263", // Coll[Byte]
+    "0d00", "0d0305", "0d08ff", // Coll[Boolean] (bit-packed)
+    "0f020204", "10020204", "11010a", // Coll[Short], Coll[Int], Coll[Long]
+    "12010101", "1301" + pk33, "1401cd" + pk33, // Coll[BigInt], Coll[GroupElement], Coll[SigmaProp]
+    "1a02016100", // Coll[Coll[Byte]]
+    "40050204", "590204", "0c4d0e01016102", // (Int, Long), (Long, Long), Coll[(Coll[Byte], Long)]
+    "64" + "ab".repeat(33) + "072000", "64" + "ab".repeat(33) + "07200108", // SAvlTree
+    "62", // SUnit
+    // SigmaProp conjecture bounds (R1B-M1): 1 and 255 children, CTHRESHOLD k = 0 and k = children
+    "089601d3", "0897ff01" + "d3".repeat(255), "08980001d3", "08980202d3d3", "0898ff01ff01" + "d2".repeat(255),
+  ];
+  for (const hex of validRegisterConstants) {
+    assert.doesNotThrow(
+      () => slhDsaWalletModule.assertValidSigmaConstantBytes(Buffer.from(hex, "hex"), "R4"),
+      `valid register constant ${hex} must be accepted`
+    );
+  }
+  // SGroupElement on-curve check agrees with OpenSSL point decompression for x = 1..48 (independent oracle)
+  let offCurvePointHex = null;
+  let onCurveAgreements = 0;
+  for (let x = 1; x <= 48; x++) {
+    const cand = "02" + x.toString(16).padStart(64, "0");
+    let opensslOk = true;
+    try {
+      crypto.ECDH.convertKey(cand, "secp256k1", "hex", "hex", "uncompressed");
+    } catch {
+      opensslOk = false;
+    }
+    let sdkOk = true;
+    try {
+      slhDsaWalletModule.assertValidSigmaConstantBytes(Buffer.from("07" + cand, "hex"), "R4");
+    } catch {
+      sdkOk = false;
+    }
+    assert.equal(sdkOk, opensslOk, `SGroupElement x=${x}: SDK and OpenSSL disagree`);
+    if (opensslOk) onCurveAgreements += 1;
+    else if (!offCurvePointHex) offCurvePointHex = cand;
+  }
+  assert.ok(offCurvePointHex && onCurveAgreements > 0, "expected both on-curve and off-curve x in 1..48");
+  const invalidRegisterConstants = [
+    ["040200", /1 trailing byte\(s\) after one constant/], // trailing garbage after SInt
+    ["0e03616263ff", /1 trailing byte\(s\)/], // trailing garbage after Coll[Byte]
+    ["0e0361", /truncated Coll\[Byte\] payload/], // declared 3 B, only 1 B present
+    ["0e", /truncated collection length/],
+    ["04", /truncated SInt ZigZag VLQ/],
+    ["0480", /truncated SInt ZigZag VLQ/],
+    ["0102", /non-canonical SBoolean/],
+    ["048000", /non-canonical VLQ/],
+    ["04ffffffff1f", /SInt ZigZag VLQ out of range/],
+    ["03808004", /SShort ZigZag VLQ out of range/],
+    ["0600", /SBigInt length 0 outside 1\.\.32/],
+    ["0621" + "01".repeat(33), /SBigInt length 33 outside 1\.\.32/],
+    ["06020001", /non-minimal SBigInt/],
+    ["0602ff80", /non-minimal SBigInt/],
+    ["07" + offCurvePointHex, /not a valid compressed secp256k1 point/],
+    ["07" + "04" + pk33.slice(2), /not a valid compressed secp256k1 point/],
+    ["07" + "00".repeat(32) + "01", /non-canonical identity/],
+    ["07" + pk33.slice(0, 64), /truncated SGroupElement/],
+    ["08cd" + pk33.slice(0, 64), /truncated ProveDlog public key/],
+    ["08ce" + pk33.repeat(3), /truncated ProveDHTuple v/],
+    ["080100", /unsupported SigmaProp opcode 0x01/], // 08 01 00 is not a Sigma encoding (trivial props are d2 / d3)
+    ["0d0308", /non-zero padding bits/],
+    ["1a020161", /truncated collection length/], // second inner Coll[Byte] missing
+    ["0c0200", /non-canonical type descriptor/], // generic Coll prefix + Byte instead of 0e
+    ["0c3c0e0501016102", /non-canonical type descriptor/], // generic pair prefix instead of 4d 0e
+    ["0c6205", /zero-width/],
+    ["60010402", /invalid tuple arity 1/],
+    ["00", /invalid type code 0x00/],
+    ["0900", /unsupported embeddable type code 9/], // SUnsignedBigInt
+    ["240100", /unsupported Option type code 0x24/],
+    ["61", /unsupported type code 0x61/], // SAny
+    ["63", /unsupported type code 0x63/], // SBox
+    ["660161", /unsupported type code 0x66/], // SString
+    ["70", /unsupported type code 0x70/], // SFunc
+    ["64" + "ab".repeat(33) + "082000", /non-canonical AvlTree flags/],
+    ["64" + "ab".repeat(33) + "0720", /truncated AvlTree valueLength option tag/],
+    // SigmaProp conjecture bounds (R1B-M1, sigma-state SigmaBoolean serializer / sigma-rust BoundedVec<T, 1, 255>)
+    ["089600", /CAND child count 0 outside the consensus range \[1, 255\]/],
+    ["089700", /COR child count 0 outside the consensus range \[1, 255\]/],
+    ["08980000", /CTHRESHOLD child count 0 outside the consensus range \[1, 255\]/],
+    ["08968002" + "d3".repeat(256), /CAND child count 256 outside the consensus range \[1, 255\]/],
+    ["08978002" + "d3".repeat(256), /COR child count 256 outside the consensus range \[1, 255\]/],
+    ["0898018002" + "d3".repeat(256), /CTHRESHOLD child count 256 outside the consensus range \[1, 255\]/],
+    ["08980201cd" + pk33, /CTHRESHOLD k 2 exceeds its child count 1/],
+    ["0898800201d3", /CTHRESHOLD k 256 exceeds its child count 1/],
+    ["1401" + "9600", /CAND child count 0 outside the consensus range/], // nested inside Coll[SigmaProp]
+    ["089602d3" + "9700", /COR child count 0 outside the consensus range/], // empty conjecture as a child
+  ];
+  for (const [hex, re] of invalidRegisterConstants) {
+    assert.throws(
+      () => slhDsaWalletModule.assertValidSigmaConstantBytes(Buffer.from(hex, "hex"), "additionalRegisters.R4"),
+      re,
+      `invalid register constant ${hex} must be rejected`
+    );
+  }
+  assert.throws(() => slhDsaWalletModule.assertValidSigmaConstantBytes(new Uint8Array(0), "R4"), /non-empty Uint8Array/);
+  const regPayOut = (regs) => ({ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: regs });
+  const buildWithRegs = (regs) =>
+    buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], outputs: [regPayOut(regs), feeOut], deterministic: true });
+  assert.throws(() => buildWithRegs({ R4: "040200" }), /additionalRegisters\.R4: invalid Sigma register constant: 1 trailing byte\(s\)/);
+  assert.throws(() => buildWithRegs({ R4: "0e0361" }), /additionalRegisters\.R4: invalid Sigma register constant: truncated Coll\[Byte\] payload/);
+  assert.throws(() => buildWithRegs({ R4: "0402", R5: "0e0361" }), /additionalRegisters\.R5: invalid Sigma register constant: truncated/);
+  assert.throws(
+    () => serializeBoxCandidateBytesWithoutRefForDigest(regPayOut({ R4: "040200" })),
+    /additionalRegisters\.R4: invalid Sigma register constant: 1 trailing byte\(s\)/
+  );
+  // Input and dataInput boxes go through the same serializer (consensus ErgoBox.id recomputation)
+  assert.throws(
+    () => computeErgoBoxIdHex(regPayOut({ R4: "0e0361" }), "11".repeat(32), 0),
+    /additionalRegisters\.R4: invalid Sigma register constant: truncated/
+  );
+  const regSpend = buildWithRegs({ R4: "0402", R5: "0e03616263", R6: "08cd" + pk33 });
+  const vRegSpend = verifyStatelessSlhDsaTx({ signedTx: regSpend.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  assert.equal(vRegSpend.ok, true, vRegSpend.reason);
+  const regTamper = JSON.parse(JSON.stringify(regSpend.tx));
+  regTamper.outputs[0].additionalRegisters.R4 = "040200";
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: regTamper, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }), /additionalRegisters\.R4: invalid Sigma register constant: 1 trailing byte\(s\)/, "trailing garbage in output R4");
+  guardCount += 1;
+
+  // G29: raising maxOwnStubOutputBytes above 858 B requires the explicit allowOversizedStub: true opt-in,
+  // and never above the consensus MaxBoxSize (4096 B)
+  const vlqHexForTest = (n) => { let h = ""; let v = n; do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; h += b.toString(16).padStart(2, "0"); } while (v); return h; };
+  const hybM0ArgsForCap = () => ({ classicalPkHex, height: H, vaultInputs: [jsHyb0],
+    outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut],
+    deterministic: true, primarySeed48: hybPrimMat.seed48Hex, escapePqPkHashHex: hybEscMat.publicKeyHashHex });
+  assert.equal(DEFAULT_MAX_OWN_STUB_BOX_BYTES, 858);
+  const oversizedArgs = {
+    seed48: pureMat.seed48Hex,
+    height: H,
+    vaultInputs: [tokRichIn],
+    outputs: [
+      { value: 10 * ERG - 2_000_000, ergoTree: pureStubHex, creationHeight: H, assets: manyTokens, additionalRegisters: {} },
+      feeOut,
+    ],
+    deterministic: true,
+  };
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: 1717 }),
+    /PureMode0: maxOwnStubOutputBytes \(1717 B\) exceeds the ergo#2251 safety cap \(858 B\).*Pass allowOversizedStub: true to opt in/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: 1717, allowOversizedStub: false }),
+    /Pass allowOversizedStub: true to opt in/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: 859 }),
+    /maxOwnStubOutputBytes \(859 B\) exceeds the ergo#2251 safety cap/
+  );
+  for (const badFlag of ["true", 1, 0, null, "false"]) {
+    assert.throws(
+      () => buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: 1717, allowOversizedStub: badFlag }),
+      /allowOversizedStub must be a boolean/,
+      `allowOversizedStub=${String(badFlag)} must be rejected`
+    );
+  }
+  // The opt-in flag alone never lifts the default 858 B cap
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, allowOversizedStub: true }),
+    /exceeding maxOwnStubOutputBytes \(858 B, ergo#2251 safety cap\)/
+  );
+  const oversizedOk = buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: 1717, allowOversizedStub: true });
+  assert.equal(oversizedOk.mode, 0);
+  assert.equal(oversizedOk.tx.outputs[0].assets.length, 24);
+  // R1B-M2: allowOversizedStub never lifts the consensus MaxBoxSize ceiling (4096 B); 859..4096 remains an explicit opt-in
+  assert.equal(slhDsaWalletModule.CONSENSUS_MAX_BOX_SIZE_BYTES, 4096);
+  assert.equal(buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: 4096, allowOversizedStub: true }).mode, 0);
+  // this 24-token own-stub output is exactly 924 B (worst-case ref): 924 accepted, 923 rejected, both via the opt-in
+  assert.equal(buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: 924, allowOversizedStub: true }).mode, 0);
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: 923, allowOversizedStub: true }),
+    /output\[0\] to own 64 B stub is 924 B .*exceeding maxOwnStubOutputBytes \(923 B/
+  );
+  for (const overCap of [4097, 8192, 1_000_000]) {
+    assert.throws(
+      () => buildStatelessSlhDsaPureSpendTx({ ...oversizedArgs, maxOwnStubOutputBytes: overCap, allowOversizedStub: true }),
+      new RegExp(`PureMode0: maxOwnStubOutputBytes \\(${overCap} B\\) exceeds the Ergo consensus MaxBoxSize \\(4096 B\\)`),
+      `allowOversizedStub: true with maxOwnStubOutputBytes=${overCap} must fail closed`
+    );
+  }
+  assert.throws(
+    () => buildStatelessSlhDsaHybridMode0Tx({ ...hybM0ArgsForCap(), maxOwnStubOutputBytes: 4097, allowOversizedStub: true }),
+    /HybridMode0: maxOwnStubOutputBytes \(4097 B\) exceeds the Ergo consensus MaxBoxSize \(4096 B\)/
+  );
+  // Any output whose exact full box size (bytesWithoutRef + 32 B txId + 1 B index) exceeds 4096 B fails closed,
+  // whatever the stub opt-in; 4096 B exactly is accepted.
+  const bigRegOut = (n) => ({ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [],
+    additionalRegisters: { R4: "0e" + Buffer.from(vlqHexForTest(n), "hex").toString("hex") + "00".repeat(n) } });
+  const bigRegBwr = (n) => serializeBoxCandidateBytesWithoutRefForDigest(bigRegOut(n)).length;
+  let nAt4096 = 0;
+  for (let n = 3900; n <= 4096 && !nAt4096; n++) if (bigRegBwr(n) + 33 === 4096) nAt4096 = n;
+  assert.ok(nAt4096 > 0, "found an R4 length giving an exactly 4096 B output box");
+  const buildBig = (n) => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0],
+    outputs: [bigRegOut(n), feeOut], deterministic: true, maxOwnStubOutputBytes: 4096, allowOversizedStub: true, allowHighFee: true });
+  assert.equal(buildBig(nAt4096).mode, 0, "an exactly 4096 B output box is accepted");
+  assert.throws(() => buildBig(nAt4096 + 1), /PureMode0: output\[0\] is 4097 B .*exceeding the Ergo consensus MaxBoxSize \(4096 B\)/);
+  // Both Hybrid builders forward the cap and the opt-in
+  const hybOversizedArgs = {
+    classicalPkHex,
+    height: H,
+    vaultInputs: [jsHyb0],
+    outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut],
+    deterministic: true,
+    maxOwnStubOutputBytes: 1717,
+  };
+  const hybM0Args = { ...hybOversizedArgs, primarySeed48: hybPrimMat.seed48Hex, escapePqPkHashHex: hybEscMat.publicKeyHashHex };
+  const hybM1Args = { ...hybOversizedArgs, escapeColdSeed48: hybEscMat.seed48Hex, primaryPqPkHex: hybPrimMat.publicKeyHex, escapeKeyCustody: "separate-cold-seed" };
+  assert.throws(() => buildStatelessSlhDsaHybridMode0Tx(hybM0Args), /HybridMode0: maxOwnStubOutputBytes \(1717 B\) exceeds the ergo#2251 safety cap/);
+  assert.throws(() => buildStatelessSlhDsaHybridEscapeTx(hybM1Args), /HybridMode1: maxOwnStubOutputBytes \(1717 B\) exceeds the ergo#2251 safety cap/);
+  assert.equal(buildStatelessSlhDsaHybridMode0Tx({ ...hybM0Args, allowOversizedStub: true }).mode, 0);
+  assert.equal(buildStatelessSlhDsaHybridEscapeTx({ ...hybM1Args, allowOversizedStub: true }).mode, 1);
+  guardCount += 1;
+
+  // G30: verifyStatelessSlhDsaTx rejects any output whose creationHeight precedes the max input
+  // creationHeight (Ergo consensus monotonic height). The rejected Mode 0 transactions below carry a
+  // genuine SLH-DSA signature over their own txDigest, so the height rule is their only defect.
+  const pureAstConst = pureSingle.tx.inputs[0].spendingProof.extension["7"];
+  const mode0Const = pureSingle.tx.inputs[0].spendingProof.extension["0"];
+  const mode2Const = pureBatch.tx.inputs[1].spendingProof.extension["0"];
+  const signPureTxManually = (boxes, outs) => {
+    const ids = boxes.map((b) => b.boxId);
+    const dig = computeStatelessSlhDsaTxDigest({
+      vaultKind: "pure",
+      network: "mainnet",
+      mode: 0,
+      selfBoxIdHex: ids[0],
+      selfErgoTreeHex: pureStubHex,
+      inputBoxIdsHex: ids,
+      dataInputBoxIdsHex: [],
+      outputs: outs,
+    });
+    const sig = signSlhDsaSha2_128s(pureKp, dig, { deterministic: true });
+    return {
+      inputs: ids.map((boxId, i) => ({
+        boxId,
+        spendingProof: {
+          proofBytes: "",
+          extension: i === 0 ? { "0": mode0Const, "1": "0eb03d" + Buffer.from(sig).toString("hex"), "7": pureAstConst } : { "0": mode2Const, "7": pureAstConst },
+        },
+      })),
+      dataInputs: [],
+      outputs: outs,
+    };
+  };
+  const heightOuts = (payHeight, feeHeight) => [
+    { value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: payHeight, assets: [], additionalRegisters: {} },
+    { ...feeOut, creationHeight: feeHeight },
+  ];
+  const inH = jsPure0.creationHeight; // H - 10
+  const vAtBoundary = verifyStatelessSlhDsaTx({ signedTx: signPureTxManually([jsPure0], heightOuts(inH, inH)), inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  assert.equal(vAtBoundary.ok, true, vAtBoundary.reason);
+  mustFail(
+    verifyStatelessSlhDsaTx({ signedTx: signPureTxManually([jsPure0], heightOuts(inH - 1, inH)), inputBoxes: [jsPure0], height: H, vaultKind: "pure" }),
+    new RegExp(`outputs\\[0\\]\\.creationHeight \\(${inH - 1}\\) precedes max input creationHeight \\(${inH}\\)`),
+    "output creationHeight below the input creationHeight"
+  );
+  const feeLow = JSON.parse(JSON.stringify(pureSingle.tx));
+  feeLow.outputs[2].creationHeight = inH - 1;
+  mustFail(
+    verifyStatelessSlhDsaTx({ signedTx: feeLow, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }),
+    new RegExp(`outputs\\[2\\]\\.creationHeight \\(${inH - 1}\\) precedes max input creationHeight \\(${inH}\\)`),
+    "fee output creationHeight below the input creationHeight"
+  );
+  // The bound is the max over ALL inputs: INPUTS(0) is the older box (H - 9), INPUTS(1) the younger (H - 3)
+  const mixedOuts = [
+    { value: 7 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H - 5, assets: [{ tokenId: tokA, amount: 125 }, { tokenId: tokB, amount: 50 }], additionalRegisters: {} },
+    { ...feeOut, creationHeight: H - 5 },
+  ];
+  mustFail(
+    verifyStatelessSlhDsaTx({ signedTx: signPureTxManually([jsMt1, jsMt0], mixedOuts), inputBoxes: [jsMt1, jsMt0], height: H, vaultKind: "pure" }),
+    new RegExp(`outputs\\[0\\]\\.creationHeight \\(${H - 5}\\) precedes max input creationHeight \\(${H - 3}\\)`),
+    "output creationHeight between INPUTS(0) and a younger INPUTS(1)"
+  );
+  // Mode 3: the optional fee output is covered too (the successor is already pinned to HEIGHT - 5 .. HEIGHT)
+  const m3FeeAtInput = JSON.parse(JSON.stringify(pureRefresh.tx));
+  m3FeeAtInput.outputs[1].creationHeight = jsOld.creationHeight;
+  const vM3Boundary = verifyStatelessSlhDsaTx({ signedTx: m3FeeAtInput, inputBoxes: [jsOld], height: H, vaultKind: "pure" });
+  assert.equal(vM3Boundary.ok, true, vM3Boundary.reason);
+  const m3FeeLow = JSON.parse(JSON.stringify(pureRefresh.tx));
+  m3FeeLow.outputs[1].creationHeight = jsOld.creationHeight - 1;
+  mustFail(
+    verifyStatelessSlhDsaTx({ signedTx: m3FeeLow, inputBoxes: [jsOld], height: H, vaultKind: "pure" }),
+    new RegExp(`outputs\\[1\\]\\.creationHeight \\(${jsOld.creationHeight - 1}\\) precedes max input creationHeight \\(${jsOld.creationHeight}\\)`),
+    "Mode 3 fee output creationHeight below the input creationHeight"
+  );
+  guardCount += 1;
+
+  // G31: allowExternalFunding is a strict boolean and never permits under-conserving vault ERG
+  const underOuts = [{ value: 5 * ERG, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut];
+  const overOuts = [{ value: 12 * ERG, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut];
+  const fundArgs = { seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], deterministic: true };
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: underOuts, allowExternalFunding: true }),
+    /PureMode0: outputs \(5002000000 nanoERG\) are below vault inputs \(10000000000 nanoERG\); allowExternalFunding only lets external inputs add value/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: [{ value: 10 * ERG - 2_000_001, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], allowExternalFunding: true }),
+    /outputs \(9999999999 nanoERG\) are below vault inputs \(10000000000 nanoERG\)/
+  );
+  for (const badFlag of ["true", "false", 1, 0, null]) {
+    assert.throws(
+      () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts, allowExternalFunding: badFlag }),
+      /PureMode0: allowExternalFunding must be a boolean/,
+      `allowExternalFunding=${String(badFlag)} must be rejected`
+    );
+  }
+  assert.throws(
+    () => buildStatelessSlhDsaHybridMode0Tx({ primarySeed48: hybPrimMat.seed48Hex, classicalPkHex, escapePqPkHashHex: hybEscMat.publicKeyHashHex, height: H, vaultInputs: [jsHyb0], outputs: underOuts, allowExternalFunding: true, deterministic: true }),
+    /HybridMode0: outputs \(5002000000 nanoERG\) are below vault inputs/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaHybridEscapeTx({ escapeColdSeed48: hybEscMat.seed48Hex, classicalPkHex, primaryPqPkHex: hybPrimMat.publicKeyHex, escapeKeyCustody: "separate-cold-seed", height: H, vaultInputs: [jsHyb0], outputs: underOuts, allowExternalFunding: "true", deterministic: true }),
+    /HybridMode1: allowExternalFunding must be a boolean/
+  );
+  // Without the opt-in the exact-conservation rule is unchanged; with it, added value and exact value both build
+  assert.throws(() => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts }), /ERG conservation mismatch/);
+  assert.equal(buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts, allowExternalFunding: true }).mode, 0);
+  assert.equal(buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], allowExternalFunding: true }).mode, 0);
+  guardCount += 1;
+
   // Mode 3 strips third-party R4..R9 on the incoming box into an empty-register successor (no bricking)
   const regBox = (() => {
     const cand = { value: 10 * ERG, ergoTree: pureStubHex, creationHeight: H - DEFAULT_STORAGE_RENT_REFRESH_AGE, assets: [], additionalRegisters: { R4: "0402", R5: "0504", R6: "0e03616263", R7: "0101", R8: "0200", R9: "0406" } };
@@ -1055,8 +1785,18 @@ function main() {
   assertNoSecretFields(qsOut.pureRes, "quickstartPureRes");
   assertNoSecretFields(qsOut.hybRes, "quickstartHybRes");
 
+  // 8. Test-only FIPS 205 `mod 15` workload and SHA-256 compression oracle (10/10 SLH-DSA-bearing fixtures)
+  assert.equal(oracleSpendRecords.length, 6);
+  const fips205Mod15Closed = runFips205Mod15Oracle({
+    acvp,
+    spendRecords: oracleSpendRecords,
+    signerKp: pureKp,
+    signMsg32: oracleSpendRecords[0].msg,
+  });
+  assert.equal(fips205Mod15Closed, 10);
+
   console.log(
-    `SLHDSA_WALLET_SDK_VERIFIED=PASS (acvp=4/4 spendVectors=${verifiedSpendVectors}/8 sigCases=${verifiedSigCases}/6 opensslDiff=${opensslDiffStatus} bitFlipRejects=5 builderNegativeGuards=${guardCount} quickstartSnippet=PASS secretLeakCheck=CLEAN)`
+    `SLHDSA_WALLET_SDK_VERIFIED=PASS (acvp=4/4 spendVectors=${verifiedSpendVectors}/8 sigCases=${verifiedSigCases}/6 opensslDiff=${opensslDiffStatus} bitFlipRejects=5 builderNegativeGuards=${guardCount} fips205Mod15Oracle=${fips205Mod15Closed}/10 quickstartSnippet=PASS secretLeakCheck=CLEAN)`
   );
 }
 

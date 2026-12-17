@@ -10,16 +10,25 @@
  *   --quick   (default) Pure Node.js checks (~35-45s, requires only Node 22+):
  *             Rule B SDK (111 negatives, 9/9 classical dialects, Scheme 101 recovery),
  *             10-address HD parity, Pure-JS SLH-DSA SDK (4/4 ACVP, 8/8 spend vectors,
- *             27 builder guards, live quickstart snippet, OpenSSL 3.5+ diff if available),
- *             Global Migration Simulator tests (incl. 1,440-case HTML parity), and Docs guard.
- *   --wallet  Wallet & SDK focused subset (Rule B SDK, HD parity, SLH-DSA SDK, docs guard).
- *   --full    All `--quick` checks PLUS full `sbt test` (110 Scala tests across 22 suites, ~3-4 min),
+ *             31 builder guards, FIPS 205 `mod 15` workload oracle (10/10 fixtures),
+ *             live quickstart snippet, OpenSSL 3.5+ diff if available),
+ *             Global Migration Simulator tests (incl. 1,440-case HTML parity),
+ *             Wallet-mode PQ Readiness Scorecard (21 tests), and Docs guard.
+ *   --wallet  Wallet & SDK focused subset (Rule B SDK, HD parity, SLH-DSA SDK,
+ *             Wallet-mode PQ Readiness Scorecard (21 tests), docs guard).
+ *   --full    All `--quick` checks PLUS full `sbt test` (131 Scala tests across 24 suites, ~3-4 min),
  *             live Scala <-> JS Rule B vector parity, and JS -> Scala `SigmaPropVerifier` (6/6).
+ *
+ * After the scorecard the runner prints one pasteable `REPLICATION_LINE:` (commit, OS, Node.js
+ * version, mode, pass count and a 16-hex digest of the step outcomes). Two reviewers who run the
+ * same commit in the same mode get the same digest on Linux, macOS and Windows. The line carries
+ * no user name, host name or local path.
  *
  * Usage:
  *   node scripts/evaluate-all.mjs [--quick | --wallet | --full]
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,6 +61,44 @@ if (mode === "full") {
 }
 
 const results = [];
+
+// Commit under evaluation, read before any step runs: 12-hex short hash, `-dirty` when the
+// working tree differs from it, `nogit` when this is not a Git checkout or Git is unavailable.
+function readCommitLabel() {
+  if (!fs.existsSync(path.join(repoRoot, ".git"))) return "nogit";
+  const git = (gitArgs) => spawnSync("git", gitArgs, { cwd: repoRoot, encoding: "utf8", shell: false });
+  const head = git(["rev-parse", "--short=12", "HEAD"]);
+  const hash = (head.stdout || "").trim();
+  if (head.status !== 0 || !/^[0-9a-f]{12,40}$/.test(hash)) return "nogit";
+  const status = git(["status", "--porcelain"]);
+  const dirty = status.status !== 0 || (status.stdout || "").trim() !== "";
+  return dirty ? `${hash}-dirty` : hash;
+}
+const commitLabel = readCommitLabel();
+
+// Platform-neutral form of a step summary for the replication digest. The optional OpenSSL
+// differential (`PASS`, or `skipped-...` when the local OpenSSL has no SLH-DSA) collapses to one
+// token; durations, the Node.js crash footer, the checkout location and the path separator style
+// are dropped. Identifiers such as `SLH-DSA-SHA2-128s` are kept (a duration is a free-standing
+// number followed by a time unit).
+function normalizeSummary(detail) {
+  let s = stripAnsi(String(detail ?? ""));
+  const rootForms = new Set([repoRoot, repoRoot.replace(/\\/g, "/")]);
+  for (const root of rootForms) s = s.split(root).join("<repo>");
+  return s
+    .replace(/file:\/+<repo>/g, "<repo>")
+    .replace(/opensslDiff=(?:PASS|skipped[\w-]*(?:\([^)]*\))?)/gi, "opensslDiff=OPT")
+    .replace(/\(?(?<![\w.\-\/])\d+(?:\.\d+)?\s?(?:ms|s|sec|secs|seconds?|min|mins|minutes?)(?![\w-])\)?/g, "")
+    .replace(/Node\.js v\d+(?:\.\d+)*/g, "")
+    .replace(/\\/g, "/")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function replicationDigest(rows) {
+  const canonical = JSON.stringify(rows.map((r) => ({ id: r.id, ok: r.ok, summary: normalizeSummary(r.detail) })));
+  return createHash("sha256").update(canonical, "utf8").digest("hex").slice(0, 16);
+}
 
 function runStep(id, label, command, cmdArgs, options = {}) {
   const start = Date.now();
@@ -139,7 +186,8 @@ runStep(
   }
 );
 
-// 3. Pure-JS SLH-DSA-SHA2-128s wallet SDK (ACVP, 8/8 spend vectors, OpenSSL 3.5+ diff, 27 guards)
+// 3. Pure-JS SLH-DSA-SHA2-128s wallet SDK (ACVP, 8/8 spend vectors, OpenSSL 3.5+ diff, 31 guards,
+//    FIPS 205 `mod 15` workload oracle)
 const bundlePath = path.join(targetDir, "eval-js-slhdsa-bundle.json");
 if (mode === "full" && fs.existsSync(bundlePath)) {
   fs.unlinkSync(bundlePath);
@@ -161,7 +209,18 @@ if (mode !== "wallet") {
   );
 }
 
-// 5. Optional full JVM/Scala verification (`--full`)
+// 5. Wallet-mode PQ Readiness Scorecard CLI (all modes; offline, live mode runs against a fetch stub)
+runStep(
+  "pq-readiness-scorecard",
+  "Wallet-mode PQ Readiness Scorecard CLI (21 offline tests)",
+  process.execPath,
+  ["scripts/test-pq-readiness-scorecard.mjs"],
+  {
+    requiredPattern: /PQ_READINESS_SCORECARD_TESTS=PASS \((\d+)\/\1 passed, 0 failed\)/,
+  }
+);
+
+// 6. Optional full JVM/Scala verification (`--full`)
 let scalaTests = null;
 if (mode === "full") {
   const sbtRes = runStep("sbt-test", "Full ScalaTest suite (Layer 0, Layer 1 model, Turnstile, SHRINCS, Rule B)", "sbt", ["test"], {
@@ -194,7 +253,7 @@ if (mode === "full") {
     ["--error", "run export-rule-b-vectors"],
     {
       writeCleanJsonTo: liveRuleBPath,
-      summaryPicker: () => `exported ${path.relative(repoRoot, liveRuleBPath)}`,
+      summaryPicker: () => `exported ${path.relative(repoRoot, liveRuleBPath).replace(/\\/g, "/")}`,
     }
   );
   if (expRuleB.ok) {
@@ -212,7 +271,7 @@ if (mode === "full") {
       label: "Verify Pure-JS SLH-DSA transactions in Scala SigmaPropVerifier (6/6)",
       ok: false,
       ms: 0,
-      detail: `Missing emitted bundle at ${path.relative(repoRoot, bundlePath)}`,
+      detail: `Missing emitted bundle at ${path.relative(repoRoot, bundlePath).replace(/\\/g, "/")}`,
     });
   } else {
     const relBundle = path.relative(repoRoot, bundlePath).replace(/\\/g, "/");
@@ -238,7 +297,7 @@ if (mode === "full") {
   );
 }
 
-// 6. Documentation links, explorer txIds, live counts, and hygiene consistency guard
+// 7. Documentation links, explorer txIds, live counts, and hygiene consistency guard
 const guardArgs = ["scripts/check-docs-consistency.mjs"];
 if (scalaTests) guardArgs.push("--scala-tests", scalaTests);
 if (ruleBNeg) guardArgs.push("--rule-b-negatives", ruleBNeg);
@@ -259,5 +318,10 @@ for (const r of results) {
 
 console.log(
   `\nEVALUATE_ALL_RESULT=${failed === 0 ? "PASS" : "FAIL"} (mode=${mode} passed=${results.length - failed}/${results.length})`
+);
+// Pasteable community replication line: no user name, host name or local path.
+console.log(
+  `REPLICATION_LINE: commit=${commitLabel} os=${process.platform}/${process.arch} node=${process.version} mode=${mode} ` +
+    `pass=${results.length - failed}/${results.length} digest=${replicationDigest(results)}`
 );
 process.exit(failed === 0 ? 0 : 1);

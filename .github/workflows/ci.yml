@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, "feat/**" ]
 
 jobs:
   recovery-compat:
@@ -125,6 +125,9 @@ jobs:
 
       - name: Verify Global Ergo Mainnet PQ Migration Simulator & interactive HTML parity
         run: node scripts/test-migration-simulator.mjs
+
+      - name: Verify Wallet-Mode PQ Readiness Scorecard CLI (21 tests)
+        run: node scripts/test-pq-readiness-scorecard.mjs
 
       - name: Verify one-command reviewer evaluation runner (--quick)
         run: node scripts/evaluate-all.mjs --quick

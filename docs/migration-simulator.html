@@ -152,7 +152,8 @@
           <div class="kpi-label">Peacetime Layer 1 0x01 Enrollment (Optimistic Pre-AVL Upper Bound, 0.002 ERG/tx)</div>
           <div class="kpi-val" id="kpiEnroll">-</div>
           <div class="kpi-sub" id="kpiEnrollSub">-</div>
-          <div class="kpi-sub">Optimistic upper bound: in the regMiner marker experiment at 26,560 entries (~26.5k+), Rev 5's 24,576 B Extension framing cap binds below 64 writes/blk (24,809 B rejected; 60 writes fit at 23,394 B; 0x01 enrollment proof sizes unmeasured), and mandatory 0x05 rent events take priority.</div>
+          <div class="kpi-sub">Optimistic upper bound: in the regMiner marker experiment at 26,560 entries (~26.5k+), Rev 5's 24,576 B Extension framing cap binds below 64 writes/blk (24,809 B rejected; 60 writes fit at 23,394 B), and mandatory 0x05 rent events take priority.</div>
+          <div class="kpi-sub">Measured reg01 (48 B) saturation curve: 64 writes first breach 24,576 B at 13,520 entries (20 full batches still fit later); at 145,091 entries with an empty regMiner, the selected batch gives W_max = 46 writes/blk (45..48 across alternative batches; 31 with 1,000 markers, 24 with 26,560 markers).</div>
         </div>
       </div>
     </div>
@@ -165,14 +166,47 @@
             <th>Spending Profile</th>
             <th class="num">Tx Size</th>
             <th class="num">Node Cost</th>
-            <th class="num">Max Tx/Blk</th>
+            <th class="num">Consensus Ceiling (Tx/Blk)</th>
             <th>Bottleneck</th>
             <th class="num">Tx/Day (Selected Share)</th>
             <th class="num">Free Cost % Left</th>
+            <th class="num">After 500k Reserve (Tx/Blk)</th>
+            <th class="num">Real Candidate (Fee+Emis) (Tx/Blk)</th>
           </tr>
         </thead>
         <tbody id="steadyBody"></tbody>
       </table>
+      <div class="kpi-sub">
+        <strong>Reading the two capacity columns:</strong> <em>Consensus Ceiling</em> divides the full
+        <code>maxBlockCost = 8,001,091</code>, the most a valid block may contain. <em>After 500k Reserve</em> divides
+        <code>7,501,091</code> (<code>8,001,091 - 500,000</code>): the <code>ergo-6.0.8.jar</code> reference miner
+        (<code>CandidateGenerator.scala:750-769</code>) assembles candidates against that reduced budget, and the emission
+        and fee transactions draw on it too, so it is the practical upper bound for user transactions in blocks from
+        unmodified miners (legacy P2PK <code>559</code> vs <code>596</code>;
+        Layer 0 Pure SLH-DSA <code>71</code> vs <code>76</code>; Layer 0 Hybrid Mode 0 <code>70</code> vs <code>75</code>).
+        The reserve is miner assembly policy, not a consensus rule, and size-bound profiles are unaffected.
+        Both columns are at <code>100%</code> block; <em>Bottleneck</em>, <em>Tx/Day</em> and
+        <em>Free Cost %</em> keep using the consensus ceiling.
+      </div>
+      <div class="kpi-sub">
+        <strong>Real Candidate (Fee+Emis):</strong> the exact <code>ergo-6.0.8.jar</code> <code>CandidateGenerator.collectTxs</code>
+        full-block law. The reserved budget also pays the emission tx (<code>14,059</code>, <code>424 B</code>) and the
+        fee-collection tx (<code>10,298 + 2,496</code> per user tx), with strict limits:
+        <code>N = floor((8,001,091 - 500,000 - 1 - 10,298 - 14,059) / (nodeCost + 2,496))</code>, capped by
+        <code>floor((1,271,009 - 1 - 424) / txBytes)</code>, at <code>100%</code> block. Plain 1-in/2-out P2PK (<code>13,406</code>) gives <code>470</code> tx/blk (vs <code>559</code> after the
+        reserve only and <code>596</code> at the consensus ceiling), equal to the measured <code>collectTxs</code> result;
+        Variant B Hoisted (<code>83,536</code>) gives <code>86</code>. Per-transaction node limit:
+        <code>maxTransactionCost = 4,900,000</code> (<code>mainnet.conf</code> effective Mainnet default;
+        <code>application.conf</code> base fallback <code>1,000,000</code>).
+      </div>
+      <div class="kpi-sub">
+        <strong>Dynamic parameter-voting envelope:</strong> <code>+1%/epoch</code> (<code>1,024</code> blocks, approval needs
+        <code>&gt; 512</code> headers) reaches <code>+10%</code> in <code>10</code> epochs (<code>14.2 d</code>) and <code>2x</code>
+        <code>maxBlockCost</code> / <code>maxBlockSize</code> in <code>70</code> epochs (<code>71,680</code> blocks,
+        <code>~99.6 d</code>): parameter voting is a pre-positioning tool, not a crisis lever. Mempool ordering:
+        <code>mempoolSorting = "random"</code> makes one startup draw between <code>FeePerByte</code> and
+        <code>FeePerCycle</code>, kept for the node's lifetime.
+      </div>
     </div>
 
     <h2>Emergency Reference Bounds (If Unmigrated at Q-Day Under Layer 1 Rev 5)</h2>
@@ -234,6 +268,8 @@
       var PARAMS = {
         maxBlockSizeBytes: 1271009,
         maxBlockCost: 8001091,
+        candidateGeneratorCostReserve: 500000,
+        effectiveBlockCostAfterReserve: 7501091,
         blocksPerDay: 720,
         blocksPerHour: 30,
         legacyP2pk1In2OutBytes: 253,
@@ -244,7 +280,17 @@
         layer2NativeOutputDeltaBytes: 68,
         layer1MaxRegistryWritesPerBlock: 64,
         layer1EnrollmentTxBytes: 8500,
-        layer1EnrollmentTxCost: 25000
+        layer1EnrollmentTxCost: 25000,
+        collectFeesBaseCost: 10298,
+        collectFeesPerTxCost: 2496,
+        collectEmissionCost: 14059,
+        collectEmissionTxBytes: 424,
+        maxTransactionCostMainnet: 4900000,
+        maxTransactionCostBaseDefault: 1000000,
+        paramVotingStepPct: 1,
+        paramVotingEpochBlocks: 1024,
+        paramVotingDoubleEpochs: 70,
+        reg01MaxWritesAt145kEmptyRegMiner: 46
       };
 
       var COHORTS = {
@@ -263,7 +309,11 @@
         { label: "Layer 0 Pure Mode 2 Batch (40 UTXOs -> 1)", txBytes: 76065, nodeCost: 335146 },
         { label: "Layer 2 Native 0xBA SLH-DSA (104 B, soft fork)", txBytes: 8106, nodeCost: 18036 },
         { label: "Experimental Zero-Fork SHRINCS (UXMSS leaf 0)", txBytes: 3171, nodeCost: 28495 },
-        { label: "Experimental Zero-Fork SHRINCS (Stateless fallback)", txBytes: 8400, nodeCost: 79073 }
+        { label: "Experimental Zero-Fork SHRINCS (Stateless fallback)", txBytes: 8400, nodeCost: 79073 },
+        { label: "Layer 0 W_v2 Single-Copy P2MR-PQ (Peacetime Leaf 0, offline-tested, unaudited)", txBytes: 364, nodeCost: 14524 },
+        { label: "Layer 0 Variant B Hoisted SLH-DSA (64 B stub, offline-tested, unaudited)", txBytes: 9760, nodeCost: 83536 },
+        { label: "Layer 0 W_v2 Cross-Address Sweep (260 addrs, <= 1M cost, offline-tested, unaudited)", txBytes: 39202, nodeCost: 998409 },
+        { label: "Layer 0 Quantum Airlock Solo Evacuation (offline-tested, unaudited)", txBytes: 635, nodeCost: 15348 }
       ];
 
       function cap(txBytes, nodeCost, share) {
@@ -273,11 +323,21 @@
         var maxByCost = Math.floor(costBudget / nodeCost);
         var txPerBlock = Math.min(maxBySize, maxByCost);
         var bottleneck = maxByCost < maxBySize ? "cost" : (maxBySize < maxByCost ? "size" : "tied");
+        var maxByCostAfterReserve = Math.floor(((PARAMS.maxBlockCost - PARAMS.candidateGeneratorCostReserve) * share) / nodeCost);
+        var effectiveTxPerBlockAfterReserve = Math.min(maxBySize, maxByCostAfterReserve);
+        var fullCandByCost = Math.max(0, Math.floor(
+          (PARAMS.maxBlockCost - PARAMS.candidateGeneratorCostReserve - 1 - PARAMS.collectFeesBaseCost - PARAMS.collectEmissionCost) /
+          (nodeCost + PARAMS.collectFeesPerTxCost)
+        ));
+        var fullCandBySize = Math.max(0, Math.floor((PARAMS.maxBlockSizeBytes - 1 - PARAMS.collectEmissionTxBytes) / txBytes));
+        var effectiveCandidateTxPerBlock = Math.floor(Math.min(fullCandByCost, fullCandBySize) * share);
         var usedCostPct = (txPerBlock * nodeCost * 100) / PARAMS.maxBlockCost;
         var usedSizePct = (txPerBlock * txBytes * 100) / PARAMS.maxBlockSizeBytes;
         return {
           txPerBlock: txPerBlock,
           bottleneck: bottleneck,
+          effectiveTxPerBlockAfterReserve: effectiveTxPerBlockAfterReserve,
+          effectiveCandidateTxPerBlock: effectiveCandidateTxPerBlock,
           freeCostNum: Number((100 - usedCostPct).toFixed(2)),
           freeSizeNum: Number((100 - usedSizePct).toFixed(2)),
           freeCostPct: (100 - usedCostPct).toFixed(2),
@@ -364,7 +424,9 @@
             { text: String(c100.txPerBlock), num: true },
             { text: c100.bottleneck, num: false },
             { text: cSel.txPerDay.toLocaleString("en-US"), num: true },
-            { text: cSel.freeCostPct + "%", num: true }
+            { text: cSel.freeCostPct + "%", num: true },
+            { text: String(c100.effectiveTxPerBlockAfterReserve), num: true },
+            { text: String(c100.effectiveCandidateTxPerBlock), num: true }
           ];
           for (var k = 0; k < cells.length; k++) {
             var td = document.createElement("td");

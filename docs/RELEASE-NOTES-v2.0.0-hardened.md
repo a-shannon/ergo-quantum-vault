@@ -1,6 +1,6 @@
 # Release Notes - `v2.0.0-hardened`
 
-> **Historical Release Snapshot:** These notes record the `v2.0.0-hardened` milestone only (its test counts, such as `36/36` across `10` suites, reflect that historical tag). For the current architecture, stateless `SLH-DSA-SHA2-128s` vaults, Layer 1 executable model, wallet SDKs, and live repository totals (`110/110` tests across `22` suites), see [PQ-MIGRATION-ARCHITECTURE.md](PQ-MIGRATION-ARCHITECTURE.md) and [SECURITY_AUDIT_PACK.md](../SECURITY_AUDIT_PACK.md).
+> **Historical Release Snapshot:** These notes record the `v2.0.0-hardened` milestone only (its test counts, such as `36/36` across `10` suites, reflect that historical tag). For the current architecture, stateless `SLH-DSA-SHA2-128s` vaults, zero-fork shortcuts, Layer 1 executable model, wallet SDKs, and live repository totals (`131/131` tests across `24` suites), see [PQ-MIGRATION-ARCHITECTURE.md](PQ-MIGRATION-ARCHITECTURE.md) and [SECURITY_AUDIT_PACK.md](../SECURITY_AUDIT_PACK.md).
 
 > **Pre-Mainnet Status:** This release is a hardened reference implementation, cross-language benchmark suite, and EIP specification package for Ergo post-quantum custody. Independent human cryptographic and contract audits remain required prior to mainnet funds.
 

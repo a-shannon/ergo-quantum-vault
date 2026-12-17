@@ -19,6 +19,8 @@ export const MIN_REFRESH_BOX_VALUE_NANO: bigint;
 export const MAX_REFRESH_FEE_NANO: bigint;
 export const MIN_FEE_BOX_VALUE_NANO: bigint;
 export const DEFAULT_MAX_OWN_STUB_BOX_BYTES: 858;
+/** Ergo consensus MaxBoxSize (full serialized box); enforced on every output, never overridable. */
+export const CONSENSUS_MAX_BOX_SIZE_BYTES: 4096;
 export const VERIFIER_VAR_ID: 7;
 export const MINER_FEE_ERGO_TREE_HEX: string;
 /** Default wallet-side cap on the summed miner fee outputs of one spend (100,000,000 nanoERG = 0.1 ERG). */
@@ -127,8 +129,19 @@ export interface SpendSafetyOptions {
   allowTokenBurn?: string[];
   /** Positive safe integer (strings, NaN and non-integers are rejected). Default 858 (ergo#2251 cap). */
   maxOwnStubOutputBytes?: number;
+  /**
+   * Explicit opt-in (strict boolean) required whenever maxOwnStubOutputBytes exceeds 858
+   * (DEFAULT_MAX_OWN_STUB_BOX_BYTES). Default false: a cap above 858 is rejected. Even when true,
+   * the cap may not exceed the consensus MaxBoxSize (CONSENSUS_MAX_BOX_SIZE_BYTES = 4096), so only
+   * 859..4096 is accepted as an opt-in override.
+   */
+  allowOversizedStub?: boolean;
   requireFeeOutput?: boolean;
   minFeeNano?: AmountInput;
+  /**
+   * Strict boolean. When true, outputs may exceed the vault inputs (value added by external inputs),
+   * but total output ERG below the vault input ERG is still rejected.
+   */
   allowExternalFunding?: boolean;
   /** Cap on the summed miner fee outputs. Default DEFAULT_MAX_FEE_NANO (0.1 ERG). */
   maxFeeNano?: AmountInput;
@@ -229,6 +242,12 @@ export function verifySlhDsaSha2_128s(
   msg: Uint8Array | string,
   sig7856: Uint8Array | string
 ): boolean;
+/**
+ * Throws unless `regBytes` is exactly one canonically encoded Sigma constant (zero trailing bytes, no
+ * truncated payload, supported type). Applied to every `R4..R9` value by the box serializer.
+ */
+export function assertValidSigmaConstantBytes(regBytes: Uint8Array, label?: string): void;
+/** Every `additionalRegisters` value must be exactly one canonical Sigma constant. */
 export function serializeBoxCandidateBytesWithoutRefForDigest(out: ErgoBoxCandidateInput): Uint8Array;
 export function computeErgoBoxIdHex(
   candidate: ErgoBoxCandidateInput,

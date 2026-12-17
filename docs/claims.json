@@ -1,0 +1,287 @@
+{
+  "schema": "ergo-pq-claims-ledger",
+  "schemaVersion": 1,
+  "description": "Mechanical evidence-tier ledger enforced by scripts/check-docs-consistency.mjs so headline figures cannot drift across front-door documents.",
+  "allowedTiers": [
+    "mainnet",
+    "offline-6.0.8",
+    "scala-test",
+    "node-test",
+    "cross-impl-parity",
+    "modeled",
+    "proposed"
+  ],
+  "claims": [
+    {
+      "id": "p2pk-exposure-census-1931740",
+      "value": "93.02% (77,810,269.12 ERG across 145,091 P2PK addresses; top 9,922 hold 96.69%)",
+      "anchorTokens": ["93.02%", "145,091", "77,810,269.12 ERG"],
+      "tier": "mainnet",
+      "sourceArtifact": "docs/MAINNET-PQ-CENSUS-2026-SNAPSHOT.json",
+      "checks": [
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "93.02%" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "145,091" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "77,810,269.12 ERG" }
+      ]
+    },
+    {
+      "id": "p2s-census-v2-sanitized-1940080",
+      "value": "75/75 decoded non-protocol P2S contracts (35 templates) covering 5,810,352.65 of 5,833,172.91 ERG (99.609%)",
+      "anchorTokens": ["75/75", "99.609%", "5,810,352.65"],
+      "tier": "mainnet",
+      "sourceArtifact": "docs/MAINNET-PQ-P2S-CENSUS-V2-SNAPSHOT.json",
+      "checks": [
+        { "file": "README.md", "substring": "75/75" },
+        { "file": "README.md", "substring": "99.609%" },
+        { "file": "docs/ECOSYSTEM-DEFI-FALLOUT-MATRIX.md", "substring": "5,810,352.65" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "99.609%" }
+      ]
+    },
+    {
+      "id": "candidate-generator-p2pk-real-cap",
+      "value": "470 plain 1in/2out P2PK tx/block assembled under unmodified ergo-6.0.8.jar CandidateGenerator.collectTxs (collectFees = 10,298 + 2,496*N, emission = 14,059, 500k reserve)",
+      "anchorTokens": ["470", "10,298 + 2,496"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "scripts/ergo-pq-migration-simulator.mjs",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar CandidateGenerator.collectTxs candidate-block-assembly-608.log",
+      "externalEvidenceSha256": "267727ad036898ba2cf15d05452a9c400b8c38b3b6595304d3dfde12a855e850",
+      "checks": [
+        { "file": "README.md", "substring": "`470` P2PK" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`470` tx/blk" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "10,298 + 2,496" }
+      ]
+    },
+    {
+      "id": "candidate-generator-l0-pure-real-cap",
+      "value": "70 Layer 0 Pure SLH-DSA tx/block directly assembled on unmodified ergo-6.0.8.jar (68..73 by ordering across 516 sigs, 103,482 pool median; 76 consensus ceiling)",
+      "anchorTokens": ["70", "68..73", "103,482"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "scripts/ergo-pq-migration-simulator.mjs",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar CandidateGenerator.collectTxs candidate-block-assembly-608.log",
+      "externalEvidenceSha256": "267727ad036898ba2cf15d05452a9c400b8c38b3b6595304d3dfde12a855e850",
+      "checks": [
+        { "file": "README.md", "substring": "`70` L0 Pure assembled [`68..73` by ordering, `103,482` median" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`70` assembled** [`68..73` by ordering, `103,482` median]" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "`70` L0 Pure assembled [`68..73` by ordering, `103,482` median]" }
+      ]
+    },
+    {
+      "id": "candidate-generator-modeled-shortcut-rates",
+      "value": "Formula-modeled real CandidateGenerator rates under collectFees = 10,298 + 2,496*N + 500k reserve: 69 tx/blk Layer 0 Pure at 104,400 fixture cost, 86 tx/blk Variant B hoisted, 439 tx/blk W_v2 peacetime, 419 tx/blk Quantum Airlock solo, 156 tx/blk proposed Layer 2 0xBA; 10% block-share whale migration spans 7.07-33.10 h",
+      "anchorTokens": ["69", "86", "439", "419", "156", "7.07-33.10 h"],
+      "tier": "modeled",
+      "sourceArtifact": "scripts/ergo-pq-migration-simulator.mjs",
+      "checks": [
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`69` formula-modeled at `104,400`" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`86` formula-modeled" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`439` formula-modeled" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`419` formula-modeled" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`156` formula-modeled" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "7.07-33.10 h" }
+      ]
+    },
+    {
+      "id": "variant-b-hoisted-slhdsa-cost",
+      "value": "83,536 whole-tx cost on 1,696 B hoisted AST (-20,864 units vs frozen 1,660 B 104,400)",
+      "anchorTokens": ["83,536", "-20,864"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkPqShortcuts.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar promoted-hardened-608 replay",
+      "checks": [
+        { "file": "README.md", "substring": "-20,864" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "83,536" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "83,536" }
+      ]
+    },
+    {
+      "id": "wv2-cross-address-batching-portable",
+      "value": "W_v2 single-copy cross-address sweep with default var(7) = d10100 sigmaProp(false) filler: 260 HD addresses unlinkable at rest under 1M cost (39,202 B, 998,409 cost) and 783 under 96 KiB / 4.9M Mainnet (98,301 B, 2,843,389 cost; joint sweep links spent inputs on chain)",
+      "anchorTokens": ["260", "783", "d10100", "998,409"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkPqShortcuts.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar + sigma-rust@e8689340 default var(7)=d10100 probe",
+      "checks": [
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`260` HD addresses unlinkable at rest" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`783` under `96 KiB`" },
+        { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "d10100" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "998,409" }
+      ]
+    },
+    {
+      "id": "quantum-airlock-solo-hardened",
+      "value": "Hardened O(1) Quantum Airlock solo evacuation: 635 B / 15,348 cost ERG-only (670 B / 15,751 with tokens)",
+      "anchorTokens": ["635 B", "15,348"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkPqShortcuts.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar promoted-hardened-608 replay",
+      "checks": [
+        { "file": "README.md", "substring": "635 B" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "15,348" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "15,348" }
+      ]
+    },
+    {
+      "id": "arm-then-finalize-hardened",
+      "value": "Hardened Arm-Then-Finalize timelock: 1,319 B arm (>= 4,000,000 nanoERG, <= 825 B), 243 B finalize, 306 B Airlock veto, 9,504 B / 88,077 cost chained SLH-DSA veto strictly to D_A",
+      "anchorTokens": ["1,319 B", "9,504 B", "88,077"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkPqShortcuts.scala",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar promoted-hardened-608 replay (126/126, chained Arm outputs(0) -> Veto)",
+      "externalEvidenceSha256": "b25ef9c65daa331b0f0fb8b95b2db11e70854cdfa4ed676f2e7715249d8ce877",
+      "checks": [
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "1,319 B" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "9,504 B" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "88,077" }
+      ]
+    },
+    {
+      "id": "reg01-145k-avl-saturation",
+      "value": "Real 145,091-entry reg01 (48 B) AVL+ saturation: 64 writes first breach 24,576 B at 13,520 entries; at 145,091 entries W_max = 46 on selected empty-regMiner batch (45..48 across alternative batches), 31 (1,000 markers), 24 (26,560 markers)",
+      "anchorTokens": ["W_max = 46", "45..48", "13,520"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "scripts/ergo-pq-migration-simulator.mjs",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar BatchAVLProver reg01-saturation-145k-608.log",
+      "externalEvidenceSha256": "e4284a74bf339758b1008e8d523924698cc538753397d946113cd0d1e3d9a995",
+      "checks": [
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "W_max = 46" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "45..48" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "13,520" },
+        { "file": "docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md", "substring": "W_max = 46" },
+        { "file": "docs/ECOSYSTEM-DEFI-FALLOUT-MATRIX.md", "substring": "W_max = 46" }
+      ]
+    },
+    {
+      "id": "param-voting-doubling-envelope",
+      "value": "Parameters.updateParams 1%/epoch step requires 70 consecutive approved epochs (71,680 blocks, ~99.6 days) to double maxBlockCost",
+      "anchorTokens": ["~99.6"],
+      "tier": "modeled",
+      "sourceArtifact": "scripts/ergo-pq-migration-simulator.mjs",
+      "checks": [
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "~99.6 days" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "~99.6 d" }
+      ]
+    },
+    {
+      "id": "l1-arm-disarm-cadence",
+      "value": "Rev 5 arming takes 21.4-55.5 h (38.4 h mean) under 100% voting; minimum successful disarm locks in for 91.0 days (65,536 blocks)",
+      "anchorTokens": ["21.4", "91.0 days"],
+      "tier": "scala-test",
+      "sourceArtifact": "src/main/scala/ergo/quantum/Layer1BreakGlassModel.scala",
+      "checks": [
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "91.0 days" },
+        { "file": "docs/ECOSYSTEM-DEFI-FALLOUT-MATRIX.md", "substring": "21.4" },
+        { "file": "docs/ECOSYSTEM-DEFI-FALLOUT-MATRIX.md", "substring": "91.0 days" }
+      ]
+    },
+    {
+      "id": "l1-p6-option-c2-governance",
+      "value": "Modeled P6 Option C2 bounded lease: 615/1024 (60%) arm/renew, 10,240-block (14.22 d) lease, hard cap of 3 cumulative leases (42.67 d max), 768/1024 (75%) permanent confirmation",
+      "anchorTokens": ["10,240", "42.67 d", "75%"],
+      "tier": "scala-test",
+      "sourceArtifact": "src/test/scala/ergo/quantum/Layer1GovernanceAndHistorySpec.scala",
+      "checks": [
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`10,240`-block = `14.22 d` lease" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`42.67 d` max" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`768/1024` = `75%`" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "`10,240`-block = `14.22 d` lease" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "`42.67 d` max" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "`768/1024` = `75%`" }
+      ]
+    },
+    {
+      "id": "l1-cor-trueprop-carrier-a-closed",
+      "value": "Rev 5 Section 5 Carrier A replay on unmodified ergo-6.0.8.jar (P2PK, 2-way COR both branches, 2-of-3 CTHRESHOLD, TrueProp): 30/30 pass up to 65,535 B (0 cost delta, tx.id unchanged), 6/6 wire-reject at 65,536 B, 12/12 negatives reject",
+      "anchorTokens": ["30/30", "65,535 B"],
+      "tier": "offline-6.0.8",
+      "sourceArtifact": "docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md",
+      "externalEvidenceRef": "unmodified ergo-6.0.8.jar carrier-a-cor-trueprop-608.log",
+      "checks": [
+        { "file": "README.md", "substring": "30/30" },
+        { "file": "README.md", "substring": "65,535 B" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "30/30" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "30/30" }
+      ]
+    },
+    {
+      "id": "l2-0xba-cross-impl-parity-11130",
+      "value": "11,130 paired Scala (40212134) vs Rust (13233575) 7-category cases, 0 discrepancies, 816 Cat 7 incl. compileForDeployment (102 differing result objects across 408 pairs), observation_sha256 b5c25eb2..., receipt.json 9de70215...",
+      "anchorTokens": ["11,130", "40212134", "b5c25eb2", "9de70215"],
+      "tier": "cross-impl-parity",
+      "sourceArtifact": "docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md",
+      "externalEvidenceRef": "local sigmastate@40212134 vs sigma-rust@13233575 7-category cross-impl-parity receipt.json",
+      "externalEvidenceSha256": "9de70215b61830997de999c115050202b6ca9faf847e231be8f0081c0ebe466e",
+      "checks": [
+        { "file": "README.md", "substring": "11,130" },
+        { "file": "README.md", "substring": "40212134" },
+        { "file": "README.md", "substring": "b5c25eb2" },
+        { "file": "README.md", "substring": "9de70215" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "11,130" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "b5c25eb2" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "9de70215" }
+      ]
+    },
+    {
+      "id": "l2-277b-batch-custody-softfork",
+      "value": "Proposed 277 B ErgoTree v4 batch custody: 40-in consolidation in 9,643 B (-96.95%) at 7,722 script cost; 2-in unmodified ergo-6.0.8.jar soft-fork carriage replay S1/S3 reject, S2/S4 accept under (4,4)/(1,1) at 15,420 cost",
+      "anchorTokens": ["9,643 B", "7,722", "15,420"],
+      "tier": "proposed",
+      "sourceArtifact": "docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md",
+      "externalEvidenceRef": "Scala 1d584fb9 40-in batch custody + unmodified ergo-6.0.8.jar 2-in 277 B soft-fork carriage replay",
+      "externalEvidenceSha256": "1dedab78a3d5b15893fd6e3af47975729c841f63fb46743a9c600414467dcd84",
+      "checks": [
+        { "file": "README.md", "substring": "9,643 B" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "7,722" },
+        { "file": "docs/PQ-MIGRATION-ARCHITECTURE.md", "substring": "15,420" }
+      ]
+    },
+    {
+      "id": "scala-suite-totals-131-24",
+      "value": "131 ScalaTest cases across 24 suites",
+      "anchorTokens": ["131", "24"],
+      "tier": "scala-test",
+      "sourceArtifact": "build.sbt",
+      "checks": [
+        { "file": "README.md", "substring": "`131/131` Scala tests across `24` suites" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "Runs all 131 Scala tests across 24 suites" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "**131 / 131** ScalaTest cases passed across 24 suites" }
+      ]
+    },
+    {
+      "id": "wallet-sdk-guards-and-scorecard",
+      "value": "Pure-JS SLH-DSA SDK passes 4/4 ACVP, 8/8 spend vectors, 31 builder negative guards, and fips205Mod15Oracle=10/10 alongside 21/21 Wallet Readiness Scorecard CLI tests",
+      "anchorTokens": ["4/4", "8/8", "31", "fips205Mod15Oracle=10/10", "21/21"],
+      "tier": "node-test",
+      "sourceArtifact": "scripts/verify-slhdsa-wallet-sdk.mjs",
+      "checks": [
+        { "file": "README.md", "substring": "4/4 ACVP, 8/8 spend vectors, 31 guards" },
+        { "file": "docs/WALLET-QUICKSTART-CHECKLIST.md", "substring": "21/21" },
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "fips205Mod15Oracle=10/10" },
+        { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`21/21` Scorecard tests" }
+      ]
+    },
+    {
+      "id": "fips205-compression-counts",
+      "value": "Reference single-pass FIPS 205 SLH-DSA-SHA2-128s workload performs 292,352 SHA-256 compressions for keygen and 2,218,488 SHA-256 compressions for core signing (matching SDK output bytes identically)",
+      "anchorTokens": ["292,352", "2,218,488"],
+      "tier": "node-test",
+      "sourceArtifact": "scripts/verify-slhdsa-wallet-sdk.mjs",
+      "checks": [
+        { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "292,352" },
+        { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "2,218,488" }
+      ]
+    },
+    {
+      "id": "wallet-eip19-qr-and-p2sh-guard",
+      "value": "EIP-19 QR framing (ergo-wallet-app@730ee70): 7 normal / 36 low-res QR pages for a 9,724 B Pure spend; never use 192-bit Pay2SHAddress (~2^64 BHT)",
+      "anchorTokens": ["7 normal", "36 low-res", "9,724 B", "192-bit"],
+      "tier": "modeled",
+      "sourceArtifact": "scripts/ergo-pq-readiness-scorecard.mjs",
+      "externalEvidenceRef": "ergo-wallet-app@730ee70 EIP-19 QR framing calculation + 192-bit P2SH BHT guard",
+      "checks": [
+        { "file": "docs/WALLET-QUICKSTART-CHECKLIST.md", "substring": "`7` normal / `36` low-res" },
+        { "file": "docs/WALLET-QUICKSTART-CHECKLIST.md", "substring": "9,724 B" },
+        { "file": "docs/WALLET-INTEGRATION-SLHDSA.md", "substring": "192-bit `Pay2SHAddress`" }
+      ]
+    }
+  ]
+}

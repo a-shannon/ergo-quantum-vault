@@ -5,7 +5,8 @@
  * Consumes the archived Block #1,931,740 Ergo Mainnet PQ Exposure Census
  * (`docs/MAINNET-PQ-CENSUS-2026-SNAPSHOT.json`) together with exact mainnet
  * epoch #1,934,336 block ceilings (`ergo-6.0.8.jar`: `maxBlockSize = 1,271,009 B`,
- * `maxBlockCost = 8,001,091`) and measured / projected transaction profiles to
+ * `maxBlockCost = 8,001,091`; steady-state capacity is also reported after the reference miner's
+ * `500,000` cost reserve, `7,501,091`) and measured / projected transaction profiles to
  * answer a concrete protocol question:
  *
  *   How many blocks, days, and ERG fees are required to migrate Ergo's exposed
@@ -18,12 +19,18 @@
  *      capped at Rev 5 `<= 64` registry writes/block (`W_block = 64`; in the
  *      reproducible `regMiner` marker experiment at `26,560` entries [`~26.5k+`],
  *      Rev 5's `24,576 B` Extension framing cap binds below `64` writes/block
- *      [`24,809 B` rejected; `60` writes fit at `23,394 B`], enrollment proof
- *      sizes remain unmeasured, and mandatory `0x05` rent events take priority).
+ *      [`24,809 B` rejected; `60` writes fit at `23,394 B`], and mandatory `0x05`
+ *      rent events take priority). The measured `reg01` (`48 B`) saturation curve
+ *      adds a selected-batch reference at `145,091` entries: `64` writes first
+ *      breach `24,576 B` at `13,520` entries (`20` full batches still fit later),
+ *      and at `145,091` entries `W_max = 46` on the primary batch (`45..48` across
+ *      alternative empty-`regMiner` batches; `31` with `1,000` markers, `24` with
+ *      `26,560` markers).
  *   3. Emergency post-arming Q-Day recovery (Layer 1 Lanes 1, 2, optional 3, 4).
  *   4. Post-migration steady-state PQ spending throughput and mixed-traffic
  *      block-capacity headroom (Legacy P2PK vs Layer 0 vs Layer 2 `0xBA` vs
- *      experimental `SHRINCS`).
+ *      experimental `SHRINCS` vs promoted zero-fork `W_v2` / Variant B / Airlock),
+ *      including the exact `CandidateGenerator` full-block law (fee + emission txs).
  *
  * Usage:
  *   node scripts/ergo-pq-migration-simulator.mjs [--markdown | --json]
@@ -43,6 +50,11 @@ const repoRoot = path.resolve(__dirname, "..");
 export const ERGO_MAINNET_PARAMS = Object.freeze({
   maxBlockSizeBytes: 1_271_009,
   maxBlockCost: 8_001_091,
+  // ergo-6.0.8.jar CandidateGenerator.scala:750-769: the reference miner assembles block candidates against
+  // maxBlockCost - safeGap (safeGap = 500,000 once maxBlockCost >= 5,000,000). The emission and fee
+  // transactions draw on the same reduced budget. Miner assembly policy, not a consensus validity rule.
+  candidateGeneratorCostReserve: 500_000,
+  effectiveBlockCostAfterReserve: 7_501_091, // 8,001,091 - 500,000
   blocksPerDay: 720, // ~120s target block time
   blocksPerHour: 30,
   txInitCost: 10_000,
@@ -64,6 +76,28 @@ export const ERGO_MAINNET_PARAMS = Object.freeze({
   layer1EnrollmentTxCost: 25_000, // modeled estimate: native PoP verification + legacy P2PK input + AVL insert
   layer1DripPeriodBlocks: 725, // P_drip (720) + W (5)
   maxP2pRelayTxBytes: 98_304, // 96 KiB standard P2P relay cap
+  // Measured on unmodified ergo-6.0.8.jar (CandidateGenerator.collectTxs + ErgoState.execTransactions, epoch #1,934,336
+  // parameters, block height 1,934,400; candidate-block-assembly-608.log). The miner fee-collection tx costs
+  // 10,298 + 2,496 * k for k collected fee boxes (one fee box per user tx); the EIP-27 emission tx costs 14,059 (424 B).
+  // Closed form, exact against collectTxs on every fixed-cost profile:
+  //   N max = floor((maxBlockCost - reserve - 1 - 10,298 - 14,059) / (nodeCost + 2,496)) (plain P2PK 13,406 -> 470).
+  collectFeesBaseCost: 10_298,
+  collectFeesPerTxCost: 2_496,
+  collectEmissionCost: 14_059,
+  collectEmissionTxBytes: 424,
+  // Per-transaction node limit: mainnet.conf overrides the application.conf fallback (both read from the jar)
+  maxTransactionCostMainnet: 4_900_000, // effective Mainnet default (mainnet.conf)
+  maxTransactionCostBaseDefault: 1_000_000, // application.conf base fallback
+  // Parameters.updateParams: an approved vote (> 512 of 1,024 headers) moves maxBlockCost / maxBlockSize by
+  // floor(current / 100) per epoch; 70 consecutive approved epochs (71,680 blocks, ~99.6 days) double maxBlockCost.
+  paramVotingStepPct: 1,
+  paramVotingEpochBlocks: 1_024,
+  paramVotingDoubleEpochs: 70,
+  // reg01 (0x01, 48 B Entry01) AVL+ saturation on ergo-6.0.8.jar BatchAVLProver (reg01-saturation-145k-608.log):
+  // with 145,091 entries and an empty regMiner, the 24,576 B Layer 1 Extension cap admits W_max = 46 writes/block
+  // (31 with 1,000 regMiner 0x05 markers; 24 with 26,560 markers); the first 64-write block over the cap
+  // occurs at 13,520 entries.
+  reg01MaxWritesAt145kEmptyRegMiner: 46,
 });
 
 // Measured & projected steady-state 1in/2out spend profiles (pinned to SECURITY_AUDIT_PACK.md & Layer 2 Draft)
@@ -152,6 +186,56 @@ export const STEADY_STATE_PROFILES = Object.freeze([
     basis: "Measured offline (ergo-6.0.8.jar, 47/47 gate; SECURITY_AUDIT_PACK.md Section 2.8)",
     notes: "Used after counter loss/recovery until change rotates to a fresh key.",
   },
+  // Promoted zero-fork shortcuts (ergo.quantum.ZeroForkPqShortcuts), measured on unmodified ergo-6.0.8.jar through
+  // parse -> roundtrip -> statelessValidity -> statefulValidity (promoted-hardened-608.log, 126/126 cases passed)
+  {
+    id: "layer0-p2mr-v2-leaf0",
+    label: "Layer 0 W_v2 Single-Copy P2MR-PQ (Peacetime Leaf 0, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 364,
+    nodeCost: 14_524,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar; promoted-hardened-608.log A_mode10_peacetime_addr0)",
+    notes: "0 B EC key at rest; unlinkable per-address L_Q at rest (L_Q(0) != L_Q(1)); SLH-DSA only on the crisis path.",
+  },
+  {
+    id: "layer0-slhdsa-variant-b-hoisted",
+    label: "Layer 0 Variant B Hoisted SLH-DSA (64 B stub, 1in/2out, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 9_760,
+    nodeCost: 83_536,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar; promoted-hardened-608.log A01_stub_variantB1696)",
+    notes: "1,696 B hoisted verifier AST; -20,864 cost vs the frozen 1,660 B AST (104,400).",
+  },
+  {
+    id: "layer0-p2mr-v2-crossaddr-batch",
+    label: "Layer 0 W_v2 Cross-Address Sweep (260 addrs, <= 1M cost, offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 39_202,
+    nodeCost: 998_409,
+    utxosPerTx: 260,
+    basis: "Measured (ergo-6.0.8.jar; promoted-hardened-608.log W_v2 portable 1M exact max N=260, default var(7) = d10100 followers)",
+    notes: "1 SLH-DSA sig sweeps 260 distinct HD addresses (unlinkable at rest; joint sweep links them on chain) under the 1,000,000 base cost with the portable 3 B sigmaProp(false) var(7) filler; 783 fit under 96 KiB / 4.9M Mainnet cost.",
+  },
+  {
+    id: "layer0-quantum-airlock-solo",
+    label: "Layer 0 Quantum Airlock Solo Evacuation (offline-tested, unaudited)",
+    layer: "Layer 0",
+    forkRequired: "None (v3 offline-tested, unaudited)",
+    quantumSafe: true,
+    txBytes: 635,
+    nodeCost: 15_348,
+    utxosPerTx: 1,
+    basis: "Measured (ergo-6.0.8.jar; promoted-hardened-608.log C_solo_erg_only)",
+    notes: "0 SLH-DSA sig during the crisis; watchtower push to the owner's own Pure PQ vault.",
+  },
 ]);
 
 export function loadMainnetCensus(snapshotPath = path.join(repoRoot, "docs", "MAINNET-PQ-CENSUS-2026-SNAPSHOT.json")) {
@@ -227,6 +311,18 @@ function assertBlockShare(share) {
 /**
  * Computes tx/block capacity and binding bottleneck (size vs cost) for one homogeneous
  * transaction profile within a specified fraction `blockShare` of Ergo mainnet block limits.
+ *
+ * `txPerBlock`, `maxByCost` and `bottleneck` use the full consensus `maxBlockCost` (what a valid block
+ * may contain). `effectiveTxPerBlockAfterReserve` applies the reference miner's
+ * `candidateGeneratorCostReserve` (`CandidateGenerator.scala:750-769`) before the cost division: it is the
+ * upper bound for blocks assembled by unmodified `ergo-6.0.8.jar` miners, before the emission and fee
+ * transactions take their part of that budget.
+ *
+ * `effectiveCandidateTxPerBlock` is the full real `CandidateGenerator.collectTxs` result: the reserved budget
+ * also pays the emission tx (`14,059`) and the fee-collection tx (`10,298 + 2,496` per user tx), and
+ * `correctLimits` is strict (`total < limit`, hence the `- 1`). It is computed for a full block and then scaled by
+ * `blockShare` (plain P2PK `13,406` at `blockShare = 1.0` -> `470`, equal to the measured collectTxs result).
+ * The size side subtracts the `424 B` emission tx and the strict `- 1`; fee-tx bytes are not modeled there.
  */
 export function computeBlockCapacity(txBytes, nodeCost, blockShare = 1.0, params = ERGO_MAINNET_PARAMS) {
   assertPositiveFinite("txBytes", txBytes);
@@ -238,6 +334,25 @@ export function computeBlockCapacity(txBytes, nodeCost, blockShare = 1.0, params
   const maxByCost = Math.floor(costBudget / nodeCost);
   const txPerBlock = Math.min(maxBySize, maxByCost);
   const bottleneck = maxByCost < maxBySize ? "cost" : maxBySize < maxByCost ? "size" : "tied";
+  const costReserve = params.candidateGeneratorCostReserve ?? 0;
+  const maxByCostAfterReserve = Math.floor(((params.maxBlockCost - costReserve) * blockShare) / nodeCost);
+  const effectiveTxPerBlockAfterReserve = Math.min(maxBySize, maxByCostAfterReserve);
+  const bottleneckAfterReserve =
+    maxByCostAfterReserve < maxBySize ? "cost" : maxBySize < maxByCostAfterReserve ? "size" : "tied";
+  const fullCandByCost = Math.max(
+    0,
+    Math.floor(
+      (params.maxBlockCost - costReserve - 1 - (params.collectFeesBaseCost ?? 0) - (params.collectEmissionCost ?? 0)) /
+        (nodeCost + (params.collectFeesPerTxCost ?? 0))
+    )
+  );
+  const fullCandBySize = Math.max(
+    0,
+    Math.floor((params.maxBlockSizeBytes - 1 - (params.collectEmissionTxBytes ?? 0)) / txBytes)
+  );
+  const effectiveCandidateTxPerBlock = Math.floor(Math.min(fullCandByCost, fullCandBySize) * blockShare);
+  const bottleneckCandidate =
+    fullCandByCost < fullCandBySize ? "cost" : fullCandBySize < fullCandByCost ? "size" : "tied";
   const usedSizePct = (txPerBlock * txBytes * 100) / params.maxBlockSizeBytes;
   const usedCostPct = (txPerBlock * nodeCost * 100) / params.maxBlockCost;
   return {
@@ -248,12 +363,43 @@ export function computeBlockCapacity(txBytes, nodeCost, blockShare = 1.0, params
     maxByCost,
     txPerBlock,
     bottleneck,
+    maxByCostAfterReserve,
+    effectiveTxPerBlockAfterReserve,
+    bottleneckAfterReserve,
+    fullCandByCost,
+    fullCandBySize,
+    effectiveCandidateTxPerBlock,
+    bottleneckCandidate,
     usedSizePct: Number(usedSizePct.toFixed(2)),
     usedCostPct: Number(usedCostPct.toFixed(2)),
     remainingFreeSizePct: Number((100 - usedSizePct).toFixed(2)),
     remainingFreeCostPct: Number((100 - usedCostPct).toFixed(2)),
     txPerDay: txPerBlock * params.blocksPerDay,
     txPerSecond: Number(((txPerBlock * params.blocksPerDay) / 86_400).toFixed(4)),
+  };
+}
+
+/**
+ * Dynamic parameter-voting envelope (`Parameters.updateParams`, `ergo-6.0.8.jar`): every consecutive approved
+ * epoch raises `maxBlockCost` by `floor(current * paramVotingStepPct / 100)`. Returns the epochs, blocks and days
+ * needed to reach `+10%` and `2x`, showing that voting is a pre-positioning tool rather than a crisis lever.
+ */
+export function simulateParamVotingEnvelope(params = ERGO_MAINNET_PARAMS) {
+  function epochsToReach(target) {
+    let value = params.maxBlockCost;
+    let epochs = 0;
+    while (value < target) {
+      value += Math.max(1, Math.floor((value * params.paramVotingStepPct) / 100));
+      epochs += 1;
+    }
+    const blocks = epochs * params.paramVotingEpochBlocks;
+    return { epochs, blocks, days: Number((blocks / params.blocksPerDay).toFixed(1)), valueReached: value };
+  }
+  return {
+    stepPct: params.paramVotingStepPct,
+    epochBlocks: params.paramVotingEpochBlocks,
+    plus10Pct: epochsToReach(Math.ceil(params.maxBlockCost * 1.1)),
+    double: epochsToReach(params.maxBlockCost * 2),
   };
 }
 
@@ -389,7 +535,15 @@ export function simulateProactiveMigration({
  * (`<= 64` registry writes/block consensus cap; in the reproducible `regMiner` marker
  * experiment at `26,560` entries [`~26.5k+`], Rev 5's `24,576 B` Extension framing cap
  * binds below `64` writes/block [`24,809 B` rejected; `60` writes fit at `23,394 B`],
- * enrollment proof sizes remain unmeasured, and mandatory `0x05` rent events take priority).
+ * and mandatory `0x05` rent events take priority).
+ *
+ * Measured `reg01` (`48 B` Entry01) saturation curve on `ergo-6.0.8.jar` `BatchAVLProver`: a `64`-write block
+ * first breaches the `24,576 B` Layer 1 cap at `13,520` entries (`20` full batches still fit later); at
+ * `145,091` entries with an empty `regMiner`, the primary selected batch gives `W_max = 46` writes/block
+ * (`45..48` across alternative empty-`regMiner` batches; `31` with `1,000` `regMiner` markers, `24` with
+ * `26,560` markers). The existing return fields keep the optimistic `64`-write bound; the additive
+ * `measuredReg01*` fields apply `W_max = 46` across the campaign as a selected-batch reference (not a hard
+ * lower bound once `regMiner` carries `0x05` markers).
  */
 export function simulateLayer1PeacetimeEnrollment({
   cohort,
@@ -423,6 +577,14 @@ export function simulateLayer1PeacetimeEnrollment({
   const { feeNanoPerTx, normalizedFeeErgPerTx } = normalizeExactNanoErgFee("feeErgPerTx", feeErgPerTx);
   const totalFeesNanoBig = BigInt(cohort.addresses) * feeNanoPerTx;
   const totalFeesNanoErg = totalFeesNanoBig.toString();
+  const measuredWmax = params.reg01MaxWritesAt145kEmptyRegMiner;
+  const measuredReg01WritesPerBlock = Number.isInteger(measuredWmax)
+    ? Math.min(wireCostCap.txPerBlock, Math.floor(measuredWmax * blockShare))
+    : null;
+  const measuredReg01Blocks =
+    measuredReg01WritesPerBlock !== null && measuredReg01WritesPerBlock > 0
+      ? Math.ceil(cohort.addresses / measuredReg01WritesPerBlock)
+      : null;
 
   return {
     regime: "layer1-peacetime-0x01-enrollment",
@@ -444,6 +606,10 @@ export function simulateLayer1PeacetimeEnrollment({
     feeErgPerTx: normalizedFeeErgPerTx,
     totalFeesErg: Number((Number(totalFeesNanoBig) / 1e9).toFixed(4)),
     totalFeesNanoErg,
+    measuredReg01WmaxAt145kEmptyRegMiner: Number.isInteger(measuredWmax) ? measuredWmax : null,
+    measuredReg01WritesPerBlock,
+    measuredReg01Blocks,
+    measuredReg01Days: measuredReg01Blocks !== null ? Number((measuredReg01Blocks / params.blocksPerDay).toFixed(2)) : null,
   };
 }
 
@@ -644,8 +810,13 @@ export function buildFullSimulationReport(options = {}) {
       at100PctBlock: cap100,
       at25PctBlock: cap25,
       utxosPerBlockAt100Pct: cap100.txPerBlock * p.utxosPerTx,
+      effectiveTxPerBlockAfterReserve: cap100.effectiveTxPerBlockAfterReserve,
+      utxosPerBlockAt100PctAfterReserve: cap100.effectiveTxPerBlockAfterReserve * p.utxosPerTx,
+      effectiveCandidateTxPerBlock: cap100.effectiveCandidateTxPerBlock,
+      utxosPerBlockAt100PctCandidate: cap100.effectiveCandidateTxPerBlock * p.utxosPerTx,
     };
   });
+  const paramVotingEnvelope = simulateParamVotingEnvelope();
 
   const emergencyAt100 = simulateEmergencyLanes(census, 1.0);
   const emergencyAt50 = simulateEmergencyLanes(census, 0.5);
@@ -661,6 +832,8 @@ export function buildFullSimulationReport(options = {}) {
     proactiveMatrix,
     enrollmentMatrix,
     steadyState,
+    paramVotingEnvelope,
+    mempoolSorting: "random",
     emergency: {
       at100PctBlock: emergencyAt100,
       at50PctBlock: emergencyAt50,
@@ -676,7 +849,7 @@ export function formatMarkdownReport(report) {
     `- **Census Snapshot:** \`${report.censusUtc}\` (\`blockId = ${report.censusBlockId.slice(0, 16)}...\`), \`${report.cohorts.all.addresses.toLocaleString("en-US")}\` non-empty P2PK addresses holding \`${report.cohorts.all.erg.toLocaleString("en-US", { maximumFractionDigits: 2 })} ERG\` (\`93.02%\` of non-protocol circulating ERG).`
   );
   lines.push(
-    `- **Block Ceilings (\`ergo-6.0.8.jar\` epoch \`#1,934,336\`):** \`maxBlockSize = ${report.mainnetParams.maxBlockSizeBytes.toLocaleString("en-US")} B\`, \`maxBlockCost = ${report.mainnetParams.maxBlockCost.toLocaleString("en-US")}\`, \`720\` blocks/day (\`~2 min/block\`).`
+    `- **Block Ceilings (\`ergo-6.0.8.jar\` epoch \`#1,934,336\`):** \`maxBlockSize = ${report.mainnetParams.maxBlockSizeBytes.toLocaleString("en-US")} B\`, \`maxBlockCost = ${report.mainnetParams.maxBlockCost.toLocaleString("en-US")}\` (reference miner assembles against \`${report.mainnetParams.effectiveBlockCostAfterReserve.toLocaleString("en-US")}\` after its \`${report.mainnetParams.candidateGeneratorCostReserve.toLocaleString("en-US")}\` cost reserve; see Section 3), \`720\` blocks/day (\`~2 min/block\`).`
   );
   lines.push("");
   lines.push("## 1. Proactive Pre-Q-Day Migration (`Legacy P2PK -> Layer 0 64 B Stub` or `Layer 2 104 B`)");
@@ -703,27 +876,50 @@ export function formatMarkdownReport(report) {
   lines.push("## 2. Peacetime Layer 1 `0x01` Enrollment (Optimistic Pre-AVL-Proof Upper Bound, `<= 64` Writes/Block Cap)");
   lines.push("");
   lines.push(
-    "Optimistic pre-AVL-proof upper bound assuming `W_block = 64` writes/block are available for optional `0x01` enrollments. In the reproducible `regMiner` marker experiment at `26,560` entries (`~26.5k+`), Rev 5's `24,576 B` Layer 1 Extension framing cap binds below `64` writes/block (`24,809 B` rejected; `60` writes fit at `23,394 B`; `0x01` enrollment proof sizes remain unmeasured), and mandatory `0x05` statutory rent events take priority."
+    "Optimistic pre-AVL-proof upper bound assuming `W_block = 64` writes/block are available for optional `0x01` enrollments. In the reproducible `regMiner` marker experiment at `26,560` entries (`~26.5k+`), Rev 5's `24,576 B` Layer 1 Extension framing cap binds below `64` writes/block (`24,809 B` rejected; `60` writes fit at `23,394 B`), and mandatory `0x05` statutory rent events take priority."
   );
   lines.push("");
-  lines.push("| Cohort | Registry Share | Optimistic Upper Bound (Writes/Blk) | Blocks | Time | Est. Fees (`0.002 ERG/tx`) |");
-  lines.push("| :--- | :---: | :---: | ---: | ---: | ---: |");
+  lines.push(
+    "Measured `reg01` (`48 B` Entry01) saturation curve on `ergo-6.0.8.jar` `BatchAVLProver`: a `64`-write block first breaches the `24,576 B` cap at `13,520` entries (`20` full batches still fit later); at `145,091` entries with an empty `regMiner`, the primary selected batch gives `W_max = 46` writes/block (`45..48` across alternative batches; `31` with `1,000` `regMiner` markers, `24` with `26,560` markers). The last column applies `W_max = 46` to the campaign as a selected-batch empty-`regMiner` reference."
+  );
+  lines.push("");
+  lines.push("| Cohort | Registry Share | Optimistic Upper Bound (Writes/Blk) | Blocks | Time | Est. Fees (`0.002 ERG/tx`) | Selected Batch `W_max = 46` (45..48) (Writes/Blk, Blocks) |");
+  lines.push("| :--- | :---: | :---: | ---: | ---: | ---: | ---: |");
   for (const r of report.enrollmentMatrix) {
     const timeStr = r.days < 1 ? `${r.hours} h` : `${r.days} days`;
+    const floorStr =
+      r.measuredReg01Blocks !== null
+        ? `${r.measuredReg01WritesPerBlock} (${r.measuredReg01Blocks.toLocaleString("en-US")} blks)`
+        : "N/A";
     lines.push(
-      `| ${r.cohortLabel} | ${Math.round(r.blockShare * 100)}% | ${r.enrollmentsPerBlock} (${r.bottleneck}) | ${r.blocks.toLocaleString("en-US")} | ${timeStr} | ${r.totalFeesErg.toFixed(2)} ERG |`
+      `| ${r.cohortLabel} | ${Math.round(r.blockShare * 100)}% | ${r.enrollmentsPerBlock} (${r.bottleneck}) | ${r.blocks.toLocaleString("en-US")} | ${timeStr} | ${r.totalFeesErg.toFixed(2)} ERG | ${floorStr} |`
     );
   }
   lines.push("");
   lines.push("## 3. Post-Migration Steady-State Spending Capacity (Why Layer 2 `0xBA` Matters After Migration)");
   lines.push("");
-  lines.push("| Profile | Tx Bytes | Node Cost | Max Tx/Blk (100%) | Bottleneck | Tx/Day (25% Share) | Free Cost % @ 25% |");
-  lines.push("| :--- | ---: | ---: | ---: | :---: | ---: | ---: |");
+  lines.push("| Profile | Tx Bytes | Node Cost | After 500k Reserve (Tx/Blk, 100%) | Consensus Ceiling (Tx/Blk, 100%) | Bottleneck | Tx/Day (25% Share) | Free Cost % @ 25% | Real Candidate (Fee+Emis) (Tx/Blk, 100%) |");
+  lines.push("| :--- | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: |");
   for (const s of report.steadyState) {
     lines.push(
-      `| ${s.label} | ${s.txBytes.toLocaleString("en-US")} B | ${s.nodeCost.toLocaleString("en-US")} | ${s.at100PctBlock.txPerBlock} | ${s.at100PctBlock.bottleneck} | ${s.at25PctBlock.txPerDay.toLocaleString("en-US")} | ${s.at25PctBlock.remainingFreeCostPct}% |`
+      `| ${s.label} | ${s.txBytes.toLocaleString("en-US")} B | ${s.nodeCost.toLocaleString("en-US")} | ${s.at100PctBlock.effectiveTxPerBlockAfterReserve} | ${s.at100PctBlock.txPerBlock} | ${s.at100PctBlock.bottleneck} | ${s.at25PctBlock.txPerDay.toLocaleString("en-US")} | ${s.at25PctBlock.remainingFreeCostPct}% | ${s.effectiveCandidateTxPerBlock} |`
     );
   }
+  lines.push("");
+  lines.push(
+    `**Reading the two capacity columns:** \`Consensus Ceiling\` divides the full \`maxBlockCost = ${report.mainnetParams.maxBlockCost.toLocaleString("en-US")}\`, the most a valid block may contain. \`After 500k Reserve\` divides \`${report.mainnetParams.effectiveBlockCostAfterReserve.toLocaleString("en-US")}\` (\`${report.mainnetParams.maxBlockCost.toLocaleString("en-US")} - ${report.mainnetParams.candidateGeneratorCostReserve.toLocaleString("en-US")}\`): the \`ergo-6.0.8.jar\` reference miner (\`CandidateGenerator.scala:750-769\`) assembles candidates against that reduced budget, and the emission and fee transactions draw on it too, so it is the practical upper bound for user transactions in blocks from unmodified miners. The reserve is miner assembly policy, not a consensus rule, and size-bound profiles are unaffected. \`Bottleneck\`, \`Tx/Day\` and \`Free Cost %\` keep using the consensus ceiling.`
+  );
+  lines.push("");
+  const mp = report.mainnetParams;
+  const p2pkRow = report.steadyState.find((s) => s.id === "legacy-p2pk-schnorr");
+  lines.push(
+    `**Real Candidate (Fee+Emis):** the exact \`ergo-6.0.8.jar\` \`CandidateGenerator.collectTxs\` full-block law. The reserved budget also pays the emission tx (\`${mp.collectEmissionCost.toLocaleString("en-US")}\`, \`${mp.collectEmissionTxBytes} B\`) and the fee-collection tx (\`${mp.collectFeesBaseCost.toLocaleString("en-US")} + ${mp.collectFeesPerTxCost.toLocaleString("en-US")}\` per user tx), with strict limits: \`N = floor((${mp.maxBlockCost.toLocaleString("en-US")} - ${mp.candidateGeneratorCostReserve.toLocaleString("en-US")} - 1 - ${mp.collectFeesBaseCost.toLocaleString("en-US")} - ${mp.collectEmissionCost.toLocaleString("en-US")}) / (nodeCost + ${mp.collectFeesPerTxCost.toLocaleString("en-US")}))\`, capped by \`floor((${mp.maxBlockSizeBytes.toLocaleString("en-US")} - 1 - ${mp.collectEmissionTxBytes}) / txBytes)\`. Plain \`1-in/2-out\` P2PK (\`13,406\`) gives **\`${p2pkRow.effectiveCandidateTxPerBlock}\`** tx/blk (vs \`${p2pkRow.at100PctBlock.effectiveTxPerBlockAfterReserve}\` after the reserve only and \`${p2pkRow.at100PctBlock.txPerBlock}\` at the consensus ceiling), equal to the measured \`collectTxs\` result. Per-transaction node limit: \`maxTransactionCost = ${mp.maxTransactionCostMainnet.toLocaleString("en-US")}\` (\`mainnet.conf\` effective Mainnet default; \`application.conf\` base fallback \`${mp.maxTransactionCostBaseDefault.toLocaleString("en-US")}\`).`
+  );
+  lines.push("");
+  const pv = report.paramVotingEnvelope;
+  lines.push(
+    `**Dynamic parameter-voting envelope:** \`+${pv.stepPct}%/epoch\` (\`${pv.epochBlocks.toLocaleString("en-US")}\` blocks, approval needs \`> 512\` headers) reaches \`+10%\` in \`${pv.plus10Pct.epochs}\` epochs (\`${pv.plus10Pct.days} d\`) and \`2x\` \`maxBlockCost\` / \`maxBlockSize\` in \`${pv.double.epochs}\` epochs (\`${pv.double.blocks.toLocaleString("en-US")}\` blocks, \`~${pv.double.days} d\`): parameter voting is a pre-positioning tool, not a crisis lever. Mempool ordering: \`mempoolSorting = "${report.mempoolSorting}"\` makes one startup draw between \`FeePerByte\` and \`FeePerCycle\`, kept for the node's lifetime.`
+  );
   lines.push("");
   lines.push("## 4. Emergency Post-Arming Recovery (Q-Day Without Proactive Migration)");
   lines.push("");

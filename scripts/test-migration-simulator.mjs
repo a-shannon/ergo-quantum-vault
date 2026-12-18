@@ -729,7 +729,7 @@ let htmlCombosChecked = 0;
 check("interactive-html-executable-1440-parity", () => {
   const htmlPath = path.join(repoRoot, "docs", "migration-simulator.html");
   assert.ok(fs.existsSync(htmlPath), "Missing docs/migration-simulator.html");
-  const html = fs.readFileSync(htmlPath, "utf8");
+  const html = fs.readFileSync(htmlPath, "utf8").replace(/\r\n/g, "\n");
   assert.ok(!html.includes(".innerHTML"), "HTML must not use dynamic innerHTML");
   assert.ok(!/[\u2013\u2014]/.test(html), "HTML must not contain em/en dashes");
   assert.ok(!/[\u2013\u2014]/.test(fs.readFileSync(path.join(repoRoot, "scripts", "ergo-pq-migration-simulator.mjs"), "utf8")), "Simulator script must not contain em/en dashes");
@@ -764,7 +764,7 @@ check("interactive-html-executable-1440-parity", () => {
   }
   // Boundary differential: run the HTML cap() itself against the CLI on exact-divisor inputs where dropping the
   // strict "- 1" (correctLimits needs total < limit) would change the integer result
-  const capMatch = /function cap\(txBytes, nodeCost, share\) \{[\s\S]*?\n      \}\n/.exec(scriptMatch[1]);
+  const capMatch = /function cap\(txBytes, nodeCost, share\) \{[\s\S]*?\r?\n      \}\r?\n/.exec(scriptMatch[1]);
   assert.ok(capMatch, "Missing cap() in HTML script");
   const htmlCap = vm.runInNewContext(`var PARAMS = ${paramsMatch[1]};\n${capMatch[0]}\ncap;`, { Math, Number });
   const costNumer = 8_001_091 - 500_000 - 10_298 - 14_059; // 7,476,734 before the strict - 1

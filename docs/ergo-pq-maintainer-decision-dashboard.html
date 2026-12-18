@@ -1,0 +1,2747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ergo Post-Quantum Migration: Interactive Maintainer Decision Dashboard (P1-P6)</title>
+<style>
+:root {
+  --navy: #102a43;
+  --navy-mid: #1f3d5a;
+  --navy-soft: #e6eef5;
+  --teal: #0f766e;
+  --teal-bg: #f0fdfa;
+  --teal-border: #99f6e4;
+  --amber: #b45309;
+  --amber-bg: #fffbeb;
+  --amber-border: #fde68a;
+  --crimson: #b91c1c;
+  --crimson-bg: #fef2f2;
+  --crimson-border: #fecaca;
+  --slate: #334e68;
+  --muted: #627d98;
+  --border: #d9e2ec;
+  --border-strong: #bcccdc;
+  --bg: #f4f7fa;
+  --card: #ffffff;
+  --code-bg: #f0f4f8;
+  --shadow: 0 1px 3px rgba(16, 42, 67, 0.06), 0 1px 2px rgba(16, 42, 67, 0.04);
+  --radius: 8px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--navy);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+code, pre, .mono {
+  font-family: var(--font-mono);
+}
+
+code {
+  background: var(--code-bg);
+  color: var(--navy);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12.5px;
+}
+
+/* Header */
+.masthead {
+  background: var(--navy);
+  color: #ffffff;
+  border-bottom: 3px solid var(--teal);
+  padding: 20px 24px 16px;
+}
+
+.masthead-inner {
+  max-width: 1420px;
+  margin: 0 auto;
+}
+
+.masthead-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.masthead h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+
+.masthead-sub {
+  margin: 0;
+  color: #bcccdc;
+  font-size: 13.5px;
+  max-width: 820px;
+}
+
+.masthead code {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f0f4f8;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fbbf24;
+  display: inline-block;
+}
+
+.pins-strip {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pin-chip {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #d9e2ec;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.pin-chip strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* Container */
+.page {
+  max-width: 1420px;
+  margin: 0 auto;
+  padding: 16px 24px 36px;
+}
+
+/* Presets Bar */
+.presets-panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.presets-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.presets-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--slate);
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--navy);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn:hover {
+  background: var(--code-bg);
+  border-color: var(--slate);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.btn-primary {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.btn-primary:hover {
+  background: #0d645d;
+  border-color: #0d645d;
+}
+
+.btn-navy {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #ffffff;
+}
+
+.btn-navy:hover {
+  background: var(--navy-mid);
+  border-color: var(--navy-mid);
+}
+
+.presets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.preset-btn {
+  text-align: left;
+  background: #fbfdff;
+  border: 1.5px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.preset-btn:hover {
+  border-color: var(--teal);
+  background: #f7fcfb;
+}
+
+.preset-btn.active {
+  border-color: var(--teal);
+  background: var(--teal-bg);
+  box-shadow: inset 0 0 0 1px var(--teal);
+}
+
+.preset-btn-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.preset-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.preset-desc {
+  font-size: 12px;
+  color: var(--slate);
+  line-height: 1.4;
+}
+
+/* Quick Nav */
+.quick-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.qnav-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-right: 4px;
+}
+
+.qnav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.qnav-pill:hover {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.qdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.qdot-zero { background: var(--teal); }
+.qdot-soft { background: var(--amber); }
+.qdot-hard { background: var(--crimson); }
+.qdot-none { background: var(--muted); }
+
+/* Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.badge-rec {
+  background: var(--teal);
+  color: #ffffff;
+}
+
+.badge-zero {
+  background: var(--teal-bg);
+  color: var(--teal);
+  border: 1px solid var(--teal-border);
+}
+
+.badge-soft {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber-border);
+}
+
+.badge-hard {
+  background: var(--crimson-bg);
+  color: var(--crimson);
+  border: 1px solid var(--crimson-border);
+}
+
+.badge-slate {
+  background: var(--navy-soft);
+  color: var(--navy);
+  border: 1px solid var(--border-strong);
+}
+
+.badge-muted {
+  background: #f0f4f8;
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+/* Two-Column Workspace */
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(400px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.right-col {
+  position: sticky;
+  top: 14px;
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #bcccdc transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding-right: 4px;
+}
+
+/* Decision Card */
+.decision-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.decision-card.is-hard {
+  border-color: var(--crimson-border);
+}
+
+.decision-card-head {
+  padding: 13px 16px 11px;
+  background: #fbfdff;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.decision-id-group {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.decision-id {
+  background: var(--navy);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+
+.decision-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.decision-crosswalk {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.decision-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.decision-body {
+  padding: 14px 16px;
+}
+
+.decision-question {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--slate);
+  font-weight: 500;
+}
+
+.dormant-banner {
+  background: #f0f4f8;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--slate);
+}
+
+.options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.opt-label {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 7px;
+  cursor: pointer;
+  background: #ffffff;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.opt-label:hover {
+  border-color: var(--border-strong);
+  background: #fafcfe;
+}
+
+.opt-label.selected {
+  border-color: var(--teal);
+  background: var(--teal-bg);
+}
+
+.opt-label.selected.opt-soft {
+  border-color: var(--amber);
+  background: var(--amber-bg);
+}
+
+.opt-label.selected.opt-hard {
+  border-color: var(--crimson);
+  background: var(--crimson-bg);
+}
+
+.opt-label.selected.opt-rec {
+  border-color: var(--teal);
+  background: var(--teal-bg);
+}
+
+.opt-label input[type="radio"] {
+  margin: 3px 0 0;
+  accent-color: var(--teal);
+  cursor: pointer;
+}
+
+.opt-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.opt-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.opt-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.opt-summary {
+  font-size: 12.2px;
+  color: var(--slate);
+  line-height: 1.45;
+}
+
+.callout-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.callout {
+  border-radius: 6px;
+  padding: 9px 11px;
+  font-size: 12.2px;
+  line-height: 1.45;
+}
+
+.callout-rec {
+  background: #f5fbfa;
+  border: 1px solid #cceee8;
+  border-left: 3.5px solid var(--teal);
+  color: var(--navy);
+}
+
+.callout-risk {
+  background: #fdfaf3;
+  border: 1px solid #f4e2b8;
+  border-left: 3.5px solid var(--amber);
+  color: var(--slate);
+}
+
+.callout-title {
+  font-weight: 700;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 3px;
+  display: block;
+}
+
+.callout-rec .callout-title { color: var(--teal); }
+.callout-risk .callout-title { color: var(--amber); }
+
+.evidence-bar {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.evidence-bar strong {
+  color: var(--slate);
+}
+
+/* Summary Panel Cards */
+.panel-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+}
+
+.panel-heading {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--slate);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.impact-banner {
+  border-radius: 7px;
+  padding: 11px 13px;
+  border: 1.5px solid var(--teal-border);
+  background: var(--teal-bg);
+  margin-bottom: 10px;
+}
+
+.impact-banner.impact-soft {
+  border-color: var(--amber-border);
+  background: var(--amber-bg);
+}
+
+.impact-banner.impact-hard {
+  border-color: var(--crimson-border);
+  background: var(--crimson-bg);
+}
+
+.impact-label {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--teal);
+  margin-bottom: 3px;
+}
+
+.impact-banner.impact-soft .impact-label { color: var(--amber); }
+.impact-banner.impact-hard .impact-label { color: var(--crimson); }
+
+.impact-desc {
+  font-size: 12.2px;
+  color: var(--navy);
+  line-height: 1.45;
+}
+
+.fork-note {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 11.8px;
+  color: var(--slate);
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+
+.timeline-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.timeline-box {
+  background: #fbfdff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+
+.timeline-box .t-k {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.timeline-box .t-v {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy);
+  font-family: var(--font-mono);
+  margin-top: 2px;
+}
+
+.timeline-box .t-s {
+  font-size: 11px;
+  color: var(--slate);
+  margin-top: 1px;
+}
+
+/* KPI Grid */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kpi-tile {
+  background: #fbfdff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 9px 10px;
+}
+
+.kpi-tile.kpi-warn {
+  border-color: var(--amber-border);
+  background: #fffdf5;
+}
+
+.kpi-tile.kpi-danger {
+  border-color: var(--crimson-border);
+  background: #fff8f8;
+}
+
+.kpi-tile.kpi-good {
+  border-color: var(--teal-border);
+  background: #f5fbfa;
+}
+
+.kpi-label {
+  font-size: 10.8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.kpi-val {
+  font-size: 15px;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  color: var(--navy);
+  margin: 2px 0;
+}
+
+.kpi-sub {
+  font-size: 11.2px;
+  color: var(--slate);
+  line-height: 1.35;
+}
+
+/* Warnings */
+.warnings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.warn-item {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.42;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+}
+
+.warn-item.sev-critical {
+  background: var(--crimson-bg);
+  border-color: var(--crimson-border);
+  color: #7f1d1d;
+}
+
+.warn-item.sev-warn {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: #78350f;
+}
+
+.warn-item.sev-info {
+  background: #f0f7ff;
+  border-color: #bfdbfe;
+  color: var(--navy);
+}
+
+.warn-head {
+  font-weight: 700;
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Kits & Checklist */
+.kits-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.kit-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fbfdff;
+  font-size: 12px;
+}
+
+.kit-row.kit-active {
+  border-left: 3px solid var(--teal);
+}
+
+.kit-row.kit-inactive {
+  opacity: 0.56;
+  background: #f8fafc;
+}
+
+.kit-name {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.kit-detail {
+  font-size: 11.2px;
+  color: var(--slate);
+  margin-top: 1px;
+}
+
+.action-ol {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--slate);
+}
+
+.action-ol li {
+  margin-bottom: 4px;
+}
+
+/* Export Box */
+.export-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.field-group label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.field-group input {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-family: var(--font-sans);
+  color: var(--navy);
+  background: #ffffff;
+}
+
+.field-group input:focus {
+  outline: 2px solid var(--teal);
+  border-color: var(--teal);
+}
+
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.tab-btn {
+  appearance: none;
+  background: #f0f4f8;
+  border: 1px solid var(--border);
+  color: var(--slate);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.tab-btn.active {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #ffffff;
+}
+
+.export-pre {
+  margin: 0 0 10px;
+  padding: 10px;
+  background: #0f2133;
+  color: #e6eef5;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  max-height: 230px;
+  overflow: auto;
+  white-space: pre;
+}
+
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+
+.copy-toast {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--teal);
+  min-height: 18px;
+  margin-top: 6px;
+}
+
+/* Reference Explorer (Left Bottom) */
+.ref-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 15px 16px;
+}
+
+.data-table-wrap {
+  overflow-x: auto;
+}
+
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+table.data-table th,
+table.data-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 7px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+table.data-table th {
+  background: #f4f7fa;
+  color: var(--slate);
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+table.data-table td.num,
+table.data-table th.num {
+  text-align: right;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+table.data-table tr.row-highlight td {
+  background: #f5fbfa;
+  font-weight: 600;
+}
+
+.bar-track {
+  width: 100%;
+  min-width: 90px;
+  height: 8px;
+  background: #e6eef5;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--teal);
+}
+
+.bar-fill.bar-navy { background: var(--navy); }
+.bar-fill.bar-amber { background: var(--amber); }
+.bar-fill.bar-crimson { background: var(--crimson); }
+
+/* Rent Calculator Box */
+.calc-box {
+  margin-top: 12px;
+  padding: 12px;
+  background: #fbfdff;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.calc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.calc-box select,
+.calc-box input[type="number"] {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 5px 7px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--navy);
+  background: #ffffff;
+}
+
+.calc-out {
+  margin-top: 10px;
+  padding: 9px 10px;
+  background: var(--code-bg);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.footer {
+  max-width: 1420px;
+  margin: 0 auto;
+  padding: 0 24px 28px;
+  font-size: 11.8px;
+  color: var(--muted);
+}
+
+.footer-box {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Responsive */
+@media (max-width: 1100px) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+  .right-col {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .presets-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpi-grid,
+  .timeline-row,
+  .export-inputs,
+  .calc-grid {
+    grid-template-columns: 1fr;
+  }
+  .masthead, .page, .footer {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
+
+/* Print Stylesheet */
+@media print {
+  body {
+    background: #ffffff;
+    color: #000000;
+    font-size: 11.5px;
+  }
+  .masthead {
+    background: #ffffff;
+    color: #102a43;
+    border-bottom: 2px solid #102a43;
+    padding: 0 0 10px;
+  }
+  .masthead h1 { color: #102a43; }
+  .masthead-sub { color: #334e68; }
+  .status-pill, .pin-chip {
+    background: #f4f7fa;
+    color: #102a43;
+    border: 1px solid #bcccdc;
+  }
+  .presets-panel, .quick-nav, .header-actions, .export-actions, .export-inputs, .tab-bar {
+    display: none !important;
+  }
+  .workspace {
+    display: block;
+  }
+  .right-col {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    margin-top: 14px;
+  }
+  .decision-card, .panel-card, .ref-card {
+    box-shadow: none;
+    border: 1px solid #bcccdc;
+    break-inside: avoid;
+    margin-bottom: 10px;
+  }
+  .export-pre {
+    background: #f8fafc;
+    color: #102a43;
+    border: 1px solid #bcccdc;
+    max-height: none;
+    white-space: pre-wrap;
+  }
+}
+</style>
+</head>
+<body>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="masthead-top">
+      <div>
+        <h1>Ergo Post-Quantum Migration: Interactive Maintainer Decision Dashboard (P1-P6)</h1>
+        <p class="masthead-sub">Offline, zero-dependency engineering decision aid mapping Decisions P1 through P6 to consensus fork classes, measured <code>ergo-6.0.8.jar</code> throughput and storage-rent margins, staged execution kits (01-06), and a copyable Decision Record.</p>
+      </div>
+      <div class="status-pill"><span class="status-dot"></span> Unaudited Pre-Production Research | No Mainnet/Testnet Consensus Change Active</div>
+    </div>
+    <div class="pins-strip">
+      <span class="pin-chip"><strong>Node Oracle:</strong> ergo-6.0.8.jar (ergo@c1a69f65, sigma-state 6.0.7, epoch #1,934,336)</span>
+      <span class="pin-chip"><strong>Rust Oracle:</strong> sigma-rust@e8689340 (ergo-lib 0.29.0)</span>
+      <span class="pin-chip"><strong>NIST ACVP:</strong> c719d09b (112/112 live zero-fork, 56/56 L2 proto)</span>
+      <span class="pin-chip"><strong>Repo Pin:</strong> main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged)</span>
+      <span class="pin-chip"><strong>Lean 4.24.0:</strong> 250 audited entries (202 main @ 8abce8cdf10d + 48 Wave 6)</span>
+      <span class="pin-chip"><strong>Exposure Baseline:</strong> 77.81M ERG (93.02% non-protocol) across 145,091 P2PK addrs (#1,931,740)</span>
+    </div>
+  </div>
+</header>
+
+<main class="page">
+  <section class="presets-panel" aria-label="Scenario Presets">
+    <div class="presets-header">
+      <div class="presets-title">1-Click Scenario Presets</div>
+      <div class="header-actions">
+        <button type="button" class="btn" id="btn-reset">Reset to Recommended</button>
+        <button type="button" class="btn btn-navy" id="btn-print">Print / Save PDF</button>
+      </div>
+    </div>
+    <div class="presets-grid" id="presets-grid">
+      <button type="button" class="preset-btn active" data-preset="recommended">
+        <div class="preset-btn-top">
+          <span class="preset-name">Recommended Balanced Path</span>
+          <span class="badge badge-rec">Recommended</span>
+        </div>
+        <div class="preset-desc">Exact P1-P6 recommended defaults: EIP-0055 Rule B + Wave 5/6 SHRINCS-v2, v4-only var(126) soft fork, Option C 0xBA+0xBB, Rev 5 dormant registry (46/blk), decoupled L3 + Mode J3, Option C3 governance (&lt;= 48.98% duty).</div>
+      </button>
+      <button type="button" class="preset-btn" data-preset="zerofork">
+        <div class="preset-btn-top">
+          <span class="preset-name">Zero-Fork Only (Deploy Today on v6.0.8)</span>
+          <span class="badge badge-zero">Zero Fork</span>
+        </div>
+        <div class="preset-desc">Zero consensus changes: full Layer 0 + Wave 5/6 135 B 3-leaf SHRINCS-v2 (367 W_1shot-C / 316 FORS+C / 100-101 FIPS 205), PQ-Singleton-C DeFi (310 B AMM, &lt;= 384 B cap), Mode J3 privacy, and &lt;= 857 B rent packing.</div>
+      </button>
+      <button type="button" class="preset-btn" data-preset="fullhardening">
+        <div class="preset-btn-top">
+          <span class="preset-name">Full Protocol Hardening (v6.0.8 + Soft-Fork v7.0 + Dormant-Coin Governance)</span>
+          <span class="badge badge-soft">Soft Fork Bundle</span>
+        </div>
+        <div class="preset-desc">All layers active without a hard fork: Wave 5/6 zero-fork custody + Option C 0xBA+0xBB + companion 0xBC SigHashNoExt, v4-only var(126) rent fix, Rev 5 dormant registry, and Option C3 bounded-lease governance.</div>
+      </button>
+    </div>
+  </section>
+
+  <nav class="quick-nav" aria-label="Decision Quick Navigation" id="quick-nav"></nav>
+
+  <div class="workspace">
+    <div class="left-col">
+      <div id="decisions-container"></div>
+
+      <section class="ref-card" id="reference-panel" aria-label="Measured Evidence Explorer">
+        <div class="panel-heading">
+          <span>Authoritative Reference Data &amp; Interactive Rent Calculator</span>
+          <span class="badge badge-slate">ergo-6.0.8.jar | Epoch #1,934,336</span>
+        </div>
+        <div class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" data-reftab="capacity" role="tab">Block Capacity Ledger</button>
+          <button type="button" class="tab-btn" data-reftab="rent" role="tab">ergo#2251 Cliffs, DeFi &amp; Rent Calculator</button>
+          <button type="button" class="tab-btn" data-reftab="governance" role="tab">L1 reg01 Saturation, P6 &amp; Opcodes</button>
+        </div>
+        <div id="ref-tab-content"></div>
+      </section>
+    </div>
+
+    <aside class="right-col" id="summary-panel" aria-label="Live Decision Summary">
+      <section class="panel-card">
+        <div class="panel-heading">
+          <span>Consensus Impact &amp; Activation Horizon</span>
+          <span id="summary-preset-badge" class="badge badge-rec">Recommended Balanced Path</span>
+        </div>
+        <div id="impact-banner" class="impact-banner"></div>
+        <div class="fork-note">
+          <strong>Fork-Direction Discipline:</strong> <code>v4</code>-only <code>var(126)</code> restricts acceptance (soft fork), whereas 64-bit widening of rule <code>119</code> (<code>mayBeDisabled = false</code>) relaxes acceptance across <code>45,209 / 200,000</code> comparisons (hard fork). For <code>0xBA</code>/<code>0xBB</code>, enabling evaluation widens acceptance where older settings reject the opcode (hard fork against <code>false</code> nodes) and narrows acceptance where cumulative <code>#1002</code> already accepts it unchecked (soft fork); <code>v0..v3</code> <code>#1021</code> rejection must run before <code>#1002</code> lookup.
+        </div>
+        <div class="timeline-row" id="timeline-row"></div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-heading">
+          <span>Measured Throughput &amp; Storage KPIs</span>
+          <span class="badge badge-slate">500k Reserve / 0-Res Ceiling</span>
+        </div>
+        <div class="kpi-grid" id="kpi-grid"></div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-heading">
+          <span>Coupled Dependencies &amp; Sequencing Warnings</span>
+          <span id="warnings-count" class="badge badge-soft">0 items</span>
+        </div>
+        <div class="warnings-list" id="warnings-list"></div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-heading">
+          <span>Triggered Execution Kits &amp; Day-1 Sequence</span>
+          <span class="badge badge-slate">Kits 01-06 | main @ 8abce8cdf10d</span>
+        </div>
+        <div class="kits-list" id="kits-list"></div>
+        <div style="font-size: 11.5px; font-weight: 700; color: var(--slate); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 5px;">Ordered Next Actions for Current Selection</div>
+        <ol class="action-ol" id="action-list"></ol>
+      </section>
+
+      <section class="panel-card" id="export-section">
+        <div class="panel-heading">
+          <span>Export Maintainer Decision Record</span>
+          <span class="badge badge-zero">100% Client-Side</span>
+        </div>
+        <div class="export-inputs">
+          <div class="field-group">
+            <label for="inp-reviewer">Reviewer / Maintainer Handle (Optional)</label>
+            <input type="text" id="inp-reviewer" placeholder="e.g. @maintainer" maxlength="64">
+          </div>
+          <div class="field-group">
+            <label for="inp-notes">Modification / Sign-Off Note (Optional)</label>
+            <input type="text" id="inp-notes" placeholder="e.g. Lock 0xBA cost after Pi 4 run" maxlength="180">
+          </div>
+        </div>
+        <div class="tab-bar">
+          <button type="button" class="tab-btn active" data-exporttab="markdown">Markdown Record</button>
+          <button type="button" class="tab-btn" data-exporttab="json">JSON Record</button>
+        </div>
+        <pre class="export-pre" id="export-preview"></pre>
+        <div class="export-actions">
+          <button type="button" class="btn btn-primary" id="btn-copy-md">Copy Markdown Decision Record</button>
+          <button type="button" class="btn btn-navy" id="btn-copy-json">Copy JSON Decision Record</button>
+          <button type="button" class="btn" id="btn-download">Download File</button>
+        </div>
+        <div class="copy-toast" id="copy-toast" role="status" aria-live="polite"></div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="footer-box">
+    <div><strong>Local Reproducibility (<code>main @ 8abce8cdf10d</code>; consolidated Waves 1-5, PR #16 merged):</strong> <code>node scripts/evaluate-all.mjs --quick</code> (6/6, ~40-70 s), <code>sbt test</code> (175 tests / 28 suites), <code>sbt benchSlhDsa</code> (Layer 2 hardware calibration).</div>
+    <div><strong>Unit Convention:</strong> 1 block cost unit = 10 JIT units (<code>JitCost.toBlockCost = floor(value / 10)</code>). 100% offline standalone HTML; zero network calls.</div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var PRESETS = {
+    recommended: {
+      label: "Recommended Balanced Path",
+      P1: "rec",
+      P2: "var126",
+      P3: "opt_c",
+      P4: "rev5",
+      P5: "decouple",
+      P6: "c3"
+    },
+    zerofork: {
+      label: "Zero-Fork Only (v6.0.8 Today)",
+      P1: "rec",
+      P2: "pack",
+      P3: "defer",
+      P4: "defer",
+      P5: "decouple",
+      P6: "c3"
+    },
+    fullhardening: {
+      label: "Full Protocol Hardening (Soft-Fork v7.0)",
+      P1: "rec",
+      P2: "var126",
+      P3: "opt_c_bc",
+      P4: "rev5",
+      P5: "decouple",
+      P6: "c3"
+    }
+  };
+
+  var DECISIONS = [
+    {
+      id: "P1",
+      title: "Zero-Fork Wallet Standard (EIP-0055 Rule B + Wave 5 / Wave 6)",
+      crosswalk: "Earlier card: new standalone zero-fork track (no consensus dependency)",
+      question: "Standardize EIP-0055 Rule B (\"ergo-pq/v1\") and endorse the zero-fork SHRINCS vault track (Zero-Copy W_1shot-C, Wave 6 3-leaf FORS+C & Unrolled FIPS 205, W_v2-C, Mode J3, PQ-Singleton-C) with mandatory stateless SLH-DSA fallback?",
+      recommendedId: "rec",
+      recWhy: "Deploys immediately on unmodified ergo-6.0.8.jar (0 consensus changes). Wave 5 Zero-Copy W_1shot-C reaches 367 tx/blk (392 at 0 res) on P2MR (78.1% of 470 P2PK; 399 inline) and cuts fast-reject DoS cost 45.6% (3,355 -> 1,824). Wave 6 shrinks P2MR to a 135 B 3-leaf vault (178 B resting box, -3 B vs 2-leaf) unifying W_1shot-C (367/392), unsynchronized multi-device FORS+C-MultiDev-4x (316/316 tx/blk, q <= 5, 2,512 B sig), and Zero-Copy Unrolled FIPS 205 SLH-DSA-SHA2-128s at 100 bySize / 101 byExecutionCost (107 at 0 res; -11.80% cost vs Wave 4; 112/112 NIST ACVP c719d09b). W_v2-C consolidates 2,520-2,808 PQ UTXOs/blk (3,000 at 0 res, beating classical 2,360/2,520). PQ-Singleton-C secures AMM (310 B), Oracle (297 B), and DAO (298 B) DeFi singletons at 0 B EC at rest, <= 384 B cap, and 368/393 agg. swaps. Split-R* signs under 4 KB RAM (321 device hashes, < 2^-24 fail).",
+      riskIfDeferred: "Nothing breaks at consensus, but the proactive migration window (top 9,922 whale addresses = 96.69% of exposed P2PK migrate in 7.07-33.10 h at 10% block share) goes unused across the 65,536-block (~91.0 expected d) soft-fork wait, and wallets risk incompatible ad hoc derivations. Production custody waits for external audit closure.",
+      evidence: "main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged) + staged Wave 6 | ergo-6.0.8.jar (245/245 Wave 6, 112/112 NIST ACVP c719d09b) | sigma-rust@e8689340 (278/278 W2/4/5 + 118/118 W6 parity) | Lean 4.24.0 (250 audited entries) | Kit 03 & Kit 04",
+      options: [
+        {
+          id: "rec",
+          shortLabel: "Approve Rule B + Wave 5/6 3-Leaf SHRINCS-v2 + W_v2-C + Mode J3 + PQ-Singleton-C",
+          forkClass: "zero",
+          reversible: true,
+          recommended: true,
+          summary: "EIP-0055 Rule B (\"ergo-pq/v1\", Scheme 2 SLH-DSA-SHA2-128s) + 135 B 3-leaf P2MR (178 B box: W_1shot-C 367/392, FORS+C-MultiDev-4x 316/316 q <= 5, Unrolled FIPS 205 100-101/107) + W_v2-C + Mode J3 + PQ-Singleton-C DeFi. Mandatory stateless Leaf fallback; var(7)=d10100 filler only on scripts with unused DeserializeContext(7)."
+        },
+        {
+          id: "w5_only",
+          shortLabel: "Approve Consolidated main @ 8abce8cdf10d Stack Only (138 B 2-Leaf P2MR, Defer Wave 6)",
+          forkClass: "zero",
+          reversible: true,
+          recommended: false,
+          summary: "Standardize EIP-0055 Rule B + 138 B 2-leaf P2MR (181 B box: Zero-Copy W_1shot-C 367 tx/blk + Wave 4 Leaf 1 SLH-DSA 89-90 tx/blk) + W_v2-C + Mode J3 from main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged). Defers unsynchronized multi-device FORS+C (316 tx/blk), 100-101/107 Unrolled FIPS 205, and PQ-Singleton-C DeFi."
+        },
+        {
+          id: "pure_l0",
+          shortLabel: "Stateless-Only Layer 0 Pure SLH-DSA (No P2MR Fast Leaves)",
+          forkClass: "zero",
+          reversible: true,
+          recommended: false,
+          summary: "64 B stub + pure SLH-DSA only (frozen template: 70 tx/blk, 14.9% of P2PK, 9,724 B wire, 103,482 median cost; or 100-101/107 with Wave 6 Unrolled). Zero-Copy P2MR carries 5.2x more throughput than frozen L0 (367 vs 70 tx/blk)."
+        },
+        {
+          id: "defer",
+          shortLabel: "Defer Zero-Fork Wallet Standard (Wait for Native Opcodes)",
+          forkClass: "none",
+          reversible: true,
+          recommended: false,
+          summary: "No EIP-0055 / zero-fork endorsement now. Leaves 77.81M ERG (93.02% of non-protocol ERG) exposed during 65,536-block (~91.0 expected d) soft-fork voting and activation after node release."
+        }
+      ]
+    },
+    {
+      id: "P2",
+      title: "ergo#2251 Signed 32-Bit Storage-Rent Overflow Fix",
+      crosswalk: "Earlier card: Card P3 (ergo#2251 sub-question)",
+      question: "Fix ErgoInterpreter.checkExpiredBox Int32 overflow (1,717 -> 1,718 B at 1,250,000; 858 -> 859 B at 2,500,000; 2^21 VLQ +1 B jump) via v4-only var(126) soft fork, PR #2438 version-gated 64-bit widening (hard fork), or packing cap?",
+      recommendedId: "var126",
+      recWhy: "Theorem A proves signed 32-bit wrap (wrap32(P) <= fee64) makes 64-bit widening strictly relax acceptance: 45,209 new-only valid vs 0 old-only across 200,000 seeded JVM predicate comparisons, and rule 119 (txScriptValidation) has mayBeDisabled = false (hard fork). By contrast, enforcing 64-bit rent on context index var(126) for ErgoTree v4 only restricts acceptance on unparsed v4 #1002 paths that unmodified 6.0.8 accepts unchecked (13,008 block cost units, 41/41 checks): a clean soft fork bundled with P3. Gate sigma-rust storage_rent.rs:52-53 ungated u64 path by version; keep PR #2438 (which preserves wrapped math below block v5 and handles EIP-27) for a scheduled hard fork aligned with EIP-0048.",
+      riskIfDeferred: "An 858 B box created below height 2^21 = 2,097,152 grows to 859 B on recreation and wraps to -2,147,467,296 at the 2,500,000 ceiling (1,718 B already wraps at 1,250,000; a 2,071 B box requires an exact +1,706,217,296 nERG top-up on 6.0.8). Without P2, large v4 designs must pack <= 857 B (pre-2^21) and sigma-rust remains able to build claims 6.0.8 rejects.",
+      evidence: "ergo#2251 & draft PR #2438 (08dccb48) & EIP-0048 (eips#105 74d03abf) | ergo-6.0.8.jar (41/41 checks; 200,000-case JVM differential: 45,209 new-only / 0 old-only) | Lean 4.24.0 (vlqGrowthCrosses32BitCliff) | Kit 02",
+      options: [
+        {
+          id: "var126",
+          shortLabel: "Ship v4-Only var(126) 64-Bit Soft Fork (Bundled with P3)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: true,
+          summary: "Enforce 64-bit rent on new context index var(126) for ErgoTree v4+ only (one-way soft fork; separate from #1002 opcode list). Gate sigma-rust u64 path by activation. Legacy v0..v3 boxes remain unchanged; PR #2438 stays a scheduled hard-fork item."
+        },
+        {
+          id: "pr2438_hf",
+          shortLabel: "Rebase PR #2438 Block-Version-Gated 64-Bit Widening on var(127) (Hard Fork)",
+          forkClass: "hard",
+          reversible: false,
+          recommended: false,
+          summary: "Widens var(127) to 64-bit at gated block version (hard fork: 45,209/200,000 new-only valid, rule 119 mayBeDisabled = false). Repairs v0..v3 boxes post-activation; rebase onto v6.0.8 must cover StorageRentClaimBuilder.scala:141, CandidateGenerator.scala:719-732 (onPermanentlySkipped), and align gate with EIP-0048 fixed height."
+        },
+        {
+          id: "pack",
+          shortLabel: "Zero-Fork Packing Cap Only (<= 858 B post-2^21 / <= 857 B pre-2^21)",
+          forkClass: "zero",
+          reversible: true,
+          recommended: false,
+          summary: "No consensus change. Forces all durable boxes <= 857 B (pre-2^21, assuming +1 B net VLQ growth; PQ-Singleton-C enforces <= 384 B). Constrains large v4 chunked layouts and leaves sigma-rust ungated u64 divergence open."
+        },
+        {
+          id: "defer",
+          shortLabel: "Defer ergo#2251 Resolution",
+          forkClass: "none",
+          reversible: true,
+          recommended: false,
+          summary: "Leaves 1,718 B (1.25M) and 859 B (2.5M) wrap cliffs unaddressed for v4 outputs and keeps JVM vs sigma-rust storage_rent.rs u64 divergence."
+        }
+      ]
+    },
+    {
+      id: "P3",
+      title: "Native Layer 2 Opcodes (Option C: 0xBA + 0xBB)",
+      crosswalk: "Earlier card: Card P1 (parameter set) + Card P2 (opcode surface)",
+      question: "Adopt Option C (0xBA verifySlhDsaSha2_128s + expression-only 0xBB ProveSlhDsa(pk)) at SLH-DSA-SHA2-128s, cumulative #1002 soft fork, default false via consensus-visible signal, 50,008 JIT (5,000 block cost)?",
+      recommendedId: "opt_c",
+      recWhy: "Theorem 2 proves fallback-size invariance: shrinking the 8,106 B FIPS 205 fallback to ~3,004 B buys zero tx/blk up to 31.69%-34.38% fallback share, so waiting for an unstandardized compact scheme adds delay without gain. 0xBA reaches ~156 tx/blk solo (wire-size-bound, 40.34% of 8M cost), 63 tx/blk (2,520 UTXOs/blk) on 277 B 40-in batch (-96.95% wire vs single-witness), and 1,492 adversarial evals/blk (cost-bound at 50,008 JIT = 5,000 block cost standalone). Expression-only 0xBB (~157 tx/blk solo, 9,419 B 40-in batch = -326 B vs canonical 0xBA) is specified to close all 3 M1 tx.id malleability vectors + junk proofBytes under FIPS 205 context \"ergo-prove-slhdsa-v1\" while avoiding the 12/12 SigmaProp data-constant MatchError: -69 chain split.",
+      riskIfDeferred: "Stateless PQ custody stays on zero-fork FIPS 205 (100-101/107 tx/blk Wave 6; 89-90 Wave 4), M1 context-extension tx.id malleability persists for every non-Schnorr spend, single-witness inputs hit the 12-input relay wall under 98,304 B, and Layer 1 lacks a compact 37 B/104 B token destination. IMPORTANT: 0xBB is specification-only today; audit blockers C1, C2, I1-I9 and Pi 4 / non-SHA-NI hardware calibration must close before PRs and cost lock.",
+      evidence: "Prototypes sigmastate@40212134 & sigma-rust@13233575 (11,130 diff cases 0 discrepancies, 56/56 ACVP) | ergo-6.0.8.jar (28/28 M1, 118/118 0xBB carriage / 12/12 MatchError: -69) | Lean Theorem 2 | Kit 01 & Kit 06",
+      options: [
+        {
+          id: "opt_c",
+          shortLabel: "Approve Option C: 0xBA + Expression-Only 0xBB (SLH-DSA-SHA2-128s, 50,008 JIT)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: true,
+          summary: "Cumulative #1002 soft fork, disabled by default, consensus-visible activation (never node-local flag). 50,008 JIT (5,000 block cost; ~156/157 tx/blk solo, 63 tx/blk 40-in batch, 1,492 adv. evals/blk). 0xBB (spec-only today) closes M1-1..M1-4 once built; banned in SigmaProp constants."
+        },
+        {
+          id: "opt_c_bc",
+          shortLabel: "Approve Option C (0xBA + 0xBB) + Companion 0xBC (SigHashNoExt Digest)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: false,
+          summary: "Adds 1 B witness-excluding body digest opcode CONTEXT.txBodyDigestNoExt (~16 block cost vs ~33 manual fold), shrinking 0xBA solo 104 B -> ~58 B and batch 277 B -> ~125 B. Note: SigHashNoExt alone does NOT prevent M1 tx.id malleability under a soft fork; 0xBB remains required for non-malleable tx.id."
+        },
+        {
+          id: "ba_only",
+          shortLabel: "Ship 0xBA Only (Defer 0xBB ProveSlhDsa)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: false,
+          summary: "Ships verified 0xBA verifier (~156 tx/blk solo, 277 B 40-in batch 63 tx/blk) after closing audit blockers C1/C2/I1-I9 without building 0xBB SigSerializer framing. Keeps all 3 M1 tx.id malleability vectors + junk proofBytes on every PQ spend."
+        },
+        {
+          id: "defer",
+          shortLabel: "Defer Native Layer 2 Opcodes (Stay Zero-Fork)",
+          forkClass: "none",
+          reversible: true,
+          recommended: false,
+          summary: "No Layer 2 soft fork now. Relies on Wave 6 zero-fork Unrolled FIPS 205 (100-101/107 tx/blk) + W_1shot-C (367/392) + FORS+C (316/316) + W_v2-C (2,520-3,000 UTXOs/blk). Leaves M1 malleability and Layer 1 token-destination gap open."
+        }
+      ]
+    },
+    {
+      id: "P4",
+      title: "Layer 1 Dormant Break-Glass Registry (Rev 5)",
+      crosswalk: "Earlier card: Card P3 (activation order) + Card P4 (Lane 3 off) + Card P5 (pathTag=2)",
+      question: "Pre-position the Rev 5 dormant AVL+ registry (reg01, regPin, regMiner) at measured 46 writes/blk full-census planning, activated jointly with or after Layer 2?",
+      recommendedId: "rev5",
+      recWhy: "77.81M ERG (93.02% of non-protocol ERG) sits in 145,091 exposed P2PK addresses that new opcodes cannot retroactively guard, and one 18-input tx can sweep 14.06M ERG in one block. Empirical BatchAVLProver tests (13,872/13,872 proofs on ergo-6.0.8.jar) prove nominal W=64 breaches the 24,576 B cap at 13,520 entries and hits 32,916 B (> 32,768 B total Extension cap) at 145,091 entries; measured full-census W_max = 46 (0 markers: 11/blk at 25% share enrolls all 145,091 in 18.32 d, top 9,922 whales in 1.25 d; 31 at 1,000 markers; 24 at 26,560 markers). Protects 720-block miner rewards via 0x04 pre-binding in regMiner without a hard fork, keeps Lane 3 disabled until EIP-0045 Part II, and reserves pathTag=2 for 2019 pre-EIP-3 wallets.",
+      riskIfDeferred: "No dormant emergency backstop for 145,091 exposed P2PK addresses. Raising maxBlockCost in a crisis needs >= 70 approved epochs (71,680 blocks, ~99.56 d minimum), and soft-fork activation takes 65,536 blocks (~91.0 expected d) plus 18.32 d enrollment before protection is live.",
+      evidence: "ergo-6.0.8.jar BatchAVLProver (13,872/13,872 proofs) | Proposition 1 (70-epoch / 99.56 d voting inertia) | Trap 4 (54 B rewardOutputScript) | main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged) | Kit 04 (Pack 1)",
+      options: [
+        {
+          id: "rev5",
+          shortLabel: "Approve Rev 5 Dormant Registry (46 Writes/Blk Planning, Joint With or After L2)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: true,
+          summary: "Dormant soft fork (zero spend effect until armed under P6). Plans on measured 46 writes/blk (exact per-block proof-byte check), activates jointly with or after L2, binds 720-block miner rewards via 0x04, reserves disjoint 0xB9/0xBA/0xBB, Lane 3 off, pathTag=2 admitted."
+        },
+        {
+          id: "l1_first",
+          shortLabel: "Activate Layer 1 Before Layer 2 (Early Break-Glass)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: false,
+          summary: "Activates dormant registry ahead of native 0xBA/0xBB. Creates a token-destination gap requiring a new audited TokenVaultDepositBox and still depends on the ergo#2251 gate."
+        },
+        {
+          id: "defer",
+          shortLabel: "Defer Layer 1 Dormant Registry",
+          forkClass: "none",
+          reversible: true,
+          recommended: false,
+          summary: "No dormant AVL+ break-glass registry. Relies purely on voluntary proactive migration; post-Q-Day dormant P2PK exposure would require a reactive hard fork."
+        }
+      ]
+    },
+    {
+      id: "P5",
+      title: "Layer 3 STARK Scope (EIP-0045 0xB9) & Immediate PQ Privacy",
+      crosswalk: "Earlier card: Card P4 (Layer 3 boundary)",
+      question: "Keep Layer 3 (0xB9) strictly decoupled as a privacy and amortization layer (never standalone custody), using zero-fork Mode J3 for PQ privacy today?",
+      recommendedId: "decouple",
+      recWhy: "The current public-integrity STARK baseline (~244-293 KiB) is unblinded and proves integrity, not witness secrecy, so it cannot hold BIP39 seed custody without a Private-Witness ZK + QROM-audited EIP-0045 Part II profile. Meanwhile, examined non-interactive PQ stealth schemes fail on unmodified Sigma v6 (Observation C). Decoupling keeps research risk off the custody critical path while Mode J3 delivers O(k) CoinJoin privacy today on 6.0.8: k_max = 125 (97,902 B, 904,168 cost, -59.9% vs Mode J1 at k=64; 960-1,000 participants/blk at 500k / 1,056 at 0 res, with no per-input permutation metadata).",
+      riskIfDeferred: "Ambiguity invites coupling 0xB9 into Layer 1 or Layer 2 activations, making the least mature research component dictate custody timelines, or pushes wallets toward Mode J1 (quadratic, k_max = 58) or Mode J2 (public permutation, not privacy).",
+      evidence: "ergo-6.0.8.jar (103/103 J3 checks, 57/57 sigma-rust@e8689340) | Lean 4.24.0 (j3LinearLimits, j3RentBoundary) | WP2 Observation C | main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged) | Kit 03 & Kit 04 (Pack 5)",
+      options: [
+        {
+          id: "decouple",
+          shortLabel: "Decouple Layer 3 (Privacy & Amortization Only; Mode J3 Now)",
+          forkClass: "zero",
+          reversible: true,
+          recommended: true,
+          summary: "No consensus change today. 0xB9 activates independently later with an empty Gen-1 registry; Lane 3 unlocks only after EIP-0045 Part II ZK + QROM audit. Wallets ship opt-in zero-fork Mode J3 (k_max = 125) now."
+        },
+        {
+          id: "couple",
+          shortLabel: "Couple 0xB9 Into Layer 1 / Layer 2 Activation",
+          forkClass: "soft",
+          reversible: false,
+          recommended: false,
+          summary: "Delays P2/P3/P4 custody activation until Private-Witness ZK, QROM audit, and 8 GB consumer-laptop proving complete for EIP-0045 Part II."
+        },
+        {
+          id: "defer",
+          shortLabel: "Defer Privacy Guidance (Omit Mode J3 Endorsement)",
+          forkClass: "none",
+          reversible: true,
+          recommended: false,
+          summary: "Leaves zero-fork PQ adopters without a standardized unlinkable mixing flow and risks Mode J1/J2 misuse."
+        }
+      ]
+    },
+    {
+      id: "P6",
+      title: "Layer 1 Emergency Arm / Disarm Governance",
+      crosswalk: "Earlier card: Card P6 (unchanged)",
+      question: "Which arm/disarm state machine governs Layer 1 break-glass given observed top-two producer concentration (60.84% / 623 blocks and 65.14% / 667 blocks near #1,939,760)?",
+      recommendedId: "c3",
+      recWhy: "Observed top-two totals (623, 667) sit squarely in 615 < 623 < ... < 667 < 768. Option C3 arms/renews at 615/1,024 (60.06%) for up to B = 3 leases of L = 10,240 blocks (42.67 d), followed by a C = 30,720-block (30-epoch, 42.67 d) cooldown that resets leasesUsed=0 and H_cutoff, with 768/1,024 (75%) permanent override from Dormant, Provisional, or Cooldown. Theorem B (with Lean p6OptionC3DutyCycle checking the full-cycle ratio plus state-machine transition argument) proves provisional duty <= 239/488 = 48.9754% (< 50%) under per-epoch confirmation tally <= 767. Honest caveat: bound is per epoch, not average ((768, 640, 640, 640, 640) averages 65% yet confirms in epoch 1).",
+      riskIfDeferred: "P4 cannot freeze, leaving Rev 5's Option A asymmetry in place (where >= 513 arms permanently and withholding >= 3,277 / 32,768 votes = > 10% vetoes disarm).",
+      evidence: "Layer1GovernanceAndHistorySpec.scala (15/15 exhaustive boundary tests) | Theorem B & Lean 4.24.0 (p6OptionC3DutyCycle: 30,592 / 62,464 = 239/488) | #1,939,760 concentration audit | main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged)",
+      options: [
+        {
+          id: "c3",
+          shortLabel: "Adopt Option C3 (615/1,024 Arm, 3 Leases, 30-Epoch Cooldown, 75% Override)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: true,
+          summary: "Bounded provisional duty <= 239/488 (48.9754% < 50%) under per-epoch <= 767 confirmation votes; cooldown resets leasesUsed and H_cutoff (no permanent bricking); 768/1,024 (75%) locks in fast on real Q-Day."
+        },
+        {
+          id: "opt_a",
+          shortLabel: "Keep Option A (Rev 5 Baseline: 513/1,024 Arm, > 90% Disarm, 91.0 d)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: false,
+          summary: "High capture risk: any >= 513 coalition arms permanently; withholding >= 3,277 of 32,768 votes (> 10%) vetoes disarm indefinitely. Observed top-two concentration covers both roles."
+        },
+        {
+          id: "opt_b",
+          shortLabel: "Option B (Symmetric 75%: 768/1,024 Arm, 12,288/16,384 Disarm, 22.76 d)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: false,
+          summary: "High 75% arming bar creates crisis latency; once armed by others, withholding >= 4,097 votes (> 25%) still vetoes disarm."
+        },
+        {
+          id: "opt_c12",
+          shortLabel: "Option C1 (Uncapped Renewals) or C2 (3-Lease Hard Cap, No Reset)",
+          forkClass: "soft",
+          reversible: false,
+          recommended: false,
+          summary: "C1 permits 100% indefinite provisional arming; C2 permanently bricks future re-arming and freezes H_cutoff after three false alarms."
+        }
+      ]
+    }
+  ];
+
+  var CAPACITY_ROWS = [
+    { name: "Classical 1-in/2-out P2PK (baseline)", layer: "Baseline", wire: "253 B", cost: "13,406", tx500: 470, tx0: "501", bound: "Block cost (real CandGen; not naive 559/596)", barCls: "bar-navy" },
+    { name: "Zero-Copy W_1shot-C (inline P2S)", layer: "L0 / W5", wire: "729 B", cost: "16,237", tx500: 399, tx0: "N/A", bound: "Block cost (atomic firmware only; no Leaf 1)", barCls: "" },
+    { name: "PQ-Singleton-C AMM Swap (agg. 2,162 pools)", layer: "L0 / W6", wire: "814 B", cost: "17,799", tx500: 368, tx0: "393", bound: "Block cost (+5.35% vs classical 385/411, -76 B wire)", barCls: "" },
+    { name: "3-Leaf 135 B P2MR Leaf 0 (W_1shot-C)", layer: "L0 / W6", wire: "1,305 B", cost: "17,841", tx500: 367, tx0: "392", bound: "Block cost (78.1% of P2PK; 178 B box; 1-time rule)", barCls: "", hl: true },
+    { name: "Zero-Copy W_Kshot-C (h = 10, 1,024 spends)", layer: "L0 / W5", wire: "1,674 B", cost: "18,823", tx500: 350, tx0: "N/A", bound: "Block cost (74.5% of P2PK; stateful counter)", barCls: "" },
+    { name: "3-Leaf 135 B P2MR Leaf 1 (FORS+C-MultiDev-4x)", layer: "L0 / W6", wire: "3,984 B", cost: "20,355", tx500: 316, tx0: "316", bound: "Block size (1,270,181 B; q <= 5 unsync multi-dev)", barCls: "", hl: true },
+    { name: "Native Layer 2 0xBB 37 B P2PQ (spec-modeled)", layer: "L2 (SF)", wire: "~8,055 B", cost: "~18,003", tx500: 157, tx0: "157", bound: "Wire size (closes M1; spec-only today)", barCls: "bar-amber", hl: true },
+    { name: "Native Layer 2 0xBA 104 B Solo (projected)", layer: "L2 (SF)", wire: "~8,106 B", cost: "18,036", tx500: 156, tx0: "156", bound: "Wire size (40.34% of 8M cost; 1,492 adv. calls/blk)", barCls: "bar-amber", hl: true },
+    { name: "Zero-Copy Unrolled FIPS 205 (3-Leaf L2 / 2-Leaf / Stub)", layer: "L0 / W6", wire: "11,137 B", cost: "71,402*", tx500: 100, tx0: "107", bound: "Block cost (100 bySize / 101 byExec; 112/112 ACVP)", barCls: "", hl: true },
+    { name: "Wave 4 Leaf 1 SLH-DSA Fallback (138 B P2MR)", layer: "L0 / W4", wire: "9,499 B", cost: "80,955*", tx500: 89, tx0: "95-96", bound: "Block cost (89 bySize / 90 byExec; -11.8% in W6)", barCls: "" },
+    { name: "Layer 0 Pure SLH-DSA (frozen Mode 0)", layer: "L0", wire: "9,724 B", cost: "103,482", tx500: 70, tx0: "75", bound: "Block cost (14.9% of P2PK; 73 byExec)", barCls: "bar-crimson" },
+    { name: "Layer 2 40-in Batch (277 B 0xBA / 74 B 0xBB)", layer: "L2 (SF)", wire: "9,745 / 9,419 B", cost: "114,598", tx500: 63, tx0: "68", bound: "Cost-bound: 2,520 UTXOs/blk (2,720 at 0 res)", barCls: "bar-amber" }
+  ];
+
+  var BOX_RULER_ROWS = [
+    { name: "3-Leaf 135 B P2MR SHRINCS-v2 Resting Box", bytes: 178, ec: "0 B", note: "-3 B vs 2-leaf P2MR (181 B); 680 B below 2.5M cliff", cls: "" },
+    { name: "PQ-Singleton-C Oracle Pool (151 B router)", bytes: 297, ec: "0 B", note: "561 B below 2.5M cliff; 1,420 B below 1.25M cliff", cls: "" },
+    { name: "PQ-Singleton-C DAO Treasury (151 B router)", bytes: 298, ec: "0 B", note: "560 B below 2.5M cliff; 1,419 B below 1.25M cliff", cls: "" },
+    { name: "PQ-Singleton-C AMM Pool (151 B router)", bytes: 310, ec: "0 B", note: "44.4% smaller than hardened classical 1-of-1 (558 B); 2-cycle floor 1.5526 ERG < 2.00 ERG", cls: "" },
+    { name: "PQ-Singleton-C Hard On-Chain Bloat Cap", bytes: 384, ec: "0 B", note: "474 B below 2.5M cliff; 2-cycle floor 1.9226 ERG < 2.00 ERG", cls: "" },
+    { name: "Hardened Classical 1-of-1 EC AMM (baseline)", bytes: 558, ec: "33 B", note: "300 B below 2.5M cliff; EC key exposed on chain", cls: "bar-navy" },
+    { name: "Hardened Classical 3-of-5 EC AMM (baseline)", bytes: 714, ec: "165 B", note: "144 B below 2.5M cliff; 165 B EC keys exposed", cls: "bar-navy" },
+    { name: "Pre-2^21 Safe Cap (2.5M ceiling, +1 B VLQ)", bytes: 857, ec: "N/A", note: "Grows to 858 B across 2^21 = 2,097,152 (last exact product: 2,145,000,000)", cls: "bar-amber" },
+    { name: "2.5M Ceiling Int32 Wrap Cliff (858 -> 859 B)", bytes: 859, ec: "N/A", note: "859 * 2,500,000 = 2,147,500,000 wraps to -2,147,467,296 in Int32", cls: "bar-crimson" },
+    { name: "1.25M Current Int32 Wrap Cliff (1,717 -> 1,718 B)", bytes: 1718, ec: "N/A", note: "1,718 * 1,250,000 = 2,147,500,000 wraps to -2,147,467,296 on 6.0.8 today", cls: "bar-crimson" }
+  ];
+
+  var state = {
+    P1: "rec",
+    P2: "var126",
+    P3: "opt_c",
+    P4: "rev5",
+    P5: "decouple",
+    P6: "c3",
+    reviewer: "",
+    notes: "",
+    exportTab: "markdown",
+    refTab: "capacity",
+    calcSize: 310,
+    calcEra: "pre",
+    calcFactor: 2500000
+  };
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtInt(n) {
+    var s = String(Math.trunc(n));
+    var neg = s.charAt(0) === "-";
+    if (neg) s = s.slice(1);
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 === 0) out += ",";
+      out += s.charAt(i);
+    }
+    return neg ? "-" + out : out;
+  }
+
+  function getOption(decId, optId) {
+    for (var i = 0; i < DECISIONS.length; i++) {
+      if (DECISIONS[i].id === decId) {
+        for (var j = 0; j < DECISIONS[i].options.length; j++) {
+          if (DECISIONS[i].options[j].id === optId) return DECISIONS[i].options[j];
+        }
+      }
+    }
+    return null;
+  }
+
+  function forkBadgeHtml(fc) {
+    if (fc === "zero") return '<span class="badge badge-zero">Zero Fork</span>';
+    if (fc === "soft") return '<span class="badge badge-soft">Soft Fork</span>';
+    if (fc === "hard") return '<span class="badge badge-hard">Hard Fork</span>';
+    return '<span class="badge badge-muted">Deferred / None</span>';
+  }
+
+  function forkDotClass(fc) {
+    if (fc === "zero") return "qdot-zero";
+    if (fc === "soft") return "qdot-soft";
+    if (fc === "hard") return "qdot-hard";
+    return "qdot-none";
+  }
+
+  function detectActivePreset() {
+    var keys = Object.keys(PRESETS);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var p = PRESETS[k];
+      if (state.P1 === p.P1 && state.P2 === p.P2 && state.P3 === p.P3 &&
+          state.P4 === p.P4 && state.P5 === p.P5 && state.P6 === p.P6) {
+        return k;
+      }
+    }
+    return "custom";
+  }
+
+  function computeAssessment() {
+    var p1 = getOption("P1", state.P1);
+    var p2 = getOption("P2", state.P2);
+    var p3 = getOption("P3", state.P3);
+    var p4 = getOption("P4", state.P4);
+    var p5 = getOption("P5", state.P5);
+    var p6 = getOption("P6", state.P6);
+
+    var p4Active = state.P4 !== "defer";
+    var effectiveForks = [p1.forkClass, p2.forkClass, p3.forkClass, p4.forkClass, p5.forkClass];
+    if (p4Active) effectiveForks.push(p6.forkClass);
+
+    var hasHard = effectiveForks.indexOf("hard") !== -1;
+    var hasSoft = effectiveForks.indexOf("soft") !== -1;
+
+    var overallFork = hasHard ? "hard" : (hasSoft ? "soft" : "zero");
+    var impactTitle = "";
+    var impactDesc = "";
+    if (overallFork === "zero") {
+      impactTitle = "ZERO FORK (Deployable Today on Unmodified ergo-6.0.8.jar)";
+      impactDesc = "No consensus rule, block version, or validation-setting change is triggered. All selected mechanisms execute inside ErgoTree v3 on released v6.0.8 consensus (pending external audit before production custody).";
+    } else if (overallFork === "soft") {
+      var sfParts = [];
+      if (state.P2 === "var126") sfParts.push("P2 v4-only var(126) 64-bit rent");
+      if (state.P3 === "opt_c") sfParts.push("P3 Option C 0xBA+0xBB (cumulative #1002)");
+      if (state.P3 === "opt_c_bc") sfParts.push("P3 Option C 0xBA+0xBB + 0xBC SigHashNoExt (cumulative #1002)");
+      if (state.P3 === "ba_only") sfParts.push("P3 0xBA-only (cumulative #1002)");
+      if (p4Active) sfParts.push("P4 Rev 5 dormant registry (governed by P6 " + state.P6.toUpperCase() + ")");
+      if (state.P5 === "couple") sfParts.push("P5 coupled 0xB9 STARK");
+      impactTitle = "SOFT FORK (One-Way Consensus Activation at ErgoTree v4 / Block v5)";
+      impactDesc = "Combines zero-fork Layer 0 rollout today with one-way soft-fork upgrades: " + sfParts.join("; ") + ". Unupgraded 6.0.8 nodes stay on the chain only when strict soft-fork carriage rules are obeyed (0xBB expression-only, v0..v3 #1021 before #1002, consensus-visible gating).";
+    } else {
+      impactTitle = "HARD FORK REQUIRED (Scheduled Coordinated Network Upgrade)";
+      impactDesc = "Selecting PR #2438 64-bit widening on var(127) relaxes acceptance on rule 119 (mayBeDisabled = false; 45,209/200,000 new-only valid, 0 old-only). Unpatched 6.0.8 nodes will reject blocks containing widened rent claims after the activation gate.";
+    }
+
+    var timelines = [];
+    if (overallFork === "zero") {
+      timelines.push({
+        k: "Consensus Wait",
+        v: "0 blocks (Immediate)",
+        s: "Runs on v6.0.8 today; gated only by external contract audit & wallet rollout."
+      });
+      timelines.push({
+        k: "Emergency Cost Inertia",
+        v: ">= 70 epochs (~99.6 d)",
+        s: "71,680 blocks min to double maxBlockCost via Parameters.updateParams (Prop. 1)."
+      });
+    } else if (overallFork === "soft") {
+      timelines.push({
+        k: "Soft-Fork Activation Min",
+        v: "65,536 blks (~91.0 expected d)",
+        s: "32,768 voting blocks (> 90%, >= 29,492) + 32,768 activation blocks after release."
+      });
+      timelines.push({
+        k: "Cost-Doubling Inertia",
+        v: ">= 70 epochs (~99.6 d)",
+        s: "71,680 blocks min to double maxBlockCost; cannot substitute for engineered tx capacity."
+      });
+    } else {
+      timelines.push({
+        k: "Hard-Fork Coordination",
+        v: "Fixed height / Block v5",
+        s: "Requires aligning PR #2438 block-v5 gate with EIP-0048 fixed height across all nodes."
+      });
+      timelines.push({
+        k: "Cost-Doubling Inertia",
+        v: ">= 70 epochs (~99.6 d)",
+        s: "71,680 blocks min under Parameters.updateParams (unless changed in hard fork)."
+      });
+    }
+
+    // KPIs
+    var kpiVault = {
+      label: "Resting Vault & DeFi Box",
+      val: "178 B / 310 B",
+      sub: "135 B 3-leaf P2MR (-3 B vs 2-leaf); PQ-Singleton-C 310 B AMM / 297 B Oracle / 298 B DAO (0 B EC, <= 384 B cap).",
+      cls: "kpi-good"
+    };
+    if (state.P1 === "w5_only") {
+      kpiVault = {
+        label: "Resting Vault Box (W5)",
+        val: "181 B (138 B P2MR)",
+        sub: "2-leaf P2MR stub (0 B EC at rest). Wave 6 3-leaf (178 B) & PQ-Singleton-C DeFi deferred.",
+        cls: ""
+      };
+    } else if (state.P1 === "pure_l0") {
+      kpiVault = {
+        label: "Resting Vault Box (L0 Pure)",
+        val: "107 B (64 B stub)",
+        sub: "Stateless-only stub (108 B post-2^21). No fast leaf or PQ-Singleton-C DeFi router.",
+        cls: "kpi-warn"
+      };
+    } else if (state.P1 === "defer") {
+      kpiVault = {
+        label: "Resting Vault Standard",
+        val: "Deferred (No L0 Std)",
+        sub: "No zero-fork wallet standard active; legacy P2PK exposes 33 B EC key at rest.",
+        cls: "kpi-danger"
+      };
+    }
+
+    var kpiFast = {
+      label: "Fast Custody & Multi-Dev",
+      val: "367/392 | 316/316",
+      sub: "W_1shot-C (367 500k / 392 0-res) + FORS+C-MultiDev-4x (316/316, q <= 5) + PQ AMM 368/393 tx/blk.",
+      cls: "kpi-good"
+    };
+    if (state.P1 === "w5_only") {
+      kpiFast = {
+        label: "Fast Custody (W5 Only)",
+        val: "367 tx/blk (78.1%)",
+        sub: "Zero-Copy W_1shot-C P2MR (399 inline; 350 W_Kshot-C h=10). No unsync FORS+C leaf.",
+        cls: ""
+      };
+    } else if (state.P1 === "pure_l0") {
+      kpiFast = {
+        label: "Everyday Custody (Pure L0)",
+        val: "70 / 75 tx/blk",
+        sub: "14.9% of 470 P2PK on frozen L0 template (100-101 / 107 if Wave 6 unrolled stub used).",
+        cls: "kpi-warn"
+      };
+    } else if (state.P1 === "defer") {
+      kpiFast = {
+        label: "Zero-Fork PQ Custody",
+        val: "0 tx/blk (Deferred)",
+        sub: "Classical P2PK remains 470 tx/blk (501 at 0 res), fully exposed to CRQC.",
+        cls: "kpi-danger"
+      };
+    }
+
+    var kpiStateless = {};
+    if (state.P3 === "opt_c" || state.P3 === "opt_c_bc") {
+      kpiStateless = {
+        label: "Stateless FIPS 205 (L2 / L0)",
+        val: "~156-157 | 100-101/107",
+        sub: "L2 projected 0xBA ~156 / 0xBB ~157 tx/blk (1,492 adv. 0xBA/blk; 50,008 JIT = 5,000 blk); L0 W6 100 bySize / 101 byExec (107 0-res).",
+        cls: "kpi-good"
+      };
+    } else if (state.P3 === "ba_only") {
+      kpiStateless = {
+        label: "Stateless FIPS 205 (0xBA Only)",
+        val: "~156 | 100-101/107",
+        sub: "0xBA projected ~156 tx/blk (1,492 adv. evals/blk); M1 tx.id malleability remains open without 0xBB.",
+        cls: "kpi-warn"
+      };
+    } else {
+      var l0slh = state.P1 === "rec" ? "100-101 / 107 tx/blk" : (state.P1 === "w5_only" ? "89-90 / 95-96 tx/blk" : "70 / 75 tx/blk");
+      kpiStateless = {
+        label: "Stateless FIPS 205 (L0 Only)",
+        val: l0slh,
+        sub: "Zero-fork only (L2 deferred). Wave 6 Unrolled hits 100 bySize / 101 byExec at 500k (107 at 0 res); 112/112 ACVP.",
+        cls: state.P1 === "rec" ? "" : "kpi-warn"
+      };
+    }
+
+    var kpiBatch = {
+      label: "Batch Sweep & Mode J3",
+      val: (state.P3 !== "defer" ? "63 tx (2,520 UTXO)" : "2,520-2,808 UTXO"),
+      sub: (state.P3 !== "defer"
+        ? "L2 40-in batch 63/68 tx/blk (2,520/2,720 UTXOs) + W_v2-C 2,520-3,000 UTXOs/blk. "
+        : "Zero-fork W_v2-C 2,520-2,808 UTXOs/blk (3,000 at 0 res vs 2,360 classical). ") +
+        (state.P5 === "decouple" ? "Mode J3: 960-1,000/blk (1,056 0-res, k<=125)." : "Mode J3 not endorsed."),
+      cls: (state.P1 !== "defer" && state.P5 === "decouple") ? "kpi-good" : "kpi-warn"
+    };
+
+    var kpiRent = {};
+    if (state.P2 === "var126") {
+      kpiRent = {
+        label: "ergo#2251 Rent Safety",
+        val: "v4 var(126) 64-bit",
+        sub: "Soft-fork 64-bit fix for v4+ boxes; Rust u64 version-gated. Legacy v3 stays safe <= 857 B pre-2^21 (PQ-Singleton-C <= 384 B: +474 B margin).",
+        cls: "kpi-good"
+      };
+    } else if (state.P2 === "pr2438_hf") {
+      kpiRent = {
+        label: "ergo#2251 Rent Safety",
+        val: "64-bit HF (PR #2438)",
+        sub: "Fixes v0..v4 post-HF, but relaxes rule 119 across 45,209/200,000 cases (0 old-only) -> hard fork.",
+        cls: "kpi-danger"
+      };
+    } else if (state.P2 === "pack") {
+      kpiRent = {
+        label: "ergo#2251 Rent Margin",
+        val: "<= 857 B (pre-2^21)",
+        sub: "Packing cap only: 858->859 B wraps at 2.5M across 2^21 (1,717->1,718 B at 1.25M). Rust u64 divergence open.",
+        cls: "kpi-warn"
+      };
+    } else {
+      kpiRent = {
+        label: "ergo#2251 Rent Safety",
+        val: "UNFIXED (858 / 1,717 B)",
+        sub: "Boxes > 1,717 B wrap today at 1.25M; > 858 B wrap at 2.5M; sigma-rust u64 diverges.",
+        cls: "kpi-danger"
+      };
+    }
+
+    var kpiL1 = {};
+    if (!p4Active) {
+      kpiL1 = {
+        label: "Dormant P2PK & Governance",
+        val: "Deferred (77.81M ERG)",
+        sub: "No L1 break-glass registry (P6 dormant). 93.02% non-protocol ERG relies on voluntary sweep only.",
+        cls: "kpi-warn"
+      };
+    } else if (state.P6 === "c3") {
+      kpiL1 = {
+        label: "L1 Registry & P6 Duty",
+        val: "46/blk | <= 48.98%",
+        sub: "145,091 addrs enroll in 18.32 d (25%, 11/blk); top 9,922 in 1.25 d. C3 duty <= 239/488 (48.9754%) under per-epoch <= 767.",
+        cls: "kpi-good"
+      };
+    } else if (state.P6 === "opt_a") {
+      kpiL1 = {
+        label: "L1 Registry & P6 Risk",
+        val: "46/blk | > 10% Veto",
+        sub: "Option A: >= 513 arms permanently; withholding >= 3,277/32,768 (> 10%) vetoes disarm under 60.84%-65.14% top-2 share.",
+        cls: "kpi-danger"
+      };
+    } else if (state.P6 === "opt_b") {
+      kpiL1 = {
+        label: "L1 Registry & P6 Risk",
+        val: "46/blk | 75% Bar",
+        sub: "Option B: 768/1,024 arm creates crisis latency; withholding >= 4,097/16,384 (> 25%) vetoes disarm.",
+        cls: "kpi-warn"
+      };
+    } else {
+      kpiL1 = {
+        label: "L1 Registry & P6 Risk",
+        val: "46/blk | C1/C2 Flaw",
+        sub: "C1 allows 100% indefinite arming; C2 bricks re-arming permanently after 3 false alarms.",
+        cls: "kpi-danger"
+      };
+    }
+
+    var kpis = [kpiVault, kpiFast, kpiStateless, kpiBatch, kpiRent, kpiL1];
+
+    // Coupled Dependencies & Sequencing Warnings
+    var warnings = [];
+
+    if (state.P2 === "pr2438_hf") {
+      warnings.push({
+        sev: "critical",
+        title: "Hard-Fork Consensus Split Gate (P2 = PR #2438)",
+        body: "Widening rule 119 (mayBeDisabled = false) accepts 45,209/200,000 claims rejected by ergo-6.0.8.jar (0 old-only). Rebase onto v6.0.8 must update StorageRentClaimBuilder.scala:141, CandidateGenerator.scala:719-732 (onPermanentlySkipped), and align PR #2438's block-v5 gate with EIP-0048's fixed-height schedule."
+      });
+    }
+
+    if (state.P3 !== "defer" && (state.P2 === "pack" || state.P2 === "defer")) {
+      warnings.push({
+        sev: "critical",
+        title: "Coupling Hazard: Layer 2 Active Without ergo#2251 Consensus Fix",
+        body: "Activating ErgoTree v4 opcodes (P3) without bundling P2 v4-only var(126) leaves large v4 boxes (> 858 B at 2.5M ceiling; > 857 B pre-2^21; > 1,717 B at 1.25M) exposed to signed 32-bit storage-rent wrap (-2,147,467,296) and leaves sigma-rust's ungated u64 path misaligned with ergo-6.0.8."
+      });
+    }
+
+    if (p4Active && (state.P4 === "l1_first" || state.P3 === "defer")) {
+      warnings.push({
+        sev: "critical",
+        title: "Coupling Hazard: Layer 1 Without Layer 2 Token Destination",
+        body: "Activating Layer 1 ahead of or without Layer 2 leaves a token-destination gap: Layer 2 supplies the 37 B / 104 B PQ destination for tokens. Shipping L1 alone requires designing and auditing a new TokenVaultDepositBox plus solving ergo#2251."
+      });
+    }
+
+    if (p4Active && state.P6 !== "c3") {
+      warnings.push({
+        sev: "critical",
+        title: "Governance Vulnerability: Layer 1 Armed Without Option C3",
+        body: state.P6 === "opt_a"
+          ? "Observed top-two block-producer totals near #1,939,760 were 623 (60.84%) and 667 (65.14%) per 1,024 blocks. Option A lets >= 513 arm permanently and >= 3,277/32,768 (> 10%) veto disarm indefinitely."
+          : (state.P6 === "opt_b"
+            ? "Option B's 768/1,024 (75%) arm threshold adds crisis latency during an acute quantum event and still permits >= 4,097/16,384 (> 25%) to veto disarm."
+            : "Option C1 permits 100% indefinite provisional arming; Option C2 permanently bricks re-arming and freezes H_cutoff after three false alarms.")
+      });
+    }
+
+    if (state.P5 === "couple") {
+      warnings.push({
+        sev: "critical",
+        title: "Schedule Coupling: Layer 3 (0xB9) Blocks Custody Activation",
+        body: "Current STARK proofs (~244-293 KiB) are unblinded public-integrity baselines without a Private-Witness ZK or QROM audit. Coupling 0xB9 forces P2/P3/P4 custody upgrades to wait on the least mature research track."
+      });
+    }
+
+    if (state.P3 === "opt_c" || state.P3 === "opt_c_bc") {
+      warnings.push({
+        sev: "warn",
+        title: "Pre-PR Engineering Gates: Prototype Blockers & 0xBB Implementation",
+        body: "Local prototypes (40212134 / 13233575) verify 0xBA only; 0xBB is specification-only today and must be implemented with expression-only enforcement (SigmaProp constants throw MatchError: -69 on 6.0.8). Close blockers C1 (default false), C2 (consensus-visible signal, no thread-local, v0..v3 #1021 before #1002), I1 (Rust cost limit + no double eval), and physical Pi 4 / non-SHA-NI x86-64 / Scala.js / ARM64 Rust calibration before locking 50,008 JIT."
+      });
+    }
+
+    if (state.P3 === "opt_c_bc") {
+      warnings.push({
+        sev: "info",
+        title: "Scope Precision: 0xBC SigHashNoExt vs 0xBB ProveSlhDsa",
+        body: "SigHashNoExt eliminates manual INPUTS/dataInputs/OUTPUTS folds (shrinking 0xBA solo 104 B -> ~58 B, batch 277 B -> ~125 B), but because Ergo tx.id still hashes ContextExtension, SigHashNoExt alone does NOT close M1 tx.id malleability under a soft fork; 0xBB handles M1 closure for adopting spends."
+      });
+    }
+
+    if (state.P3 === "ba_only" || (state.P3 === "defer" && state.P1 !== "defer")) {
+      warnings.push({
+        sev: "warn",
+        title: "M1 tx.id Malleability Caveat (No 0xBB Active)",
+        body: "All non-Schnorr spends carrying witnesses in ContextExtension (Layer 0, Mode J3, W_v2-C, and 0xBA-only) remain subject to M1-1..M1-3 third-party tx.id and output-box-ID malleability plus junk proofBytes (28/28 jar checks). Wallets and sequencers must not chain unconfirmed non-Schnorr tx.id or SELF.id references."
+      });
+    }
+
+    if (state.P1 === "defer") {
+      warnings.push({
+        sev: "warn",
+        title: "Proactive Window Unused (P1 Deferred)",
+        body: "93.02% of non-protocol ERG (77.81M ERG across 145,091 P2PK addresses) stays exposed through the entire soft-fork wait (65,536 blocks, ~91.0 expected d after release). Top 9,922 whales (96.69%) can migrate in 7.07-33.10 h at 10% block share under P1."
+      });
+    }
+
+    if (!p4Active) {
+      warnings.push({
+        sev: "info",
+        title: "P6 Governance Dormant While P4 Is Deferred",
+        body: "P6 emergency arm/disarm parameters ship strictly inside the Layer 1 (P4) soft fork. Current P6 selection (" + state.P6.toUpperCase() + ") is recorded as staged preference only and introduces no consensus change while P4 is deferred."
+      });
+    }
+
+    if (overallFork === "soft") {
+      warnings.push({
+        sev: "info",
+        title: "Activation & Parameter-Voting Timelines",
+        body: "Standard Ergo soft-fork activation requires 65,536 blocks (~91.0 expected days: 32,768 voting blocks at > 90% + 32,768 activation blocks) after node release. Separately, doubling maxBlockCost via parameter voting takes >= 70 approved epochs (71,680 blocks, ~99.6 expected days minimum)."
+      });
+    }
+
+    // Triggered Execution Kits
+    var kits = [
+      {
+        id: "main @ 8abce8cdf10d",
+        name: "Public Reference Repo (main @ 8abce8cdf10d; consolidated Waves 1-5, PR #16 merged) + EIP-0055 (eips#112)",
+        active: state.P1 !== "defer" || p4Active || state.P5 === "decouple",
+        why: "Review/merge EIP-0055 Rule B (\"ergo-pq/v1\"), verify consolidated main @ 8abce8cdf10d (6/6 quick eval, 175/175 Scala tests), and stage Wave 6 PR after review."
+      },
+      {
+        id: "Kit 01",
+        name: "01-layer2-prototypes-deep-audit.md (2 Critical, 9 Important, 12 Minor)",
+        active: state.P3 !== "defer",
+        why: "Required pre-PR closure list for sigmastate@40212134 and sigma-rust@13233575 (C1, C2, I1-I9)."
+      },
+      {
+        id: "Kit 02",
+        name: "02-ergo2251-pr2438-consensus-fix-kit.md",
+        active: state.P2 !== "defer",
+        why: state.P2 === "var126"
+          ? "Normative v4-only var(126) soft-fork clause, sigma-rust u64 version gate, and StorageRentClaimBuilder PQ destination update."
+          : (state.P2 === "pr2438_hf"
+            ? "Hard-fork rebase of PR #2438 onto v6.0.8 covering StorageRentClaimBuilder.scala:141, onPermanentlySkipped, and EIP-0048 height alignment."
+            : "Packing boundary verification (<= 857 B pre-2^21) and Theorem A evidence on ergo#2251.")
+      },
+      {
+        id: "Kit 03",
+        name: "03-wallet-and-ledger-integration-kit.md + eip0055-shrincs-wallet-vectors.json",
+        active: state.P1 !== "defer",
+        why: "Cross-language EIP-0055 Rule B vectors, Ledger Bolos Split-R* smoke test, var(7)=d10100 rule, two-cycle rent floor, and Mode J3 rules."
+      },
+      {
+        id: "Kit 04",
+        name: "04-public-evidence-bundle-release-plan.md (7 packs, 20 Table 15 rows)",
+        active: true,
+        why: "Deterministic GitHub Release & Zenodo evidence bundle covering 278/278 parity, 11,130 L2 diff, 13,872 AVL+ proofs, and clean-room rebuilds."
+      },
+      {
+        id: "Kit 05",
+        name: "Staging Verification Audit (Round 3 Closure Checklist)",
+        active: true,
+        why: "Round 3 verified closure gates for J3 fixtures, inclusive two-cycle rent floors, Scheme 100 test-only seed hygiene, and release replay."
+      },
+      {
+        id: "Kit 06",
+        name: "06-layer2-0xba-0xbb-upstream-pr-blueprint.md (PRs 1A-1E, 2A-2D, Node PR)",
+        active: state.P3 !== "defer",
+        why: state.P3 === "opt_c_bc"
+          ? "Full 3-repo staged PR plan for 0xBA + Spec A 0xBB (ProveSlhDsa) + Spec B 0xBC (SigHashNoExt), M1-P1..P7 & M1-A..E suites, and hardware calibration."
+          : (state.P3 === "opt_c"
+            ? "Full 3-repo staged PR plan for 0xBA + Spec A 0xBB (ProveSlhDsa), M1-P1..P7 acceptance suite, and Pi 4 / non-SHA-NI cost calibration."
+            : "Staged PRs 1A-1C, 2A-2C, and Node PR for 0xBA-only path (skipping 0xBB PR 1D/2D components).")
+      }
+    ];
+
+    // Ordered Day-1 Actions
+    var actions = [];
+    if (state.P1 !== "defer") {
+      actions.push("Advance EIP-0055 Rule B (ergoplatform/eips#112, head df15d9f) to merge with \"ergo-pq/v1\"; commission external zero-fork audit (Leaf 1 FIPS 205, Zero-Copy WOTS+C, FORS+C, W_v2-C, Mode J3, PQ-Singleton-C, Split-R*).");
+      actions.push("Run physical Ledger Bolos \"ergo-pq/v1\" smoke test and live testnet replay of Wave 5/6 contracts (Kit 03) before any mainnet custody release.");
+    }
+    if (state.P2 === "var126") {
+      actions.push("Post Theorem A evidence on ergo#2251 (crediting PR #2438's block-v5 gate and EIP-0048), add normative v4-only var(126) clause to the Layer 2 EIP, and version-gate sigma-rust storage_rent.rs (Kit 02).");
+    } else if (state.P2 === "pr2438_hf") {
+      actions.push("Align PR #2438's block-v5 gate with EIP-0048's fixed hard-fork height and rebase onto v6.0.8 covering StorageRentClaimBuilder.scala:141 and CandidateGenerator.scala:719-732 (Kit 02).");
+    } else if (state.P2 === "pack") {
+      actions.push("Enforce <= 857 B pre-2^21 (<= 858 B post-2^21) size budgets on durable boxes and document sigma-rust u64 divergence on ergo#2251 (Kit 02).");
+    }
+    if (state.P3 !== "defer") {
+      actions.push("Close Kit 01 prototype blockers C1, C2, I1-I9 on sigmastate@40212134 and sigma-rust@13233575, open the v6.0.x partial-parse framing design issue, and split into staged PRs 1A-1E / 2A-2D (Kit 06).");
+      if (state.P3 === "opt_c" || state.P3 === "opt_c_bc") {
+        actions.push("Implement normative expression-only 0xBB ProveSlhDsa (plus M1-P1..P7 and SigmaProp constant ban" + (state.P3 === "opt_c_bc" ? ", alongside companion 0xBC SigHashNoExt M1-A..E" : "") + ") and run sbt benchSlhDsa on Pi 4, non-SHA-NI x86-64, Scala.js, and ARM64 Rust before locking 50,008 JIT.");
+      } else {
+        actions.push("Run sbt benchSlhDsa on Pi 4, non-SHA-NI x86-64, Scala.js, and ARM64 Rust before locking 50,008 JIT; publish explicit M1 tx.id malleability warnings for 0xBA-only wallets.");
+      }
+    }
+    if (p4Active) {
+      actions.push("Amend Layer 1 Rev 5 with 46 writes/blk planning, exact per-block proof-byte measurement, disjoint opcodes 0xB9/0xBA/0xBB, pathTag=2, and P6 " + state.P6.toUpperCase() + " state machine (15/15 fixtures).");
+      actions.push("Run multi-node DevNet with 145,091-entry reg01 + cumulative #1002 + P2 var(126), complete external consensus audit, then start 32,768-block vote + 32,768-block activation.");
+    }
+    if (state.P5 === "decouple") {
+      actions.push("Freeze Layer 3 boundary (privacy/amortization only; empty Gen-1 registry; EIP-0045 Part II Private-Witness ZK + QROM gate for Lane 3) and expose opt-in Mode J3 in wallets.");
+    }
+    actions.push("Publish Kit 04 deterministic evidence bundle (7 packs, 20 Table 15 rows, Kit 05 Stage 3/4 replay verification) to GitHub Releases & Zenodo.");
+
+    // Build Decision Records (Markdown & JSON)
+    var recLines = [
+      "P1: " + p1.shortLabel,
+      "P2: " + p2.shortLabel,
+      "P3: " + p3.shortLabel,
+      "P4: " + p4.shortLabel,
+      "P5: " + p5.shortLabel,
+      "P6: " + (p4Active ? p6.shortLabel : "[Dormant; P4 Deferred] Staged preference: " + p6.shortLabel)
+    ];
+
+    var activeKitsList = [];
+    for (var k = 0; k < kits.length; k++) {
+      if (kits[k].active) activeKitsList.push(kits[k].id + " (" + kits[k].name + ")");
+    }
+
+    var md = [];
+    md.push("# Ergo Post-Quantum Migration: Maintainer Decision Record (P1-P6)");
+    md.push("");
+    md.push("- **Scenario:** " + (detectActivePreset() === "custom" ? "Custom Maintainer Selection" : PRESETS[detectActivePreset()].label));
+    if (state.reviewer.trim()) md.push("- **Reviewer:** " + state.reviewer.trim());
+    if (state.notes.trim()) md.push("- **Notes:** " + state.notes.trim());
+    md.push("- **Consensus Impact:** " + impactTitle);
+    md.push("- **Pinned Baseline:** `ergo-6.0.8.jar` (`ergo@c1a69f65`, `sigma-state 6.0.7`, epoch `#1,934,336`), `sigma-rust@e8689340`, NIST ACVP `c719d09b` (`112/112`), `a-shannon/ergo-quantum-vault` `main @ 8abce8cdf10d` (consolidated Waves 1-5; PR `#16` merged), Lean `4.24.0` (`250` audited entries).");
+    md.push("");
+    md.push("## Six-Line Maintainer Reply");
+    md.push("");
+    md.push("```text");
+    for (var r = 0; r < recLines.length; r++) md.push(recLines[r]);
+    md.push("```");
+    md.push("");
+    md.push("## Decision Matrix");
+    md.push("");
+    md.push("| ID | Selected Option | Fork Class | One-Way? |");
+    md.push("| :---: | :--- | :--- | :---: |");
+    var picks = [
+      { id: "P1", opt: p1, active: true },
+      { id: "P2", opt: p2, active: true },
+      { id: "P3", opt: p3, active: true },
+      { id: "P4", opt: p4, active: true },
+      { id: "P5", opt: p5, active: true },
+      { id: "P6", opt: p6, active: p4Active }
+    ];
+    for (var i = 0; i < picks.length; i++) {
+      var pk = picks[i];
+      var fcText = !pk.active ? "Dormant (P4 deferred)" : (pk.opt.forkClass === "zero" ? "Zero fork" : (pk.opt.forkClass === "soft" ? "Soft fork" : (pk.opt.forkClass === "hard" ? "Hard fork" : "None / Deferred")));
+      var owText = !pk.active ? "N/A" : (pk.opt.reversible ? "No" : "Yes");
+      md.push("| **" + pk.id + "** | " + pk.opt.shortLabel + " | " + fcText + " | " + owText + " |");
+    }
+    md.push("");
+    md.push("## Key Coupled Warnings & Gates");
+    md.push("");
+    for (var w = 0; w < warnings.length; w++) {
+      md.push("- **[" + warnings[w].sev.toUpperCase() + "] " + warnings[w].title + ":** " + warnings[w].body);
+    }
+    md.push("");
+    md.push("## Triggered Execution Kits & Public Reference Repo");
+    md.push("");
+    for (var ak = 0; ak < activeKitsList.length; ak++) {
+      md.push("- " + activeKitsList[ak]);
+    }
+    md.push("");
+    md.push("## Ordered Day-1 Actions");
+    md.push("");
+    for (var a = 0; a < actions.length; a++) {
+      md.push((a + 1) + ". " + actions[a]);
+    }
+
+    var jsonObj = {
+      schema: "ergo-pq-maintainer-decision-record/v1",
+      scenario: detectActivePreset() === "custom" ? "custom" : detectActivePreset(),
+      reviewer: state.reviewer.trim() || null,
+      notes: state.notes.trim() || null,
+      consensusImpact: {
+        classification: overallFork,
+        summary: impactTitle,
+        forkDirectionNote: "v4-only var(126) is soft fork; rule 119 64-bit widening is hard fork (45,209/200,000 new-only, 0 old-only); 0xBA/0xBB activation direction depends on prior validation settings (#1002 unchecked vs reject) and block-version activation."
+      },
+      referencePins: {
+        ergoNodeJar: "ergo-6.0.8.jar (ergo@c1a69f65, sigma-state 6.0.7)",
+        epoch: 1934336,
+        sigmaRustOracle: "e8689340",
+        nistAcvpCommit: "c719d09b",
+        referenceRepoPin: "main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged; full SHA 8abce8cdf10df52f8a4b43f1589aae29ff8853c1)",
+        lean4AuditedEntries: { total: 250, main: 202, wave6: 48 }
+      },
+      decisions: {
+        P1: { optionId: state.P1, label: p1.shortLabel, forkClass: p1.forkClass, recommended: p1.recommended },
+        P2: { optionId: state.P2, label: p2.shortLabel, forkClass: p2.forkClass, recommended: p2.recommended },
+        P3: { optionId: state.P3, label: p3.shortLabel, forkClass: p3.forkClass, recommended: p3.recommended },
+        P4: { optionId: state.P4, label: p4.shortLabel, forkClass: p4.forkClass, recommended: p4.recommended },
+        P5: { optionId: state.P5, label: p5.shortLabel, forkClass: p5.forkClass, recommended: p5.recommended },
+        P6: { optionId: state.P6, label: p6.shortLabel, forkClass: p4Active ? p6.forkClass : "dormant", active: p4Active, recommended: p6.recommended }
+      },
+      warnings: warnings.map(function (item) {
+        return { severity: item.sev, title: item.title, detail: item.body };
+      }),
+      triggeredKits: kits.filter(function (kt) { return kt.active; }).map(function (kt) {
+        return { id: kt.id, name: kt.name, scope: kt.why };
+      }),
+      nextActions: actions
+    };
+
+    return {
+      overallFork: overallFork,
+      impactTitle: impactTitle,
+      impactDesc: impactDesc,
+      timelines: timelines,
+      kpis: kpis,
+      warnings: warnings,
+      kits: kits,
+      actions: actions,
+      p4Active: p4Active,
+      markdown: md.join("\n"),
+      json: JSON.stringify(jsonObj, null, 2)
+    };
+  }
+
+  function renderQuickNav() {
+    var nav = document.getElementById("quick-nav");
+    var html = '<span class="qnav-label">Jump to:</span>';
+    for (var i = 0; i < DECISIONS.length; i++) {
+      var d = DECISIONS[i];
+      var opt = getOption(d.id, state[d.id]);
+      var fc = (d.id === "P6" && state.P4 === "defer") ? "none" : opt.forkClass;
+      html += '<a class="qnav-pill" href="#card-' + d.id + '"><span class="qdot ' + forkDotClass(fc) + '"></span>' + d.id + '</a>';
+    }
+    html += '<a class="qnav-pill" href="#reference-panel">Benchmarks &amp; Rent Calc</a>';
+    html += '<a class="qnav-pill" href="#export-section">Decision Record</a>';
+    nav.innerHTML = html;
+  }
+
+  function renderDecisions() {
+    var container = document.getElementById("decisions-container");
+    var html = "";
+    var p4Active = state.P4 !== "defer";
+
+    for (var i = 0; i < DECISIONS.length; i++) {
+      var d = DECISIONS[i];
+      var selOpt = getOption(d.id, state[d.id]);
+      var effFork = (d.id === "P6" && !p4Active) ? "none" : selOpt.forkClass;
+      var cardCls = "decision-card" + (effFork === "hard" ? " is-hard" : "");
+
+      html += '<article class="' + cardCls + '" id="card-' + d.id + '">';
+      html += '<div class="decision-card-head">';
+      html += '  <div class="decision-id-group">';
+      html += '    <span class="decision-id">' + d.id + '</span>';
+      html += '    <div>';
+      html += '      <h2 class="decision-title">' + escHtml(d.title) + '</h2>';
+      html += '      <div class="decision-crosswalk">' + escHtml(d.crosswalk) + '</div>';
+      html += '    </div>';
+      html += '  </div>';
+      html += '  <div class="decision-meta">';
+      html += forkBadgeHtml(effFork);
+      if (d.id === "P6" && !p4Active) {
+        html += '<span class="badge badge-muted">Inactive (P4 Deferred)</span>';
+      } else {
+        html += selOpt.reversible
+          ? '<span class="badge badge-slate">Reversible</span>'
+          : '<span class="badge badge-soft">One-Way Once Active</span>';
+      }
+      html += '  </div>';
+      html += '</div>';
+
+      html += '<div class="decision-body">';
+      html += '<p class="decision-question">' + escHtml(d.question) + '</p>';
+
+      if (d.id === "P6" && !p4Active) {
+        html += '<div class="dormant-banner"><strong>Note:</strong> P4 (Layer 1 dormant registry) is currently deferred. Your P6 governance selection is preserved as staged preference and does not trigger a consensus fork until P4 is selected.</div>';
+      }
+
+      html += '<div class="options-list" role="radiogroup" aria-label="Options for ' + d.id + '">';
+      for (var j = 0; j < d.options.length; j++) {
+        var o = d.options[j];
+        var isSel = state[d.id] === o.id;
+        var optCls = "opt-label";
+        if (isSel) {
+          optCls += " selected";
+          if (o.recommended) optCls += " opt-rec";
+          else if (o.forkClass === "hard") optCls += " opt-hard";
+          else if (o.forkClass === "soft") optCls += " opt-soft";
+        }
+        html += '<label class="' + optCls + '">';
+        html += '  <input type="radio" name="decision-' + d.id + '" value="' + o.id + '" data-dec="' + d.id + '"' + (isSel ? " checked" : "") + '>';
+        html += '  <div>';
+        html += '    <div class="opt-head">';
+        html += '      <span class="opt-title">' + escHtml(o.shortLabel) + '</span>';
+        html += '      <span class="opt-tags">';
+        if (o.recommended) html += '<span class="badge badge-rec">Recommended</span>';
+        html += forkBadgeHtml(o.forkClass);
+        html += '      </span>';
+        html += '    </div>';
+        html += '    <div class="opt-summary">' + escHtml(o.summary) + '</div>';
+        html += '  </div>';
+        html += '</label>';
+      }
+      html += '</div>';
+
+      html += '<div class="callout-grid">';
+      html += '  <div class="callout callout-rec"><span class="callout-title">Recommended Option &amp; Why</span>' + escHtml(d.recWhy) + '</div>';
+      html += '  <div class="callout callout-risk"><span class="callout-title">Trade-Offs &amp; Risk if Deferred</span>' + escHtml(d.riskIfDeferred) + '</div>';
+      html += '</div>';
+
+      html += '<div class="evidence-bar"><strong>Evidence Anchor:</strong> ' + escHtml(d.evidence) + '</div>';
+      html += '</div>';
+      html += '</article>';
+    }
+
+    container.innerHTML = html;
+  }
+
+  function renderSummary() {
+    var res = computeAssessment();
+    var activePreset = detectActivePreset();
+
+    // Update Preset Buttons
+    var presetBtns = document.querySelectorAll(".preset-btn");
+    for (var i = 0; i < presetBtns.length; i++) {
+      var pid = presetBtns[i].getAttribute("data-preset");
+      if (pid === activePreset) presetBtns[i].classList.add("active");
+      else presetBtns[i].classList.remove("active");
+    }
+
+    var badge = document.getElementById("summary-preset-badge");
+    if (activePreset === "custom") {
+      badge.className = "badge badge-slate";
+      badge.textContent = "Custom Selection";
+    } else if (activePreset === "zerofork") {
+      badge.className = "badge badge-zero";
+      badge.textContent = PRESETS[activePreset].label;
+    } else if (activePreset === "fullhardening") {
+      badge.className = "badge badge-soft";
+      badge.textContent = PRESETS[activePreset].label;
+    } else {
+      badge.className = "badge badge-rec";
+      badge.textContent = PRESETS[activePreset].label;
+    }
+
+    // Impact Banner
+    var banner = document.getElementById("impact-banner");
+    banner.className = "impact-banner" + (res.overallFork === "soft" ? " impact-soft" : (res.overallFork === "hard" ? " impact-hard" : ""));
+    banner.innerHTML = '<div class="impact-label">' + escHtml(res.impactTitle) + '</div><div class="impact-desc">' + escHtml(res.impactDesc) + '</div>';
+
+    // Timelines
+    var tRow = document.getElementById("timeline-row");
+    var tHtml = "";
+    for (var t = 0; t < res.timelines.length; t++) {
+      tHtml += '<div class="timeline-box"><div class="t-k">' + escHtml(res.timelines[t].k) + '</div><div class="t-v">' + escHtml(res.timelines[t].v) + '</div><div class="t-s">' + escHtml(res.timelines[t].s) + '</div></div>';
+    }
+    tRow.innerHTML = tHtml;
+
+    // KPIs
+    var kpiEl = document.getElementById("kpi-grid");
+    var kHtml = "";
+    for (var k = 0; k < res.kpis.length; k++) {
+      var item = res.kpis[k];
+      kHtml += '<div class="kpi-tile ' + item.cls + '"><div class="kpi-label">' + escHtml(item.label) + '</div><div class="kpi-val">' + escHtml(item.val) + '</div><div class="kpi-sub">' + escHtml(item.sub) + '</div></div>';
+    }
+    kpiEl.innerHTML = kHtml;
+
+    // Warnings
+    var wCount = document.getElementById("warnings-count");
+    var critCount = 0;
+    for (var c = 0; c < res.warnings.length; c++) {
+      if (res.warnings[c].sev === "critical") critCount++;
+    }
+    wCount.className = "badge " + (critCount > 0 ? "badge-hard" : "badge-soft");
+    wCount.textContent = res.warnings.length + (res.warnings.length === 1 ? " note" : " notes") + (critCount > 0 ? " (" + critCount + " high-risk)" : "");
+
+    var wEl = document.getElementById("warnings-list");
+    var wHtml = "";
+    for (var w = 0; w < res.warnings.length; w++) {
+      var wi = res.warnings[w];
+      var tag = wi.sev === "critical" ? "HIGH RISK" : (wi.sev === "warn" ? "GATE / CAVEAT" : "NOTE");
+      wHtml += '<div class="warn-item sev-' + wi.sev + '"><div class="warn-head"><span class="badge ' + (wi.sev === "critical" ? "badge-hard" : (wi.sev === "warn" ? "badge-soft" : "badge-slate")) + '">' + tag + '</span>' + escHtml(wi.title) + '</div><div>' + escHtml(wi.body) + '</div></div>';
+    }
+    wEl.innerHTML = wHtml;
+
+    // Kits
+    var kitsEl = document.getElementById("kits-list");
+    var ktHtml = "";
+    for (var m = 0; m < res.kits.length; m++) {
+      var kt = res.kits[m];
+      ktHtml += '<div class="kit-row ' + (kt.active ? "kit-active" : "kit-inactive") + '">';
+      ktHtml += '<div><div class="kit-name">' + escHtml(kt.id) + ': ' + escHtml(kt.name) + '</div><div class="kit-detail">' + escHtml(kt.why) + '</div></div>';
+      ktHtml += kt.active ? '<span class="badge badge-zero">Triggered</span>' : '<span class="badge badge-muted">Inactive</span>';
+      ktHtml += '</div>';
+    }
+    kitsEl.innerHTML = ktHtml;
+
+    // Actions
+    var actEl = document.getElementById("action-list");
+    var aHtml = "";
+    for (var a = 0; a < res.actions.length; a++) {
+      aHtml += "<li>" + escHtml(res.actions[a]) + "</li>";
+    }
+    actEl.innerHTML = aHtml;
+
+    // Export Preview
+    var pre = document.getElementById("export-preview");
+    pre.textContent = state.exportTab === "json" ? res.json : res.markdown;
+
+    renderQuickNav();
+  }
+
+  function renderRentCalculatorOutput() {
+    var out = document.getElementById("rent-calc-out");
+    if (!out) return;
+    var s0 = parseInt(state.calcSize, 10);
+    if (isNaN(s0) || s0 < 40) s0 = 40;
+    if (s0 > 4096) s0 = 4096;
+    var F = parseInt(state.calcFactor, 10);
+    var m = 360;
+    var s1 = state.calcEra === "pre" ? s0 + 1 : s0;
+    var s2 = s1;
+
+    var fee1Exact = F * s0;
+    var fee2Exact = F * s1;
+    var twoCycleFloor = fee1Exact + fee2Exact + m * s2;
+    var cliff = F === 2500000 ? 858 : 1717;
+    var maxInt32 = 2147483647;
+    var wrap32 = function (prod) {
+      var mod = 4294967296;
+      var rem = prod % mod;
+      return rem > maxInt32 ? rem - mod : rem;
+    };
+    var w1 = wrap32(fee1Exact);
+    var w2 = wrap32(fee2Exact);
+    var safe1 = fee1Exact <= maxInt32;
+    var safe2 = fee2Exact <= maxInt32;
+
+    var statusHtml = "";
+    if (safe1 && safe2) {
+      statusHtml = '<span class="badge badge-zero">SAFE BOTH CYCLES</span> Margin vs ' + fmtInt(cliff) + ' B cliff after VLQ recreation: <strong>+' + fmtInt(cliff - s1) + ' B</strong>.';
+    } else if (safe1 && !safe2) {
+      statusHtml = '<span class="badge badge-hard">CROSSES CLIFF AT 2^21!</span> Cycle 1 (' + fmtInt(s0) + ' B) is exact, but VLQ +1 B recreation (' + fmtInt(s1) + ' B) wraps Int32 to <code>' + fmtInt(w2) + '</code> nERG on unfixed 6.0.8!';
+    } else {
+      statusHtml = '<span class="badge badge-hard">OVERFLOWS INT32 ON 6.0.8</span> Exact Cycle 1 fee <code>' + fmtInt(fee1Exact) + '</code> wraps to <code>' + fmtInt(w1) + '</code> nERG (Cycle 2 at ' + fmtInt(s1) + ' B wraps to <code>' + fmtInt(w2) + '</code>). Requires P2 v4-only <code>var(126)</code> or PR #2438 HF.';
+    }
+
+    var ergStr = (twoCycleFloor / 1000000000).toFixed(6);
+    out.innerHTML =
+      '<div>' + statusHtml + '</div>' +
+      '<div style="margin-top:5px;">' +
+      '<strong>Sizes:</strong> <code>s0=' + fmtInt(s0) + ' B</code> -> <code>s1=' + fmtInt(s1) + ' B</code> -> <code>s2=' + fmtInt(s2) + ' B</code> | ' +
+      '<strong>Inclusive Two-Cycle Floor (<code>F*s0 + F*s1 + m*s2</code>, m=360):</strong> <code>' + fmtInt(twoCycleFloor) + '</code> nERG (<strong>' + ergStr + ' ERG</strong>).' +
+      '</div>' +
+      '<div style="margin-top:3px;color:var(--muted);font-size:11.2px;">Exact Cycle 1 fee: ' + fmtInt(fee1Exact) + ' nERG; Cycle 2 fee: ' + fmtInt(fee2Exact) + ' nERG; final dust: ' + fmtInt(m * s2) + ' nERG. Re-serialize each successor if value or output index crosses VLQ width boundaries (16,384; 2,097,152; 268,435,456 nERG; index 127->128).</div>';
+  }
+
+  function renderReferenceTab() {
+    var box = document.getElementById("ref-tab-content");
+    var tabs = document.querySelectorAll("[data-reftab]");
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].getAttribute("data-reftab") === state.refTab) tabs[i].classList.add("active");
+      else tabs[i].classList.remove("active");
+    }
+
+    if (state.refTab === "capacity") {
+      var h = '<p style="margin:0 0 8px;font-size:12px;color:var(--slate);">Real <code>CandidateGenerator</code> block assembly on unmodified <code>ergo-6.0.8.jar</code> (epoch <code>#1,934,336</code>: <code>maxBlockCost = 8,001,091</code>, <code>maxBlockSize = 1,271,009 B</code>, <code>collectEmission = 14,059</code>, <code>collectFees = 10,298 + 2,496 * N</code>). *Paired 16-msg mean for SLH-DSA; Layer 2 rows are projected / spec-modeled per Kit 06.</p>';
+      h += '<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Profile</th><th>Track</th><th class="num">Wire</th><th class="num">Tx Cost</th><th class="num">500k Res</th><th class="num">0 Res</th><th>Share vs 470 P2PK &amp; Binding Limit</th></tr></thead><tbody>';
+      for (var r = 0; r < CAPACITY_ROWS.length; r++) {
+        var row = CAPACITY_ROWS[r];
+        var pct = Math.min(100, Math.round((row.tx500 / 470) * 1000) / 10);
+        h += '<tr' + (row.hl ? ' class="row-highlight"' : '') + '>';
+        h += '<td>' + escHtml(row.name) + '</td>';
+        h += '<td><span class="badge badge-slate">' + escHtml(row.layer) + '</span></td>';
+        h += '<td class="num">' + escHtml(row.wire) + '</td>';
+        h += '<td class="num">' + escHtml(row.cost) + '</td>';
+        h += '<td class="num"><strong>' + row.tx500 + '</strong></td>';
+        h += '<td class="num">' + escHtml(row.tx0) + '</td>';
+        h += '<td><div>' + pct + '% | ' + escHtml(row.bound) + '</div><div class="bar-track"><div class="bar-fill ' + row.barCls + '" style="width:' + pct + '%;"></div></div></td>';
+        h += '</tr>';
+      }
+      h += '</tbody></table></div>';
+      box.innerHTML = h;
+    } else if (state.refTab === "rent") {
+      var hr = '<p style="margin:0 0 8px;font-size:12px;color:var(--slate);"><code>ergo#2251</code> signed 32-bit storage-rent cliffs (<code>1,717 -> 1,718 B</code> at <code>1,250,000</code>; <code>858 -> 859 B</code> at <code>2,500,000</code>) and <code>PQ-Singleton-C</code> DeFi resting box census. Seeded <code>200,000</code>-case JVM differential: <code>88,409</code> overflowing, <code>95,064</code> both-valid, <code>59,727</code> both-invalid, <strong><code>45,209</code> new-only valid</strong> (16,737 sweeps + 28,472 recreations), <strong><code>0</code> old-only valid</strong>.</p>';
+      hr += '<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Box / Threshold Profile</th><th class="num">Bytes</th><th class="num">EC at Rest</th><th>Position vs 1,718 B Scale &amp; Margin Note</th></tr></thead><tbody>';
+      for (var b = 0; b < BOX_RULER_ROWS.length; b++) {
+        var br = BOX_RULER_ROWS[b];
+        var wPct = Math.min(100, Math.round((br.bytes / 1800) * 1000) / 10);
+        hr += '<tr>';
+        hr += '<td>' + escHtml(br.name) + '</td>';
+        hr += '<td class="num"><strong>' + fmtInt(br.bytes) + ' B</strong></td>';
+        hr += '<td class="num">' + escHtml(br.ec) + '</td>';
+        hr += '<td><div>' + escHtml(br.note) + '</div><div class="bar-track"><div class="bar-fill ' + br.cls + '" style="width:' + wPct + '%;"></div></div></td>';
+        hr += '</tr>';
+      }
+      hr += '</tbody></table></div>';
+
+      hr += '<div class="calc-box">';
+      hr += '<div style="font-size:12px;font-weight:700;color:var(--navy);">Interactive Two-Cycle Storage-Rent Floor &amp; 2^21 VLQ Cliff Checker</div>';
+      hr += '<div class="calc-grid">';
+      hr += '  <div><label for="calc-size" style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px;">Initial Serialized Box Size s0 (40..4,096 B)</label><input type="number" id="calc-size" min="40" max="4096" value="' + state.calcSize + '"></div>';
+      hr += '  <div><label for="calc-era" style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px;">Creation Height vs 2^21 (2,097,152)</label><select id="calc-era"><option value="pre"' + (state.calcEra === "pre" ? " selected" : "") + '>Below 2^21 (+1 B VLQ on Cycle 1)</option><option value="post"' + (state.calcEra === "post" ? " selected" : "") + '>At/Above 2^21 (0 B height growth)</option></select></div>';
+      hr += '  <div><label for="calc-factor" style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px;">storageFeeFactor (nanoERG/B)</label><select id="calc-factor"><option value="2500000"' + (state.calcFactor === 2500000 ? " selected" : "") + '>2,500,000 (Governance Ceiling)</option><option value="1250000"' + (state.calcFactor === 1250000 ? " selected" : "") + '>1,250,000 (Current Mainnet)</option></select></div>';
+      hr += '</div>';
+      hr += '<div class="calc-out" id="rent-calc-out"></div>';
+      hr += '</div>';
+      box.innerHTML = hr;
+      renderRentCalculatorOutput();
+    } else {
+      var hg = '<div style="display:grid;grid-template-columns:1fr;gap:12px;">';
+      hg += '<div><div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:4px;">1. Empirical reg01 AVL+ Saturation (ergo-6.0.8.jar BatchAVLProver, 13,872/13,872 proofs, 24,576 B L1 Cap)</div>';
+      hg += '<div class="data-table-wrap"><table class="data-table"><thead><tr><th class="num">Entries</th><th class="num">Height</th><th class="num">Framed Bytes (W=64)</th><th class="num">W_max (0 Markers)</th><th class="num">W_max (1,000 0x05)</th><th class="num">W_max (26,560 0x05)</th></tr></thead><tbody>';
+      hg += '<tr><td class="num">1,000</td><td class="num">12</td><td class="num">15,288 B</td><td class="num">64 (cap 133)</td><td class="num">56</td><td class="num">37</td></tr>';
+      hg += '<tr><td class="num">10,000</td><td class="num">16</td><td class="num">24,306 B</td><td class="num">64 (cap 65)</td><td class="num">40</td><td class="num">30</td></tr>';
+      hg += '<tr><td class="num">25,000</td><td class="num">18</td><td class="num">26,503 B (breach at 13,520)</td><td class="num">58</td><td class="num">36</td><td class="num">28</td></tr>';
+      hg += '<tr><td class="num">100,000</td><td class="num">20</td><td class="num">30,345 B</td><td class="num">49 (47..50)</td><td class="num">34</td><td class="num">26</td></tr>';
+      hg += '<tr class="row-highlight"><td class="num"><strong>145,091</strong></td><td class="num">20</td><td class="num"><strong>32,916 B (&gt; 32,768 B Ext cap!)</strong></td><td class="num"><strong>46 (45..48)</strong></td><td class="num"><strong>31</strong></td><td class="num"><strong>24</strong></td></tr>';
+      hg += '</tbody></table></div></div>';
+
+      hg += '<div><div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:4px;">2. P6 Emergency Governance Comparison (Observed Top-2 Share Near #1,939,760: 623 = 60.84%, 667 = 65.14%)</div>';
+      hg += '<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Policy</th><th>Arm</th><th>Duration / Cooldown</th><th>Disarm / Override</th><th>Behavior Under 61%-65% Coalition</th></tr></thead><tbody>';
+      hg += '<tr><td><strong>A</strong> (Rev 5)</td><td>513/1,024</td><td>Permanent</td><td>&gt;= 29,492/32,768 (&gt; 90%, 91.0 d)</td><td>Arms alone; &gt;= 3,277 withheld (&gt; 10%) vetoes disarm</td></tr>';
+      hg += '<tr><td><strong>B</strong> (Sym 75%)</td><td>768/1,024</td><td>Permanent</td><td>12,288/16,384 (75%, 22.76 d)</td><td>Crisis latency; &gt;= 4,097 withheld (&gt; 25%) vetoes disarm</td></tr>';
+      hg += '<tr><td><strong>C1 / C2</strong></td><td>615/1,024</td><td>C1: uncapped; C2: 3-cap no reset</td><td>Expiry / Cap</td><td>C1: 100% indefinite duty; C2: permanent brick after 3 false alarms</td></tr>';
+      hg += '<tr class="row-highlight"><td><strong>C3 (Rec.)</strong></td><td><strong>615/1,024</strong></td><td><strong>&lt;= 3 x 10,240 blks + 30,720 cooldown</strong></td><td><strong>768/1,024 (75%) override; reset on cooldown</strong></td><td><strong>Provisional duty &lt;= 239/488 (48.9754% &lt; 50%) under per-epoch &lt;= 767</strong></td></tr>';
+      hg += '</tbody></table></div></div>';
+
+      hg += '<div class="fork-note" style="margin:0;"><strong>Disjoint Opcode Registry &amp; Cumulative #1002:</strong> <code>0xB9</code> (newOpCode 73, Layer 3 EIP-0045), <code>0xBA</code> (newOpCode 74, Layer 2 VerifySlhDsaSha2_128s, 50,008 JIT = 5,000 block cost), <code>0xBB</code> (newOpCode 75, Layer 2 expression-only ProveSlhDsa), optional <code>0xBC</code> (newOpCode 76, SigHashNoExt). Every #1002 ChangedRule update MUST be cumulative so later activations never revoke earlier opcodes. Doubling <code>maxBlockCost</code> (8,001,091 -> 16,056,250) requires <strong>70</strong> approved increases (&gt;= 71,680 blocks, ~99.56 d).</div>';
+      hg += '</div>';
+      box.innerHTML = hg;
+    }
+  }
+
+  function showToast(msg, isWarn) {
+    var toast = document.getElementById("copy-toast");
+    toast.style.color = isWarn ? "var(--amber)" : "var(--teal)";
+    toast.textContent = msg;
+    window.clearTimeout(showToast._t);
+    showToast._t = window.setTimeout(function () {
+      toast.textContent = "";
+    }, 3600);
+  }
+
+  function copyText(text, label) {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () {
+        showToast("Copied " + label + " to clipboard.", false);
+      }, function () {
+        fallbackCopy(text, label);
+      });
+    } else {
+      fallbackCopy(text, label);
+    }
+  }
+
+  function fallbackCopy(text, label) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    ta.style.top = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    var ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    if (ok) {
+      showToast("Copied " + label + " to clipboard.", false);
+    } else {
+      var pre = document.getElementById("export-preview");
+      if (window.getSelection && document.createRange) {
+        var range = document.createRange();
+        range.selectNodeContents(pre);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      showToast("Clipboard blocked by browser local-file policy; preview selected for Ctrl+C.", true);
+    }
+  }
+
+  function applyPreset(presetKey) {
+    var p = PRESETS[presetKey];
+    if (!p) return;
+    state.P1 = p.P1;
+    state.P2 = p.P2;
+    state.P3 = p.P3;
+    state.P4 = p.P4;
+    state.P5 = p.P5;
+    state.P6 = p.P6;
+    renderDecisions();
+    renderSummary();
+  }
+
+  function bindEvents() {
+    document.getElementById("presets-grid").addEventListener("click", function (ev) {
+      var btn = ev.target.closest(".preset-btn");
+      if (!btn) return;
+      applyPreset(btn.getAttribute("data-preset"));
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", function () {
+      state.reviewer = "";
+      state.notes = "";
+      document.getElementById("inp-reviewer").value = "";
+      document.getElementById("inp-notes").value = "";
+      applyPreset("recommended");
+      showToast("Reset to Recommended Balanced Path.", false);
+    });
+
+    document.getElementById("btn-print").addEventListener("click", function () {
+      window.print();
+    });
+
+    document.getElementById("decisions-container").addEventListener("change", function (ev) {
+      var el = ev.target;
+      if (el && el.type === "radio" && el.getAttribute("data-dec")) {
+        var decId = el.getAttribute("data-dec");
+        state[decId] = el.value;
+        renderDecisions();
+        renderSummary();
+      }
+    });
+
+    document.getElementById("inp-reviewer").addEventListener("input", function (ev) {
+      state.reviewer = ev.target.value;
+      renderSummary();
+    });
+
+    document.getElementById("inp-notes").addEventListener("input", function (ev) {
+      state.notes = ev.target.value;
+      renderSummary();
+    });
+
+    document.getElementById("export-section").addEventListener("click", function (ev) {
+      var tabBtn = ev.target.closest("[data-exporttab]");
+      if (tabBtn) {
+        state.exportTab = tabBtn.getAttribute("data-exporttab");
+        var allTabs = document.querySelectorAll("[data-exporttab]");
+        for (var i = 0; i < allTabs.length; i++) {
+          if (allTabs[i] === tabBtn) allTabs[i].classList.add("active");
+          else allTabs[i].classList.remove("active");
+        }
+        renderSummary();
+      }
+    });
+
+    document.getElementById("btn-copy-md").addEventListener("click", function () {
+      var res = computeAssessment();
+      state.exportTab = "markdown";
+      var allTabs = document.querySelectorAll("[data-exporttab]");
+      for (var i = 0; i < allTabs.length; i++) {
+        allTabs[i].classList.toggle("active", allTabs[i].getAttribute("data-exporttab") === "markdown");
+      }
+      renderSummary();
+      copyText(res.markdown, "Markdown Decision Record");
+    });
+
+    document.getElementById("btn-copy-json").addEventListener("click", function () {
+      var res = computeAssessment();
+      state.exportTab = "json";
+      var allTabs = document.querySelectorAll("[data-exporttab]");
+      for (var i = 0; i < allTabs.length; i++) {
+        allTabs[i].classList.toggle("active", allTabs[i].getAttribute("data-exporttab") === "json");
+      }
+      renderSummary();
+      copyText(res.json, "JSON Decision Record");
+    });
+
+    document.getElementById("btn-download").addEventListener("click", function () {
+      var res = computeAssessment();
+      var isJson = state.exportTab === "json";
+      var content = isJson ? res.json : res.markdown;
+      var filename = isJson ? "ergo-pq-decision-record.json" : "ergo-pq-decision-record.md";
+      var mime = isJson ? "application/json;charset=utf-8" : "text/markdown;charset=utf-8";
+      var blob = new Blob([content], { type: mime });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      showToast("Downloaded " + filename + ".", false);
+    });
+
+    document.getElementById("reference-panel").addEventListener("click", function (ev) {
+      var tabBtn = ev.target.closest("[data-reftab]");
+      if (tabBtn) {
+        state.refTab = tabBtn.getAttribute("data-reftab");
+        renderReferenceTab();
+      }
+    });
+
+    document.getElementById("reference-panel").addEventListener("input", function (ev) {
+      var id = ev.target.id;
+      if (id === "calc-size") {
+        state.calcSize = ev.target.value;
+        renderRentCalculatorOutput();
+      } else if (id === "calc-era") {
+        state.calcEra = ev.target.value;
+        renderRentCalculatorOutput();
+      } else if (id === "calc-factor") {
+        state.calcFactor = parseInt(ev.target.value, 10);
+        renderRentCalculatorOutput();
+      }
+    });
+
+    document.getElementById("reference-panel").addEventListener("change", function (ev) {
+      var id = ev.target.id;
+      if (id === "calc-era") {
+        state.calcEra = ev.target.value;
+        renderRentCalculatorOutput();
+      } else if (id === "calc-factor") {
+        state.calcFactor = parseInt(ev.target.value, 10);
+        renderRentCalculatorOutput();
+      }
+    });
+  }
+
+  renderDecisions();
+  renderSummary();
+  renderReferenceTab();
+  bindEvents();
+})();
+</script>
+</body>
+</html>

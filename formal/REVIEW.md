@@ -73,8 +73,8 @@ Check the wire sizes and transaction costs in block cost units against these inp
 | Native fallback | 8,106 B = 7,856 B SLH-DSA-SHA2-128s + 250 B Layer 2 one-input, two-output overhead. The [`0xBA` projection](../docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md) gives 18,036 block cost units = 13,003 base + 5,033 for the full custody script. |
 | Hypothetical compact fallback | 3,020 B = 2,754 B signature + 266 B conservative overhead, 16 B more than for `0xBA`. Keep the charge at 18,036 for both this size and 3,004 B = 2,754 + 250. |
 
-For a 32 B digest, `0xBA` alone costs 50,008 JIT units, or 5,001 block cost
-units rounded to the nearest unit (10 JIT units per block cost unit). The
+For a 32 B digest, `0xBA` alone costs 50,008 JIT units, or 5,000 block cost
+units under `JitCost.toBlockCost` integer division (`value / 10`). The
 5,033 block cost units for the script already include the opcode.
 
 Start with the [mainnet parameters and assembly replay](../scripts/ergo-pq-migration-simulator.mjs)

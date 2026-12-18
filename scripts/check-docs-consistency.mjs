@@ -1174,7 +1174,7 @@ const wave4Anchors = [
     required: [
       "| **`W_1shot-C` (`528 B` Blake2b `S=320`, `138 B` P2MR L0)** | `181 B` | **`1,365 B`** | **`19,866`** |",
       "with `1,365 B` P2MR fast spends the first difference appears at `119` fallbacks (`343` vs `344` tx/blk)",
-      "(a) equal per-tx verification cost (`18,036` block cost units, the projected `0xBA` cost; the `0xBA` opcode alone is `50,008` JIT units = `5,001` block cost units",
+      "(a) equal per-tx verification cost (`18,036` block cost units, the projected `0xBA` cost; the `0xBA` opcode alone is `50,008` JIT units = `5,000` block cost units",
       "| Resting Box | Tx Wire | `6.0.8` Block Cost |",
       "the Wave 5 Zero-Copy verifiers for the same keys reach `350-407` tx/blk",
       "(b) the native `0xBA` soft-fork fallback, NOT the zero-fork Leaf 1 (`9,499 B`",
@@ -1182,7 +1182,7 @@ const wave4Anchors = [
       "prioritize finalized NIST FIPS 205 `0xBA`/`0xBB` alongside the zero-fork `W_1shot-C`/`W_Kshot-C` references once externally audited",
       "about 2.6 ZEC at activation",
     ],
-    forbidden: ["**zero bits** of EU-CMA/QROM loss", "`342` vs `344`", "already delivering", "production-viable", "ship finalized NIST", "~2.64 ZEC"],
+    forbidden: ["**zero bits** of EU-CMA/QROM loss", "`342` vs `344`", "already delivering", "production-viable", "ship finalized NIST", "~2.64 ZEC", "`5,001` block cost units"],
   },
   {
     wave: 4,
@@ -1378,11 +1378,11 @@ const wave5Anchors = [
       "size-capped `k_max = 125` (`138/125` on the J1/J2 cost/size convention)",
       "draft PR `#2438` at `08dccb48` predates v6.0.8's `StorageRentClaimBuilder`",
       "designed to close the `3` demonstrated Pure Mode `0` `M1` `tx.id` vectors (`28/28`) for spends adopting its proposed digest, context and canonical-proof rules",
-      "the native `0xBA` opcode alone is `50,008` JIT units = `5,001` block cost units",
+      "the native `0xBA` opcode alone is `50,008` JIT units = `5,000` block cost units",
       "`48-bit` d14 `448 B` sig: `2,514 B` / `17,180` cost; `64-bit` d14 `576 B` sig: `2,633 B` / `17,902`",
       "(`~40-70s`, prints pasteable",
     ],
-    forbidden: ["custody closing `M1`", "also misses `StorageRentClaimBuilder.scala:141`", "`k_max = 125/125`", "zero upstream node/interpreter PRs opened", "(`~40s`", "Under 1 Minute Node Check"],
+    forbidden: ["custody closing `M1`", "also misses `StorageRentClaimBuilder.scala:141`", "`k_max = 125/125`", "zero upstream node/interpreter PRs opened", "(`~40s`", "Under 1 Minute Node Check", "`5,001` block cost units"],
   },
   {
     wave: 5,

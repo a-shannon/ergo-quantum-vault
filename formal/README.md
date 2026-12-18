@@ -145,9 +145,9 @@ through the shares below. Two assumptions determine that result.
 | Native `0xBA` fallback | 8,106 B = 7,856 B SLH-DSA-SHA2-128s + 250 B for one input and two outputs | The [Layer 2 projection](../docs/DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md) gives 18,036 block cost units = 13,003 base + 5,033 for the full custody script. |
 | Hypothetical compact fallback | 3,020 B = 2,754 B signature + 266 B conservative overhead | 18,036 by assumption, to isolate the effect of size. |
 
-For a 32 B digest, the `0xBA` opcode alone costs 50,008 JIT units. At
-10 JIT units per block cost unit, that rounds to 5,001 block cost units.
-The 5,033 figure includes the rest of the script.
+For a 32 B digest, the `0xBA` opcode alone costs 50,008 JIT units. Under
+`JitCost.toBlockCost` (`value / 10` integer division), that converts to
+5,000 block cost units. The 5,033 figure includes the rest of the script.
 
 The compact estimate allows 16 B more overhead than `0xBA`. Both Lean proofs
 also check 3,004 B = 2,754 + 250. Both compact sizes stay strictly cost-bound

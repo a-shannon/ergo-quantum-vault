@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ergo Post-Quantum Migration Simulator (Mainnet Census #1,931,740)</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121a30;
+      --border: #253358;
+      --text: #e6edf7;
+      --muted: #9eb0cf;
+      --accent: #4cc9f0;
+      --ok: #38d39f;
+      --warn: #f6bd60;
+      --danger: #f28482;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 18px 48px; }
+    h1 { font-size: 1.65rem; margin: 0 0 8px; }
+    h2 { font-size: 1.15rem; margin: 24px 0 10px; color: var(--accent); }
+    p.lead { color: var(--muted); margin: 0 0 18px; }
+    .banner {
+      background: #162242;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.92rem;
+      margin-bottom: 18px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 0.82rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-val { font-size: 1.55rem; font-weight: 700; margin-top: 4px; color: var(--ok); }
+    .kpi-sub { font-size: 0.84rem; color: var(--muted); margin-top: 3px; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    label { display: block; font-size: 0.86rem; color: var(--muted); margin-bottom: 5px; }
+    select, input[type="range"], input[type="number"] {
+      width: 100%;
+      background: #0d1426;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 0.92rem;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.9rem; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #1c2c52;
+      color: var(--accent);
+    }
+    .pill-warn { background: #3b2d14; color: var(--warn); }
+    .pill-danger { background: #3f1a1c; color: var(--danger); }
+    a { color: var(--accent); }
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.84rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Ergo Mainnet Post-Quantum Migration Simulator</h1>
+    <p class="lead">
+      Offline, zero-dependency calculator pinned to the archived Ergo Mainnet Block <strong>#1,931,740</strong> census
+      (<code>145,091</code> non-empty P2PK addresses holding <code>77,810,269.12 ERG</code>, <code>93.02%</code> of non-protocol supply)
+      and epoch <strong>#1,934,336</strong> consensus limits (<code>1,271,009 B</code> / <code>8,001,091</code> cost, <code>720</code> blocks/day).
+    </p>
+
+    <div class="banner">
+      <strong>Key eUTXO insight:</strong> Proactive pre-Q-Day migration spends compact <strong>legacy Schnorr P2PK inputs</strong>
+      (<code>56 B</code> proof) into Layer 0 (<code>64 B</code> stub) or Layer 2 (<code>104 B</code> <code>0xBA</code>) boxes, modeling
+      homogeneous UTXO-per-address capacity floors (note: the archived top 20 addresses alone hold <code>&gt;= 402</code> boxes, so
+      test <code>4-20</code> UTXOs/addr alongside the <code>1</code>-UTXO lower bound). Layer 2 (<code>0xBA</code>) boosts
+      <em>post-migration steady-state</em> throughput (<code>2.05x</code> more tx/block, <code>~5.8x</code> lower projected node cost).
+      Exact CLI parity: <code>node scripts/ergo-pq-migration-simulator.mjs</code>.
+    </div>
+
+    <div class="card">
+      <div class="controls">
+        <div>
+          <label for="cohortSel">Target P2PK Cohort</label>
+          <select id="cohortSel">
+            <option value="top100">Top 100 Whales (100 addrs | 46.36% P2PK)</option>
+            <option value="top1000">Top 1,000 Addrs (1,000 addrs | 76.85% P2PK)</option>
+            <option value="whales9922" selected>Top 9,922 Whales (&gt;= 363.73 ERG | 96.69% P2PK)</option>
+            <option value="ge10">All &gt;= 10 ERG (39,810 addrs)</option>
+            <option value="ge1">All &gt;= 1 ERG (65,964 addrs)</option>
+            <option value="all">All Non-Empty P2PK (145,091 addrs | 100%)</option>
+          </select>
+        </div>
+        <div>
+          <label for="shareSlider">Migration Block-Capacity Share: <strong id="shareLabel">10%</strong></label>
+          <input id="shareSlider" type="range" min="5" max="100" step="5" value="10" />
+        </div>
+        <div>
+          <label for="utxoSel">Average UTXOs Consolidated / Address</label>
+          <select id="utxoSel">
+            <option value="1" selected>1 UTXO / address (baseline)</option>
+            <option value="2">2 UTXOs / address (1 consolidation tx)</option>
+            <option value="4">4 UTXOs / address (1 consolidation tx)</option>
+            <option value="10">10 UTXOs / address (1 consolidation tx)</option>
+            <option value="20">20 UTXOs / address (1 consolidation tx)</option>
+            <option value="65">65 UTXOs / address (2 consolidation txs)</option>
+          </select>
+        </div>
+        <div>
+          <label for="targetSel">Destination Vault Template</label>
+          <select id="targetSel">
+            <option value="layer0-stub64" selected>Layer 0 Pure/Hybrid SLH-DSA (64 B stub, live today)</option>
+            <option value="layer2-0xba">Layer 2 Native 0xBA SLH-DSA (104 B, future soft fork)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <div class="kpi-label">Proactive Migration Time</div>
+          <div class="kpi-val" id="kpiTime">-</div>
+          <div class="kpi-sub" id="kpiBlocks">-</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Min Free Block Headroom Left for DeFi</div>
+          <div class="kpi-val" id="kpiFree">-</div>
+          <div class="kpi-sub" id="kpiTxBlk">-</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Total Migration Fees (0.0011 ERG/tx)</div>
+          <div class="kpi-val" id="kpiFees">-</div>
+          <div class="kpi-sub" id="kpiData">-</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Peacetime Layer 1 0x01 Enrollment (Optimistic Pre-AVL Upper Bound, 0.002 ERG/tx)</div>
+          <div class="kpi-val" id="kpiEnroll">-</div>
+          <div class="kpi-sub" id="kpiEnrollSub">-</div>
+          <div class="kpi-sub">Optimistic upper bound: in the regMiner marker experiment at 26,560 entries (~26.5k+), Rev 5's 24,576 B Extension framing cap binds below 64 writes/blk (24,809 B rejected; 60 writes fit at 23,394 B), and mandatory 0x05 rent events take priority.</div>
+          <div class="kpi-sub">Measured reg01 (48 B) saturation curve: 64 writes first breach 24,576 B at 13,520 entries (20 full batches still fit later); at 145,091 entries with an empty regMiner, the selected batch gives W_max = 46 writes/blk (45..48 across alternative batches; 31 with 1,000 markers, 24 with 26,560 markers).</div>
+        </div>
+      </div>
+    </div>
+
+    <h2>Post-Migration Steady-State Network Capacity (Measured / Projected)</h2>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Spending Profile</th>
+            <th class="num">Tx Size</th>
+            <th class="num">Node Cost</th>
+            <th class="num">Consensus Ceiling (Tx/Blk)</th>
+            <th>Bottleneck</th>
+            <th class="num">Tx/Day (Selected Share)</th>
+            <th class="num">Free Cost % Left</th>
+            <th class="num">After 500k Reserve (Tx/Blk)</th>
+            <th class="num">Real Candidate (Fee+Emis) (Tx/Blk)</th>
+          </tr>
+        </thead>
+        <tbody id="steadyBody"></tbody>
+      </table>
+      <div class="kpi-sub">
+        <strong>Reading the two capacity columns:</strong> <em>Consensus Ceiling</em> divides the full
+        <code>maxBlockCost = 8,001,091</code>, the most a valid block may contain. <em>After 500k Reserve</em> divides
+        <code>7,501,091</code> (<code>8,001,091 - 500,000</code>): the <code>ergo-6.0.8.jar</code> reference miner
+        (<code>CandidateGenerator.scala:750-769</code>) assembles candidates against that reduced budget, and the emission
+        and fee transactions draw on it too, so it is the practical upper bound for user transactions in blocks from
+        unmodified miners (legacy P2PK <code>559</code> vs <code>596</code>;
+        Layer 0 Pure SLH-DSA <code>71</code> vs <code>76</code>; Layer 0 Hybrid Mode 0 <code>70</code> vs <code>75</code>).
+        The reserve is miner assembly policy, not a consensus rule, and size-bound profiles are unaffected.
+        Both columns are at <code>100%</code> block; <em>Bottleneck</em>, <em>Tx/Day</em> and
+        <em>Free Cost %</em> keep using the consensus ceiling.
+      </div>
+      <div class="kpi-sub">
+        <strong>Real Candidate (Fee+Emis):</strong> the exact <code>ergo-6.0.8.jar</code> <code>CandidateGenerator.collectTxs</code>
+        full-block law. The reserved budget also pays the emission tx (<code>14,059</code>, <code>424 B</code>) and the
+        fee-collection tx (<code>10,298 + 2,496</code> per user tx), with strict limits:
+        <code>N = floor((8,001,091 - 500,000 - 1 - 10,298 - 14,059) / (nodeCost + 2,496))</code>, capped by
+        <code>floor((1,271,009 - 1 - 424) / txBytes)</code>, at <code>100%</code> block. Plain 1-in/2-out P2PK (<code>13,406</code>) gives <code>470</code> tx/blk (vs <code>559</code> after the
+        reserve only and <code>596</code> at the consensus ceiling), equal to the measured <code>collectTxs</code> result;
+        Variant B Hoisted (<code>83,536</code>) gives <code>86</code>. Per-transaction node limit:
+        <code>maxTransactionCost = 4,900,000</code> (<code>mainnet.conf</code> effective Mainnet default;
+        <code>application.conf</code> base fallback <code>1,000,000</code>).
+      </div>
+      <div class="kpi-sub">
+        <strong>Dynamic parameter-voting envelope:</strong> <code>+1%/epoch</code> (<code>1,024</code> blocks, approval needs
+        <code>&gt; 512</code> headers) reaches <code>+10%</code> in <code>10</code> epochs (<code>14.2 d</code>) and <code>2x</code>
+        <code>maxBlockCost</code> / <code>maxBlockSize</code> in <code>70</code> epochs (<code>71,680</code> blocks,
+        <code>~99.6 d</code>): parameter voting is a pre-positioning tool, not a crisis lever. Mempool ordering:
+        <code>mempoolSorting = "random"</code> makes one startup draw between <code>FeePerByte</code> and
+        <code>FeePerCycle</code>, kept for the node's lifetime.
+      </div>
+      <div class="kpi-sub">
+        <strong>Mixed-cost fallback parity (Lean 4.24.0, <code>formal/Wave4Theorems.lean</code>):</strong>
+        Machine-checked mixed-cost fallback parity theorems (<code>zeroForkFallbackParity</code> at
+        <code>118/344 = 34.30%</code> Wave 4 baseline P2MR, Wave 5 Zero-Copy P2MR at
+        <code>116/366 = 31.69%</code>, and <code>nativeFallbackParity</code> at <code>131/381 = 34.38%</code>
+        modeled Native) show that shrinking a stateless fallback from <code>7,856 B</code> (<code>0xBA</code>,
+        <code>8,106 B</code> tx) to <code>2,754 B</code> (<code>3,020 B</code> / <code>3,004 B</code> tx) yields
+        zero extra tx/blk below <code>34.30%</code> (Wave 4 baseline P2MR) or <code>31.69%</code> (Wave 5 Zero-Copy
+        P2MR, <code>116/366</code>; first differs at <code>117</code> fallbacks, <code>364</code> vs <code>366</code>
+        tx/blk) fallback traffic; the <code>1,365 B</code> Wave 4 P2MR mix first differs at <code>119</code> fallbacks
+        (<code>343</code> vs <code>344</code> tx/blk). These results rest on two assumptions: (a) equal per-tx
+        verification cost (<code>18,036</code> block cost units, the projected <code>0xBA</code> cost) for both
+        fallback sizes, so a cheaper compact verifier would add capacity; (b) the native <code>0xBA</code> soft-fork
+        fallback, not the zero-fork Leaf 1 (<code>9,499 B</code>, <code>~81k-82k</code> block cost units, cost-bound
+        at <code>~88-90</code> tx/blk), where a single fallback already lowers the Wave 4 P2MR mixed maximum from
+        <code>334</code> to <code>331</code>.
+      </div>
+      <div class="kpi-sub" id="wave5Note">
+        <strong>Wave 5 Zero-Copy, <code>W_v2-C</code>, and Mode J3 breakthroughs (measured on unmodified
+        <code>ergo-6.0.8.jar</code>, epoch <code>#1,934,336</code>, <code>wave5-wv2c-pareto-608.log</code>
+        <code>6512481a</code> (Zero-Copy and <code>W_v2-C</code>) and <code>wave5-zerojoin-j3-608.log</code>
+        <code>ecb1c303</code> (Mode J3), offline-tested, unaudited):</strong>
+        (1) Zero-Fork <code>W_v2-C</code> single-sig HD consolidation (<code>0 B</code> EC key at rest, unlinkable HD
+        addresses, hardened <code>var(127)</code> leader-age guard) beats classical <code>40</code>-in P2PK at
+        <code>500k</code> reserve (<code>2,520-2,808</code> vs <code>2,360</code> UTXOs/blk): plain baseline
+        <code>M=40</code> ties classical <code>2,360</code>, while <code>M=40</code> Zero-Copy anchor reaches
+        <code>2,520</code> (<code>+6.8%</code>), <code>M=200</code> Zero-Copy anchor reaches <code>2,800</code>
+        (<code>+18.6%</code>), and <code>M=1,404</code> Baseline reaches <code>2,808</code> (<code>+19.0%</code>,
+        <code>70.0 B/UTXO</code>; requires <code>4.9M</code> tx cost policy; <code>2,618</code> at <code>M=374</code>
+        under <code>1M</code>); separately at <code>0</code> reserve, <code>W_v2-C</code> Zero-Copy anchor reaches
+        <code>2,720-3,000</code> vs classical <code>2,520</code> (<code>2,720</code> at <code>M=40</code>,
+        <code>3,000</code> at <code>M=200</code>).
+        (2) Zero-Copy P2MR (<code>1,304 B</code> / <code>17,856</code> block cost) Lean 4.24.0 mixed-cost
+        <code>0xBA</code> fallback parity cutoff is <code>116/366</code> (<code>31.69%</code>; first diff
+        <code>364</code> vs <code>366</code> at <code>117</code> fallbacks), under both explicit assumptions: (a)
+        equal <code>18,036</code> block cost units for both fallback sizes, and (b) native <code>0xBA</code>
+        soft-fork fallback, not zero-fork Leaf 1.
+        (3) Mode J3 true <code>O(k)</code> unlinkable PQ-ZeroJoin reaches <code>k_max = 125</code>
+        (<code>138/125</code> cost/size under <code>1M</code> <code>application.conf</code>; size-capped at
+        <code>&lt;= 96 KiB</code>), <code>467,957</code> block cost at <code>k=64</code>, and
+        <code>960-1,056</code> anonymous participants/blk across separate joins (<code>k &lt;= 125</code> per
+        anonymity set; <code>960</code> at <code>k = 32</code>, <code>500k</code> reserve; <code>1,056</code> at
+        <code>k = 32</code>, <code>0</code> reserve).
+      </div>
+    </div>
+
+    <h2>Emergency Reference Bounds (If Unmigrated at Q-Day Under Layer 1 Rev 5)</h2>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Emergency Path</th>
+            <th>Scope</th>
+            <th class="num">Blocks (100% Cap)</th>
+            <th class="num">Duration</th>
+            <th>Key Operational Boundary</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="pill">Lane 1 (0x01 Pre-Enrolled)</span></td>
+            <td>Enrolled legacy P2PK boxes</td>
+            <td class="num">TBD (node proto)</td>
+            <td class="num">TBD</td>
+            <td>Rev 5 Sec. 4.1 adds auth records and registry proofs (&gt; 8,209 B before framing/proofs; &lt;= 154 tx/blk ceiling at 100% block)</td>
+          </tr>
+          <tr>
+            <td><span class="pill">Lane 3 (Optional STARK M=16)</span></td>
+            <td>9,921 non-omnibus upper bound</td>
+            <td class="num">156</td>
+            <td class="num">5.2 h</td>
+            <td>Conditional wire-only projection (common seeds required; excludes extra proof overhead; disabled until EIP-0045 Part II ZK + QROM)</td>
+          </tr>
+          <tr>
+            <td><span class="pill pill-warn">Lane 3 (Optional STARK M=64)</span></td>
+            <td>127,375 illustrative count</td>
+            <td class="num">664</td>
+            <td class="num">22.1 h</td>
+            <td>Illustrative value-share count (not proven seed eligibility; common seeds required; wire-only AtMost 292.7 KiB; excludes CEX HSMs)</td>
+          </tr>
+          <tr>
+            <td><span class="pill pill-danger">Lane 4 (Declining Drip D(v))</span></td>
+            <td>Gate.io 5,266,624.31 ERG box</td>
+            <td class="num">38,349,600</td>
+            <td class="num">~145.8 years</td>
+            <td>52,896 periods of 725 blocks; KuCoin Rank #2 ceiling &lt;= 40,608.35 ERG (1.64%)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <footer>
+      Source data: <a href="MAINNET-PQ-CENSUS-2026-SNAPSHOT.json">MAINNET-PQ-CENSUS-2026-SNAPSHOT.json</a> |
+      Architecture: <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/docs/PQ-MIGRATION-ARCHITECTURE.md" target="_blank" rel="noopener">PQ-MIGRATION-ARCHITECTURE.md</a> |
+      Maintainer Brief: <a href="https://github.com/a-shannon/ergo-quantum-vault/blob/main/docs/MAINTAINER-DECISION-BRIEF.md" target="_blank" rel="noopener">MAINTAINER-DECISION-BRIEF.md</a> |
+      <a href="index.html">Back to Browser Vault Lab</a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var PARAMS = {
+        maxBlockSizeBytes: 1271009,
+        maxBlockCost: 8001091,
+        candidateGeneratorCostReserve: 500000,
+        effectiveBlockCostAfterReserve: 7501091,
+        blocksPerDay: 720,
+        blocksPerHour: 30,
+        legacyP2pk1In2OutBytes: 253,
+        legacyP2pk1In2OutCost: 13406,
+        legacyP2pkPerExtraInputBytes: 90,
+        legacyP2pkPerExtraInputCost: 2810,
+        layer0StubOutputDeltaBytes: 28,
+        layer2NativeOutputDeltaBytes: 68,
+        layer1MaxRegistryWritesPerBlock: 64,
+        layer1EnrollmentTxBytes: 8500,
+        layer1EnrollmentTxCost: 25000,
+        collectFeesBaseCost: 10298,
+        collectFeesPerTxCost: 2496,
+        collectEmissionCost: 14059,
+        collectEmissionTxBytes: 424,
+        maxTransactionCostMainnet: 4900000,
+        maxTransactionCostBaseDefault: 1000000,
+        paramVotingStepPct: 1,
+        paramVotingEpochBlocks: 1024,
+        paramVotingDoubleEpochs: 70,
+        reg01MaxWritesAt145kEmptyRegMiner: 46
+      };
+
+      var COHORTS = {
+        top100: { addresses: 100, pct: "46.36% P2PK" },
+        top1000: { addresses: 1000, pct: "76.85% P2PK" },
+        whales9922: { addresses: 9922, pct: "96.69% P2PK" },
+        ge10: { addresses: 39810, pct: "sum not separately reported in snapshot" },
+        ge1: { addresses: 65964, pct: "sum not separately reported in snapshot" },
+        all: { addresses: 145091, pct: "100.00% P2PK" }
+      };
+
+      var STEADY = [
+        { label: "Legacy P2PK Schnorr (Baseline, Shor-vulnerable)", txBytes: 253, nodeCost: 13406 },
+        { label: "Layer 0 Pure SLH-DSA (64 B stub, live today)", txBytes: 9724, nodeCost: 104400 },
+        { label: "Layer 0 Hybrid Mode 0 (64 B stub, live today)", txBytes: 9919, nodeCost: 106569 },
+        { label: "Layer 0 Pure Mode 2 Batch (40 UTXOs -> 1)", txBytes: 76065, nodeCost: 335146 },
+        { label: "Layer 2 Native 0xBA SLH-DSA (104 B, soft fork)", txBytes: 8106, nodeCost: 18036 },
+        { label: "Experimental Zero-Fork SHRINCS (UXMSS leaf 0)", txBytes: 3171, nodeCost: 28495 },
+        { label: "Experimental Zero-Fork SHRINCS (Stateless fallback)", txBytes: 8400, nodeCost: 79073 },
+        { label: "Layer 0 W_v2 Single-Copy P2MR-PQ (Peacetime Leaf 0, offline-tested, unaudited)", txBytes: 364, nodeCost: 14524 },
+        { label: "Layer 0 Variant B Hoisted SLH-DSA (64 B stub, offline-tested, unaudited)", txBytes: 9760, nodeCost: 83536 },
+        { label: "Layer 0 W_v2 Cross-Address Sweep (260 addrs, <= 1M cost, offline-tested, unaudited)", txBytes: 39202, nodeCost: 998409 },
+        { label: "Layer 0 Quantum Airlock Solo Evacuation (offline-tested, unaudited)", txBytes: 635, nodeCost: 15348 },
+        { label: "Layer 0 W_1shot-C Blake2b 528 B (138 B P2MR, S=320, offline-tested, unaudited)", txBytes: 1365, nodeCost: 19866 },
+        { label: "Layer 0 W_1shot-C Blake2b 528 B (Inline P2S, S=320, offline-tested, unaudited)", txBytes: 729, nodeCost: 18188 },
+        { label: "Layer 0 Zero-Fork SHRINCS W_Kshot-C h=10 (1,024 spends, 138 B P2MR, offline-tested, unaudited)", txBytes: 1726, nodeCost: 20761 },
+        { label: "Layer 0 Burn-On-Expire Reveal (32 B witness, 138 B P2MR, offline-tested, unaudited)", txBytes: 883, nodeCost: 14727 },
+        { label: "Layer 0 Zero-Copy W_1shot-C (138 B P2MR, 528 B Blake2b WOTS+C S=320, 1in/2out, offline-tested, unaudited)", txBytes: 1304, nodeCost: 17856 },
+        { label: "Layer 0 Zero-Copy W_1shot-C (Direct Inline P2S, 528 B Blake2b WOTS+C S=320, 1in/2out, offline-tested, unaudited)", txBytes: 729, nodeCost: 16237 },
+        { label: "Layer 0 Zero-Copy W_Kshot-C h=10 (1,024 spends, 138 B P2MR, 1in/2out, offline-tested, unaudited)", txBytes: 1674, nodeCost: 18823 },
+        { label: "Layer 0 Zero-Copy W_1shot-C Pareto w=16 S=352 (Direct Inline P2S, 528 B, 128 hashes, ~204 ms med sign, 1in/2out, offline-tested, unaudited)", txBytes: 729, nodeCost: 15837 }
+      ];
+
+      function cap(txBytes, nodeCost, share) {
+        var sizeBudget = Math.floor(PARAMS.maxBlockSizeBytes * share);
+        var costBudget = Math.floor(PARAMS.maxBlockCost * share);
+        var maxBySize = Math.floor(sizeBudget / txBytes);
+        var maxByCost = Math.floor(costBudget / nodeCost);
+        var txPerBlock = Math.min(maxBySize, maxByCost);
+        var bottleneck = maxByCost < maxBySize ? "cost" : (maxBySize < maxByCost ? "size" : "tied");
+        var maxByCostAfterReserve = Math.floor(((PARAMS.maxBlockCost - PARAMS.candidateGeneratorCostReserve) * share) / nodeCost);
+        var effectiveTxPerBlockAfterReserve = Math.min(maxBySize, maxByCostAfterReserve);
+        var fullCandByCost = Math.max(0, Math.floor(
+          (PARAMS.maxBlockCost - PARAMS.candidateGeneratorCostReserve - 1 - PARAMS.collectFeesBaseCost - PARAMS.collectEmissionCost) /
+          (nodeCost + PARAMS.collectFeesPerTxCost)
+        ));
+        var fullCandBySize = Math.max(0, Math.floor((PARAMS.maxBlockSizeBytes - 1 - PARAMS.collectEmissionTxBytes) / txBytes));
+        var effectiveCandidateTxPerBlock = Math.floor(Math.min(fullCandByCost, fullCandBySize) * share);
+        var usedCostPct = (txPerBlock * nodeCost * 100) / PARAMS.maxBlockCost;
+        var usedSizePct = (txPerBlock * txBytes * 100) / PARAMS.maxBlockSizeBytes;
+        return {
+          txPerBlock: txPerBlock,
+          bottleneck: bottleneck,
+          effectiveTxPerBlockAfterReserve: effectiveTxPerBlockAfterReserve,
+          effectiveCandidateTxPerBlock: effectiveCandidateTxPerBlock,
+          freeCostNum: Number((100 - usedCostPct).toFixed(2)),
+          freeSizeNum: Number((100 - usedSizePct).toFixed(2)),
+          freeCostPct: (100 - usedCostPct).toFixed(2),
+          freeSizePct: (100 - usedSizePct).toFixed(2),
+          txPerDay: txPerBlock * PARAMS.blocksPerDay
+        };
+      }
+
+      function fmtTime(blocks) {
+        var hours = blocks / PARAMS.blocksPerHour;
+        if (hours < 24) return hours.toFixed(1) + " hours";
+        return (blocks / PARAMS.blocksPerDay).toFixed(2) + " days";
+      }
+
+      function setText(id, val) {
+        document.getElementById(id).textContent = val;
+      }
+
+      function render() {
+        var cohortKey = document.getElementById("cohortSel").value;
+        var sharePct = Number(document.getElementById("shareSlider").value);
+        var share = sharePct / 100;
+        var utxos = Number(document.getElementById("utxoSel").value);
+        var target = document.getElementById("targetSel").value;
+        setText("shareLabel", sharePct + "%");
+
+        var cohort = COHORTS[cohortKey];
+        var delta = target === "layer0-stub64" ? PARAMS.layer0StubOutputDeltaBytes : PARAMS.layer2NativeOutputDeltaBytes;
+        var fullChunks = Math.floor(utxos / 40);
+        var rem = utxos % 40;
+        var groups = [];
+        if (fullChunks > 0) groups.push({ inputs: 40, txCount: cohort.addresses * fullChunks });
+        if (rem > 0) groups.push({ inputs: rem, txCount: cohort.addresses });
+
+        var totalTxs = 0;
+        var totalBlocks = 0;
+        var totalBytes = 0;
+        var minFreeCost = 100;
+        var minFreeSize = 100;
+        var rateParts = [];
+        for (var i = 0; i < groups.length; i++) {
+          var g = groups[i];
+          var txBytes = PARAMS.legacyP2pk1In2OutBytes + delta + (g.inputs - 1) * PARAMS.legacyP2pkPerExtraInputBytes;
+          var nodeCost = PARAMS.legacyP2pk1In2OutCost + (g.inputs - 1) * PARAMS.legacyP2pkPerExtraInputCost;
+          var c = cap(txBytes, nodeCost, share);
+          totalTxs += g.txCount;
+          totalBlocks += Math.ceil(g.txCount / c.txPerBlock);
+          totalBytes += g.txCount * txBytes;
+          if (c.freeCostNum < minFreeCost) minFreeCost = c.freeCostNum;
+          if (c.freeSizeNum < minFreeSize) minFreeSize = c.freeSizeNum;
+          rateParts.push(c.txPerBlock + " tx/blk (" + g.inputs + "-in, " + c.bottleneck + ")");
+        }
+
+        setText("kpiTime", fmtTime(totalBlocks));
+        setText("kpiBlocks", totalBlocks.toLocaleString("en-US") + " blocks (" + cohort.addresses.toLocaleString("en-US") + " addrs, " + cohort.pct + ")");
+        setText("kpiFree", minFreeCost.toFixed(2) + "% cost / " + minFreeSize.toFixed(2) + "% size");
+        setText("kpiTxBlk", rateParts.join(" + "));
+        setText("kpiFees", (totalTxs * 0.0011).toFixed(2) + " ERG");
+        setText("kpiData", totalTxs.toLocaleString("en-US") + " txs | " + (totalBytes / (1024 * 1024)).toFixed(2) + " MiB chain data");
+
+        var regCap = Math.floor(PARAMS.layer1MaxRegistryWritesPerBlock * share);
+        var enrollWireCap = cap(PARAMS.layer1EnrollmentTxBytes, PARAMS.layer1EnrollmentTxCost, share);
+        var enrollPerBlk = Math.min(regCap, enrollWireCap.txPerBlock);
+        var enrollBlocks = enrollPerBlk > 0 ? Math.ceil(cohort.addresses / enrollPerBlk) : 0;
+        setText("kpiEnroll", enrollPerBlk > 0 ? fmtTime(enrollBlocks) : "N/A (share too small)");
+        setText(
+          "kpiEnrollSub",
+          enrollPerBlk > 0
+            ? enrollPerBlk + " writes/blk (" + enrollBlocks.toLocaleString("en-US") + " blks, " + (cohort.addresses * 0.002).toFixed(2) + " ERG @ 0.002/tx)"
+            : "0 writes/blk at " + sharePct + "% share"
+        );
+
+        var tbody = document.getElementById("steadyBody");
+        while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+        for (var j = 0; j < STEADY.length; j++) {
+          var s = STEADY[j];
+          var c100 = cap(s.txBytes, s.nodeCost, 1.0);
+          var cSel = cap(s.txBytes, s.nodeCost, share);
+          var tr = document.createElement("tr");
+          var cells = [
+            { text: s.label, num: false },
+            { text: s.txBytes.toLocaleString("en-US") + " B", num: true },
+            { text: s.nodeCost.toLocaleString("en-US"), num: true },
+            { text: String(c100.txPerBlock), num: true },
+            { text: c100.bottleneck, num: false },
+            { text: cSel.txPerDay.toLocaleString("en-US"), num: true },
+            { text: cSel.freeCostPct + "%", num: true },
+            { text: String(c100.effectiveTxPerBlockAfterReserve), num: true },
+            { text: String(c100.effectiveCandidateTxPerBlock), num: true }
+          ];
+          for (var k = 0; k < cells.length; k++) {
+            var td = document.createElement("td");
+            if (cells[k].num) td.className = "num";
+            td.textContent = cells[k].text;
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
+      }
+
+      document.getElementById("cohortSel").addEventListener("change", render);
+      document.getElementById("shareSlider").addEventListener("input", render);
+      document.getElementById("utxoSel").addEventListener("change", render);
+      document.getElementById("targetSel").addEventListener("change", render);
+      render();
+    })();
+  </script>
+</body>
+</html>

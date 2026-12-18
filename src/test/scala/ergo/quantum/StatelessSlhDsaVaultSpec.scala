@@ -2,6 +2,7 @@ package ergo.quantum
 
 import org.ergoplatform._
 import org.ergoplatform.ErgoBox.R4
+import org.ergoplatform.ErgoBox.{NonMandatoryRegisterId, R5, R6, R7, R8, R9}
 import org.scalatest.funsuite.AnyFunSuite
 import scorex.crypto.hash.Blake2b256
 import scorex.util.bytesToId
@@ -584,5 +585,212 @@ class StatelessSlhDsaVaultSpec extends AnyFunSuite {
     // At 2,500,000 nanoERG/B governance max (858 B limit): 22 tokens (2-byte amt) = 855 B <= 858 B; 23 = 889 B > 858 B
     assert(fullBoxBytes(22, 1000L) == 855 && fullBoxBytes(22, 1000L) <= Layer1BreakGlassModel.IntMaxSafeRentBytesAt2500k)
     assert(fullBoxBytes(23, 1000L) == 889 && fullBoxBytes(23, 1000L) > Layer1BreakGlassModel.IntMaxSafeRentBytesAt2500k)
+  }
+
+  test("6. SlhDsaSpendVectors.verifyJsBundle verifies verbatim external proofBytes, asserts expectedTxId, and rejects tampered or ambiguous bundles") {
+    val (hybStubTree, hybStubBytes, hybAst, _) = buildHybridStubVault(classicalGe, hybridPrimaryKp.pkBytes, hybridEscapeColdPkHash, mainnet = true)
+    val box0 = makeBox(10 * ERG, hybStubTree, H - 10, "ext_proof_hyb_0")
+    val box1 = makeBox(15 * ERG, hybStubTree, H - 5, "ext_proof_hyb_1")
+    val payOut = new ErgoBoxCandidate(25 * ERG - 2000000L, payTree, H)
+    val ins = Vector(box0, box1)
+    val outs = Vector(payOut, feeOut)
+
+    val dig = computeTxDigest(HybridDomainMainnet, 0.toByte, box0, ins, Vector.empty, outs)
+    val sig = NativePqBenchmarks.SlhDsaSha2_128s.signDeterministic(hybridPrimaryKp, dig)
+    val exts = Vector(extHyb(sig, hybAst), extDel(hybAst))
+
+    val (utxMsg, txId, proof0Hex) = VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
+      val utx = new UnsignedErgoLikeTransaction(
+        ins.zip(exts).map { case (b, e) => new UnsignedInput(b.id, e) },
+        IndexedSeq.empty,
+        outs
+      )
+      val p0 = dlogProof(classicalKey, utx.messageToSign)
+      val stx = utx.toSigned(IndexedSeq(ProverResult(p0, exts(0)), ProverResult(Array.emptyByteArray, exts(1))))
+      (utx.messageToSign, stx.id, Base16.encode(p0))
+    }
+    assert(utxMsg.nonEmpty && proof0Hex.length == 112) // 56 B Schnorr proof
+
+    def serValHex(v: EvaluatedValue[SType]): String = {
+      val w = sigma.serialization.SigmaSerializer.startWriter()
+      VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
+        sigma.serialization.ValueSerializer.serialize(v, w)
+      }
+      Base16.encode(w.toBytes)
+    }
+
+    def extJson(e: ContextExtension): String =
+      e.values.toSeq.sortBy(_._1).map { case (k, v) => s""""$k":"${serValHex(v)}"""" }.mkString("{", ",", "}")
+
+    def boxJson(b: ErgoBox): String =
+      s"""{"boxId":"${Base16.encode(b.id)}","transactionId":"${b.transactionId}","index":${b.index},"value":"${b.value}","ergoTree":"${Base16.encode(b.ergoTree.bytes)}","creationHeight":${b.creationHeight},"assets":[],"additionalRegisters":{}}"""
+
+    def outJson(c: ErgoBoxCandidate): String =
+      s"""{"value":"${c.value}","ergoTree":"${Base16.encode(c.ergoTree.bytes)}","creationHeight":${c.creationHeight},"assets":[],"additionalRegisters":{}}"""
+
+    def renderBundle(
+        p0FieldJson: String,
+        expectedValid: Boolean,
+        coSign0: Boolean,
+        expectedTxIdField: Option[String],
+        txIdField: Option[String]
+    ): String = {
+      val expField = expectedTxIdField.map(v => s""""expectedTxId": $v,""").getOrElse("")
+      val txIdLine = txIdField.map(v => s""""id": $v,""").getOrElse("")
+      s"""{
+         |  "cases": [
+         |    {
+         |      "id": "external-hybrid-mode0-batch",
+         |      "height": $H,
+         |      "expectedValid": $expectedValid,
+         |      "coSignClassicalInput0": $coSign0,
+         |      $expField
+         |      "domainTagAscii": "ergo-slhdsa-hybrid-vault/v1/mainnet",
+         |      "mode": 0,
+         |      "txDigestHex": "${Base16.encode(dig)}",
+         |      "inputBoxes": [${boxJson(box0)}, ${boxJson(box1)}],
+         |      "dataInputBoxes": [],
+         |      "tx": {
+         |        $txIdLine
+         |        "inputs": [
+         |          {"boxId": "${Base16.encode(box0.id)}", "spendingProof": {"proofBytes": $p0FieldJson, "extension": ${extJson(exts(0))}}},
+         |          {"boxId": "${Base16.encode(box1.id)}", "spendingProof": {"proofBytes": "", "extension": ${extJson(exts(1))}}}
+         |        ],
+         |        "dataInputs": [],
+         |        "outputs": [${outJson(payOut)}, ${outJson(feeOut)}]
+         |      }
+         |    }
+         |  ]
+         |}""".stripMargin
+    }
+
+    def withBundleFile(content: String)(fn: String => Unit): Unit = {
+      val tmp = java.nio.file.Files.createTempFile("slhdsa-ext-proof-", ".json")
+      try {
+        java.nio.file.Files.writeString(tmp, content, StandardCharsets.UTF_8)
+        fn(tmp.toAbsolutePath.toString)
+      } finally {
+        java.nio.file.Files.deleteIfExists(tmp)
+      }
+    }
+
+    // 1. Positive: valid verbatim external 56 B Schnorr proof + Mode 2 batch + exact txId match
+    withBundleFile(renderBundle(s""""$proof0Hex"""", expectedValid = true, coSign0 = false, Some(s""""$txId""""), Some(s""""$txId""""))) { p =>
+      SlhDsaSpendVectors.verifyJsBundle(p)
+    }
+
+    // 2. Negative: 1-bit flip in external Schnorr proofBytes -> rejected (expectedValid=false passes; expectedValid=true throws)
+    val badBytes = Base16.decode(proof0Hex).get
+    badBytes(0) = (badBytes(0) ^ 0x01).toByte
+    val badHex = Base16.encode(badBytes)
+    withBundleFile(renderBundle(s""""$badHex"""", expectedValid = false, coSign0 = false, Some(s""""$txId""""), Some(s""""$txId""""))) { p =>
+      SlhDsaSpendVectors.verifyJsBundle(p)
+    }
+    withBundleFile(renderBundle(s""""$badHex"""", expectedValid = true, coSign0 = false, Some(s""""$txId""""), Some(s""""$txId""""))) { p =>
+      val ex = intercept[IllegalArgumentException](SlhDsaSpendVectors.verifyJsBundle(p))
+      assert(ex.getMessage.contains("Expected SigmaPropVerifier=true, got false"))
+    }
+
+    // 3. Negative: mismatched expectedTxId, empty expectedTxId shadowing wrong tx.id, null expectedTxId with wrong tx.id, or unbound external-proof txId -> all fail closed
+    val wrongTxId = "00" * 32
+    withBundleFile(renderBundle(s""""$proof0Hex"""", expectedValid = true, coSign0 = false, Some(s""""$wrongTxId""""), Some(s""""$txId""""))) { p =>
+      val ex = intercept[IllegalArgumentException](SlhDsaSpendVectors.verifyJsBundle(p))
+      assert(ex.getMessage.contains("expectedTxId mismatch"))
+    }
+    withBundleFile(renderBundle(s""""$proof0Hex"""", expectedValid = true, coSign0 = false, Some("\"\""), Some(s""""$wrongTxId""""))) { p =>
+      val ex = intercept[IllegalArgumentException](SlhDsaSpendVectors.verifyJsBundle(p))
+      assert(ex.getMessage.contains("expectedTxId must be a non-empty hex string"))
+    }
+    withBundleFile(renderBundle(s""""$proof0Hex"""", expectedValid = true, coSign0 = false, Some("null"), Some(s""""$wrongTxId""""))) { p =>
+      val ex = intercept[IllegalArgumentException](SlhDsaSpendVectors.verifyJsBundle(p))
+      assert(ex.getMessage.contains("tx.id mismatch"))
+    }
+    withBundleFile(renderBundle(s""""$proof0Hex"""", expectedValid = true, coSign0 = false, None, None)) { p =>
+      val ex = intercept[IllegalArgumentException](SlhDsaSpendVectors.verifyJsBundle(p))
+      assert(ex.getMessage.contains("External-proof bundle must bind expectedTxId or tx.id"))
+    }
+
+    // 4. Negative: absent proofBytes on input 0 with expectedValid=true, and malformed non-string proofBytes -> fail closed
+    withBundleFile(renderBundle("\"\"", expectedValid = true, coSign0 = false, Some(s""""$txId""""), None)) { p =>
+      val ex = intercept[IllegalArgumentException](SlhDsaSpendVectors.verifyJsBundle(p))
+      assert(ex.getMessage.contains("Expected SigmaPropVerifier=true, got false"))
+    }
+    withBundleFile(renderBundle("12345", expectedValid = true, coSign0 = false, Some(s""""$txId""""), None)) { p =>
+      val ex = intercept[IllegalArgumentException](SlhDsaSpendVectors.verifyJsBundle(p))
+      assert(ex.getMessage.contains("proofBytes must be a hex string"))
+    }
+
+    // 5. Negative: ambiguous coSignClassicalInput0=true combined with non-empty external proofBytes on input 0 -> fail closed
+    withBundleFile(renderBundle(s""""$proof0Hex"""", expectedValid = true, coSign0 = true, Some(s""""$txId""""), Some(s""""$txId""""))) { p =>
+      val ex = intercept[IllegalArgumentException](SlhDsaSpendVectors.verifyJsBundle(p))
+      assert(ex.getMessage.contains("Cannot set both coSignClassicalInput0=true and external proofBytes on input 0"))
+    }
+
+    // 6. Real third-party interop: replay committed unmodified upstream sigma-rust (develop@e8689340) signed bundle verbatim
+    val upstreamBundle = java.nio.file.Paths.get("docs", "upstream-sigma-rust-hybrid-cosign-bundle-v1.json")
+    assert(java.nio.file.Files.exists(upstreamBundle), s"Missing committed upstream sigma-rust bundle: $upstreamBundle")
+    SlhDsaSpendVectors.verifyJsBundle(upstreamBundle.toString)
+  }
+
+  test("7. Third-party R4..R9 on a vault input never bricks it: Mode 0, Mode 2 (anchor & delegated) and Mode 3 strip to empty registers") {
+    val (stubTree, _, ast, _) = buildPureStubVault(primaryKp.pkBytes, mainnet = true)
+    val strangerRegs: Map[NonMandatoryRegisterId, EvaluatedValue[SType]] = Map(
+      R4 -> IntConstant(1),
+      R5 -> LongConstant(2L),
+      R6 -> ByteArrayConstant("third-party-blob".getBytes(StandardCharsets.US_ASCII)),
+      R7 -> BooleanConstant(true),
+      R8 -> ByteConstant(0.toByte),
+      R9 -> IntConstant(3)
+    )
+    def regBox(value: Long, tree: ErgoTree, created: Int, label: String, tokens: Seq[(Array[Byte], Long)] = Seq.empty): ErgoBox = {
+      val assets = Colls.fromItems(tokens.map { case (id, amt) => (Digest32Coll @@ id.toColl, amt) }: _*)
+      new ErgoBoxCandidate(value, tree, created, assets, strangerRegs)
+        .toBox(bytesToId(Blake2b256.hash(label.getBytes(StandardCharsets.US_ASCII))), 0.toShort)
+    }
+
+    // Mode 0: solo spend of a register-stuffed Pure box
+    val stuffed = regBox(10 * ERG, stubTree, H - 10, "reg_pure_m0", Seq(userTok -> 5L))
+    assert(stuffed.additionalRegisters.size == 6)
+    val outs0 = Vector(new ErgoBoxCandidate(10 * ERG - 2000000L, payTree, H, stuffed.additionalTokens, Map.empty), feeOut)
+    val dig0  = computeTxDigest(PureDomainMainnet, 0.toByte, stuffed, Vector(stuffed), Vector.empty, outs0)
+    val sig0  = NativePqBenchmarks.SlhDsaSha2_128s.signDeterministic(primaryKp, dig0)
+    assert(verifyTx(H, Vector(stuffed), Vector.empty, outs0, Vector(extPure(sig0, ast)))._1, "Mode 0 must spend a box carrying R4..R9")
+
+    // Mode 2: register-stuffed box as delegated input AND as INPUTS(0) anchor
+    val clean    = makeBox(5 * ERG, stubTree, H - 4, "reg_pure_clean")
+    val stuffed2 = regBox(7 * ERG, stubTree, H - 6, "reg_pure_m2")
+    val outs2    = Vector(new ErgoBoxCandidate(12 * ERG - 2000000L, payTree, H), feeOut)
+    val digDel   = computeTxDigest(PureDomainMainnet, 0.toByte, clean, Vector(clean, stuffed2), Vector.empty, outs2)
+    val sigDel   = NativePqBenchmarks.SlhDsaSha2_128s.signDeterministic(primaryKp, digDel)
+    assert(verifyTx(H, Vector(clean, stuffed2), Vector.empty, outs2, Vector(extPure(sigDel, ast), extDel(ast)))._1,
+      "Mode 2 must accept a register-stuffed delegated input")
+    val digAnc = computeTxDigest(PureDomainMainnet, 0.toByte, stuffed2, Vector(stuffed2, clean), Vector.empty, outs2)
+    val sigAnc = NativePqBenchmarks.SlhDsaSha2_128s.signDeterministic(primaryKp, digAnc)
+    assert(verifyTx(H, Vector(stuffed2, clean), Vector.empty, outs2, Vector(extPure(sigAnc, ast), extDel(ast)))._1,
+      "Mode 2 must accept a register-stuffed INPUTS(0) anchor")
+
+    // Mode 3: aged register-stuffed box refreshes into a clean empty-register successor; copying R4..R9 is rejected
+    val aged     = regBox(10 * ERG, stubTree, H - StatelessSlhDsaVaults.DefaultStorageRentAge, "reg_pure_m3", Seq(userTok -> 9L))
+    val stripped = new ErgoBoxCandidate(10 * ERG - 2000000L, stubTree, H, aged.additionalTokens, Map.empty)
+    assert(stripped.additionalRegisters.isEmpty)
+    assert(stripped.bytesWithNoRef.length < aged.bytesWithNoRef.length, "Stripping R4..R9 must shrink the successor")
+    assert(verifyTx(H, Vector(aged), Vector.empty, Vector(stripped, feeOut), Vector(extRef(ast)))._1,
+      "Mode 3 must refresh a register-stuffed box into an empty-register successor")
+    val copied = new ErgoBoxCandidate(10 * ERG - 2000000L, stubTree, H, aged.additionalTokens, strangerRegs)
+    assert(!verifyTx(H, Vector(aged), Vector.empty, Vector(copied, feeOut), Vector(extRef(ast)))._1,
+      "Mode 3 must reject a successor that keeps R4..R9")
+
+    // Hybrid: Mode 3 strip and Mode 1 cold escape on register-stuffed boxes
+    val (hStub, _, hAst, _) = buildHybridStubVault(classicalGe, hybridPrimaryKp.pkBytes, hybridEscapeColdPkHash, mainnet = true)
+    val hAged     = regBox(10 * ERG, hStub, H - StatelessSlhDsaVaults.DefaultStorageRentAge, "reg_hyb_m3")
+    val hStripped = new ErgoBoxCandidate(10 * ERG - 1000000L, hStub, H, hAged.additionalTokens, Map.empty)
+    assert(verifyTx(H, Vector(hAged), Vector.empty, Vector(hStripped, new ErgoBoxCandidate(1000000L, CanonicalMinerFeeErgoTree, H)), Vector(extRef(hAst)))._1,
+      "Hybrid Mode 3 must strip R4..R9")
+    val hStuffed = regBox(10 * ERG, hStub, H - 3, "reg_hyb_m1")
+    val hOuts    = Vector(new ErgoBoxCandidate(10 * ERG - 2000000L, payTree, H), feeOut)
+    val hDig     = computeTxDigest(HybridDomainMainnet, 1.toByte, hStuffed, Vector(hStuffed), Vector.empty, hOuts)
+    val hSig     = NativePqBenchmarks.SlhDsaSha2_128s.signDeterministic(hybridEscapeColdKp, hDig)
+    assert(verifyTx(H, Vector(hStuffed), Vector.empty, hOuts, Vector(extEsc(hSig, hybridEscapeColdKp.pkBytes, hAst)))._1,
+      "Hybrid Mode 1 must spend a box carrying R4..R9")
   }
 }

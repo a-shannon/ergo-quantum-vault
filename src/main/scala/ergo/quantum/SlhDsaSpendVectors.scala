@@ -96,7 +96,8 @@ object SlhDsaSpendVectors {
       dataInputs: IndexedSeq[ErgoBox],
       outputs: IndexedSeq[ErgoBoxCandidate],
       exts: IndexedSeq[ContextExtension],
-      schnorrSigners: Map[Int, DLogProverInput] = Map.empty
+      schnorrSigners: Map[Int, DLogProverInput] = Map.empty,
+      externalProofs: Map[Int, Array[Byte]] = Map.empty
   ): (Boolean, Long, String, Int) =
     VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
       val utx = new UnsignedErgoLikeTransaction(
@@ -105,7 +106,9 @@ object SlhDsaSpendVectors {
         outputs
       )
       val proofs = inputs.indices.map { i =>
-        val p = schnorrSigners.get(i).map(k => dlogProof(k, utx.messageToSign)).getOrElse(Array.emptyByteArray)
+        val p = externalProofs.get(i).getOrElse(
+          schnorrSigners.get(i).map(k => dlogProof(k, utx.messageToSign)).getOrElse(Array.emptyByteArray)
+        )
         ProverResult(p, exts(i))
       }
       val stx = utx.toSigned(proofs)
@@ -667,17 +670,44 @@ object SlhDsaSpendVectors {
         val bo   = jObj(bv)
         val tree = ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(Base16.decode(jStr(bo("ergoTree"))).get)
         val cand = new ErgoBoxCandidate(jLong(bo("value")), tree, jLong(bo("creationHeight")).toInt, parseAssets(bo("assets")), parseRegs(bo("additionalRegisters")))
-        cand.toBox(bytesToId(Base16.decode(jStr(bo("transactionId"))).get), jLong(bo("index")).toShort)
+        val box  = cand.toBox(bytesToId(Base16.decode(jStr(bo("transactionId"))).get), jLong(bo("index")).toShort)
+        bo.get("boxId") match {
+          case Some(JStr(expectedId)) if expectedId.nonEmpty =>
+            require(Base16.encode(box.id).equalsIgnoreCase(expectedId), s"[$id] dataInput boxId mismatch: Scala=${Base16.encode(box.id)} JS=$expectedId")
+          case Some(JNull) | None => ()
+          case Some(other) =>
+            throw new IllegalArgumentException(s"[$id] dataInput boxId must be a non-empty hex string, got $other")
+        }
+        box
+      }
+      tx.get("dataInputs").foreach { diVal =>
+        val txDataInputs = jArr(diVal)
+        require(txDataInputs.size == dataBoxes.size, s"[$id] tx.dataInputs size (${txDataInputs.size}) != dataInputBoxes size (${dataBoxes.size})")
+        txDataInputs.zipWithIndex.foreach { case (div, idx) =>
+          val dio = jObj(div)
+          require(jStr(dio("boxId")).equalsIgnoreCase(Base16.encode(dataBoxes(idx).id)), s"[$id] tx.dataInputs($idx).boxId mismatch")
+        }
       }
 
       val txInputs = jArr(tx("inputs"))
       require(txInputs.size == inputBoxes.size, s"[$id] tx.inputs size mismatch")
+      val extProofsBuilder = Map.newBuilder[Int, Array[Byte]]
       val exts = txInputs.zipWithIndex.map { case (iv, idx) =>
         val io = jObj(iv)
         require(jStr(io("boxId")).equalsIgnoreCase(Base16.encode(inputBoxes(idx).id)), s"[$id] tx.inputs($idx).boxId mismatch")
         val extObj = io.get("spendingProof") match {
-          case Some(sp) => jObj(jObj(sp)("extension"))
-          case None     => jObj(io("extension"))
+          case Some(sp) =>
+            val spObj = jObj(sp)
+            spObj.get("proofBytes") match {
+              case Some(JStr(pbHex)) if pbHex.nonEmpty =>
+                extProofsBuilder += (idx -> Base16.decode(pbHex).get)
+              case Some(JStr(_)) | Some(JNull) | None => ()
+              case Some(other) =>
+                throw new IllegalArgumentException(s"[$id] tx.inputs($idx).spendingProof.proofBytes must be a hex string, got $other")
+            }
+            jObj(spObj("extension"))
+          case None =>
+            jObj(io("extension"))
         }
         val extMap = extObj.map { case (k, hv) =>
           val ev = VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion) {
@@ -687,6 +717,8 @@ object SlhDsaSpendVectors {
         }
         ContextExtension(extMap)
       }
+      val externalProofs = extProofsBuilder.result()
+      require(!(signSchnorr0 && externalProofs.contains(0)), s"[$id] Cannot set both coSignClassicalInput0=true and external proofBytes on input 0")
 
       val outputs = jArr(tx("outputs")).map { ov =>
         val oo   = jObj(ov)
@@ -704,11 +736,37 @@ object SlhDsaSpendVectors {
         case _ => ()
       }
 
+      // Validate all supplied expectedTxId / tx.id fields strictly (reject empty/non-string expectedTxId;
+      // never let empty/null expectedTxId shadow tx.id; require txId binding on external-proof receipts).
+      val expectedIds = mutable.ArrayBuffer.empty[(String, String)]
+      c.get("expectedTxId").foreach {
+        case JStr(s) if s.nonEmpty => expectedIds += ("expectedTxId" -> s)
+        case JStr(_) =>
+          throw new IllegalArgumentException(s"[$id] expectedTxId must be a non-empty hex string (omit field if unused)")
+        case JNull => ()
+        case other =>
+          throw new IllegalArgumentException(s"[$id] expectedTxId must be a string, got $other")
+      }
+      tx.get("id").foreach {
+        case JStr(s) if s.nonEmpty => expectedIds += ("tx.id" -> s)
+        case JStr(_) | JNull       => ()
+        case other =>
+          throw new IllegalArgumentException(s"[$id] tx.id must be a string, got $other")
+      }
+      if (externalProofs.nonEmpty) {
+        require(expectedIds.nonEmpty, s"[$id] External-proof bundle must bind expectedTxId or tx.id")
+      }
+
       val signers = if (signSchnorr0) Map(0 -> classicalKey) else Map.empty[Int, DLogProverInput]
-      val (ok, cost, txId, wireBytes) = verifyTx(height, inputBoxes, dataBoxes, outputs, exts, signers)
+      val (ok, cost, txId, wireBytes) = verifyTx(height, inputBoxes, dataBoxes, outputs, exts, signers, externalProofs)
+      expectedIds.foreach { case (field, expTxId) =>
+        require(txId.equalsIgnoreCase(expTxId), s"[$id] $field mismatch! Scala=$txId expected=$expTxId")
+      }
       require(ok == expectedValid, s"[$id] Expected SigmaPropVerifier=$expectedValid, got $ok (cost=$cost)")
       passedCount += 1
-      println(s"  [JS_SLHDSA_SIGMA_V6] id=$id | ok=$ok (expected=$expectedValid) | inputs=${inputBoxes.size} | outputs=${outputs.size} | cost=$cost | wire=${wireBytes}B | txId=${txId.take(16)}...")
+      val proofSource = if (externalProofs.nonEmpty) "external-proof" else if (signSchnorr0) "scala-cosign" else "pq-only"
+      val txIdCheck   = if (expectedIds.nonEmpty) "bound" else "absent"
+      println(s"  [JS_SLHDSA_SIGMA_V6] id=$id | mode=$proofSource | txIdCheck=$txIdCheck | ok=$ok (expected=$expectedValid) | inputs=${inputBoxes.size} | outputs=${outputs.size} | cost=$cost | wire=${wireBytes}B | txId=${txId.take(16)}...")
     }
     println(s"JS_SLHDSA_BUNDLE_VERIFIED=true | cases=$passedCount/${cases.size}")
   }

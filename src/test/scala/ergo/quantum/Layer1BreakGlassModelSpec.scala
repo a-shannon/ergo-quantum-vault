@@ -697,4 +697,167 @@ class Layer1BreakGlassModelSpec extends AnyFunSuite {
     assert(IntMaxSafeRentBytesAt1250k == 1_717)
     assert(IntMaxSafeRentBytesAt2500k == 858)
   }
+
+  test("5. Rev 5 Extension byte budgets, exact 32,768/32,769 B ExtensionSerializer cap, atomic regMiner saturation rollback, and full arm/disarm cadence") {
+    // --- Part A: Exact manifest byte lengths (221 B dormant / 241 B populated) & ExtensionSerializer framing ---
+    assert(Layer1ExtensionCapBytes == 24_576)
+    assert(CompleteExtensionCapBytes == 32_768)
+    assert(ExtensionHeaderIdBytes == 32)
+    assert(vlqUIntBytes(0L) == 1 && vlqUIntBytes(6L) == 1 && vlqUIntBytes(127L) == 1)
+    assert(vlqUIntBytes(128L) == 2 && vlqUIntBytes(350L) == 2 && vlqUIntBytes(16_383L) == 2)
+    assert(vlqUIntBytes(16_384L) == 3)
+    assert(framedExtensionBytes(0) == 0)
+    assert(framedExtensionBytes(1) == 4)
+    assert(framedExtensionBytes(64) == 67)
+    assert(framedExtensionBytes(65) == 71)
+    assert(framedExtensionBytes(221) == 233 && extensionFragmentCount(221) == 4)
+    assert(framedExtensionBytes(241) == 253 && extensionFragmentCount(241) == 4)
+
+    val stCadence = new ChainState(hShip = 2048)
+    val dormantManifestBytes = stCadence.currentManifest.encode
+    assert(dormantManifestBytes.length == 221, s"Expected 221 B dormant manifest, got ${dormantManifestBytes.length}")
+    assert(extensionFragmentCount(dormantManifestBytes.length) == 4)
+
+    // Empty block with armVote=true: 221 B manifest (4 frags, 233 B) + 24 B empty proof stream (1 frag, 27 B) + 1 ballot (4 B) = 264 B Layer 1 fields (6 fields total);
+    // Ergo v6.0.8 ExtensionSerializer adds 32 B headerId + 1 B VLQ(6) = 297 B complete Extension.
+    val rFirst = stCadence.applyBlock(ballot = BlockBallot(armVote = true), recordSnapshot = false)
+    assert(rFirst.isRight)
+    val cFirst = rFirst.toOption.get.extensionCapacity
+    assert(cFirst.manifestBytes == 221)
+    assert(cFirst.rawProofBytes == 0)
+    assert(cFirst.fragmentCount == 5) // 4 manifest + 1 proof stream (24 B)
+    assert(cFirst.layer1FieldBytes == 233 + 27 + 4)
+    assert(cFirst.completeExtensionBytes == 297)
+
+    // --- Part B: Full arm + disarm cadence heights (2048 -> 3072 -> 3200 -> 35839 -> 68608) & 241 B populated manifest ---
+    // Finish Epoch 1 [2048..3071] with 513 yes votes (1 already cast at 2048 -> 512 more)
+    for (i <- 1 until EpochLength) {
+      assert(stCadence.applyBlock(ballot = BlockBallot(armVote = i < ArmVoteThreshold), recordSnapshot = false).isRight)
+    }
+    assert(stCadence.currentManifest.height == 3071)
+    assert(stCadence.currentManifest.pqBreakGlassState == StateArmedSettling)
+    assert(stCadence.currentManifest.h0.contains(2048))
+    assert(stCadence.currentManifest.hCutoff.contains(1024))
+    assert(stCadence.currentManifest.hArm.contains(3200))
+    assert(3200 - 2048 == 1152) // 1,152 blocks = 38.4 h at 2 min/block
+
+    // Start disarm round at aligned height s = 3072 (freeze height) and run 32,768 voting blocks [3072..35839]
+    for (i <- 0 until DisarmVotingBlocks) {
+      val h = 3072 + i
+      val vote = i < DisarmVoteThreshold
+      val res = stCadence.applyBlock(
+        ballot = BlockBallot(
+          disarmExtensionSignal = vote,
+          headerSoftForkVote = vote,
+          startLegacySoftForkRound = (i == 0),
+          legacySoftForkApprovedAtEndOpt = if (i == DisarmVotingBlocks - 1) Some(true) else None
+        ),
+        recordSnapshot = false
+      )
+      assert(res.isRight, s"Disarm voting block $h failed: $res")
+      if (h == 3199) {
+        assert(stCadence.currentManifest.pqBreakGlassState == StateArmedEnforcing, "M[3199] must enter ARMED_ENFORCING for height 3200")
+      }
+      if (h == 35839) {
+        // Fully populated manifest: h0, hCutoff, hArm, disarmRoundStart, disarmAt ALL Some -> 241 B (4 fragments)
+        val capPop = res.toOption.get.extensionCapacity
+        assert(capPop.manifestBytes == 241, s"Expected 241 B fully populated manifest, got ${capPop.manifestBytes}")
+        assert(extensionFragmentCount(capPop.manifestBytes) == 4)
+        assert(stCadence.currentManifest.disarmAt.contains(68608)) // 3072 + 65536
+      }
+    }
+    assert(stCadence.currentManifest.height == 35839)
+    assert(68608 - 3072 == DisarmActivationOffset) // 65,536 blocks = 91.02 days
+
+    // Advance to 68,607 -> M[68,607] activates disarm for height 68,608
+    while (stCadence.currentManifest.height < 68607) {
+      assert(stCadence.applyBlock(ballot = BlockBallot(legacyVersionActivatedAtDisarm = true), recordSnapshot = false).isRight)
+    }
+    assert(stCadence.currentManifest.height == 68607)
+    assert(stCadence.currentManifest.pqBreakGlassState == StateDormant)
+
+    // --- Part C: Exact 32,768 B acceptance vs 32,769 B atomic rejection + clean retry ---
+    val stExtProbe = new ChainState(hShip = 2048)
+    val extOps = (0 until 8).map(i => MarkRentRecreated05Op(Blake2b256.hash(ascii(s"ext-cap-box-$i"))))
+    val baseRes = stExtProbe.applyBlock(extOps, recordSnapshot = false)
+    assert(baseRes.isRight)
+    val baseCap = baseRes.toOption.get.extensionCapacity
+    // Use 512 valid external fields (max 512 * 67 = 34,304 B under Ergo v6.0.8 64-byte value cap) to hit exact 32,768 B / 32,769 B
+    val extFields = 512
+    val totalFieldsWithExt = baseCap.fragmentCount.toLong + extFields.toLong
+    val exactFitExtBytes = CompleteExtensionCapBytes - (ExtensionHeaderIdBytes + vlqUIntBytes(totalFieldsWithExt) + baseCap.layer1FieldBytes)
+    assert(exactFitExtBytes >= extFields * MinExtensionFieldSerializedBytes)
+    assert(exactFitExtBytes + 1 <= extFields * MaxExtensionFieldSerializedBytes)
+
+    val stExt = new ChainState(hShip = 2048)
+    val preExtHeight = stExt.currentManifest.height
+    val preExtRoot = stExt.currentManifest.regMinerWorking.clone()
+    // Reject invalid external-field parameter combinations (incl. exceeding Ergo v6.0.8 67 B/field max)
+    assert(stExt.applyBlock(extOps, externalExtensionBytes = -1).isLeft)
+    assert(stExt.applyBlock(extOps, externalExtensionBytes = 100, externalFieldCount = 0).isLeft)
+    assert(stExt.applyBlock(extOps, externalExtensionBytes = 10, externalFieldCount = -1).isLeft)
+    assert(stExt.applyBlock(extOps, externalExtensionBytes = 5, externalFieldCount = 2).isLeft)
+    val failFieldMax = stExt.applyBlock(extOps, externalExtensionBytes = 10 * MaxExtensionFieldSerializedBytes + 1, externalFieldCount = 10)
+    assert(failFieldMax.isLeft && failFieldMax.left.get.contains("64 B value cap"), s"Expected 64 B value cap rejection, got $failFieldMax")
+
+    // 32,769 B (1 byte over legacy complete Extension cap) MUST reject atomically without advancing height or mutating prover
+    val fail32769 = stExt.applyBlock(extOps, externalExtensionBytes = exactFitExtBytes + 1, externalFieldCount = extFields)
+    assert(fail32769.isLeft && fail32769.left.get.contains("32769 B > 32768 B"), s"Expected 32,769 B rejection, got $fail32769")
+    assert(stExt.currentManifest.height == preExtHeight, "Failed complete-Extension block must not advance height")
+    assert(Arrays.equals(stExt.currentManifest.regMinerWorking, preExtRoot), "Failed complete-Extension block must not mutate regMinerWorking")
+
+    // Wide-arithmetic overflow check: Int.MaxValue with legal per-field density must reject via complete Extension cap without Int overflow
+    val failOverflow = stExt.applyBlock(extOps, externalExtensionBytes = Int.MaxValue, externalFieldCount = 100_000_000)
+    assert(failOverflow.isLeft && failOverflow.left.get.contains("complete Extension cap"), s"Expected complete Extension cap overflow reject, got $failOverflow")
+    assert(stExt.currentManifest.height == preExtHeight)
+
+    // Retry at exact 32,768 B boundary -> MUST accept cleanly
+    val ok32768 = stExt.applyBlock(extOps, externalExtensionBytes = exactFitExtBytes, externalFieldCount = extFields)
+    assert(ok32768.isRight, s"Expected exact 32,768 B boundary retry to succeed, got $ok32768")
+    val capExt = ok32768.toOption.get.extensionCapacity
+    assert(capExt.physicalWrites == 8 && capExt.mandatoryWrites == 8 && capExt.workingLookupCount == 8)
+    assert(capExt.completeExtensionBytes == CompleteExtensionCapBytes)
+
+    // --- Part D: Reproducible regMiner marker AVL+ saturation boundary (exact pinned fixture values) ---
+    // Grow regMiner in 64-write blocks until the first 64-write batch exceeds the 24,576 B Layer 1 Extension cap;
+    // verify atomic rollback (height & digest unchanged) and clean retry acceptance at 60 writes.
+    // Note: this measures regMiner 0x05 marker proofs; 0x01 enrollment proof sizes remain a separate measurement.
+    val stSat = new ChainState(hShip = 2048)
+    var boxCounter = 0
+    var satErrorOpt: Option[String] = None
+    var satBatch64: Seq[RegistryOp] = Seq.empty
+    var preSatHeight = stSat.currentManifest.height
+    var preSatRoot = stSat.currentManifest.regMinerWorking.clone()
+    var batchIdx = 0
+    while (satErrorOpt.isEmpty && batchIdx < 500) {
+      val batchOps = (0 until MaxPhysicalWritesPerBlock).map { i =>
+        MarkRentRecreated05Op(Blake2b256.hash(ascii(s"sat-marker-${boxCounter + i}")))
+      }
+      preSatHeight = stSat.currentManifest.height
+      preSatRoot = stSat.currentManifest.regMinerWorking.clone()
+      stSat.applyBlock(batchOps, recordSnapshot = false) match {
+        case Right(_) =>
+          boxCounter += MaxPhysicalWritesPerBlock
+          batchIdx += 1
+        case Left(err) =>
+          satErrorOpt = Some(err)
+          satBatch64 = batchOps
+      }
+    }
+    assert(satErrorOpt.isDefined, s"Expected 64-write batch to hit 24,576 B Layer 1 Extension cap within 500 batches (reached $boxCounter entries)")
+    assert(satErrorOpt.get.contains("24809 B > 24576 B"), s"Unexpected saturation error: ${satErrorOpt.get}")
+    assert(boxCounter == 26_560, s"Expected exact deterministic regMiner saturation occupancy 26,560, got $boxCounter")
+    assert(stSat.currentManifest.height == preSatHeight, "Atomic Extension-cap rejection must preserve height")
+    assert(Arrays.equals(stSat.currentManifest.regMinerWorking, preSatRoot), "Atomic Extension-cap rejection must preserve regMinerWorking")
+
+    val pass60 = stSat.applyBlock(satBatch64.take(60), recordSnapshot = false)
+    assert(pass60.isRight, s"Expected 60-write batch at $boxCounter entries to fit under 24,576 B, got $pass60")
+    val cap60 = pass60.toOption.get.extensionCapacity
+    assert(cap60.physicalWrites == 60 && cap60.mandatoryWrites == 60)
+    assert(cap60.layer1FieldBytes == 23_394)
+    assert(cap60.rawProofBytes == 22_099)
+    assert(cap60.fragmentCount == 350)
+    assert(cap60.completeExtensionBytes == 23_428) // 32 B headerId + 2 B VLQ(350) + 23,394 B Layer 1 fields
+    info(s"regMiner marker saturation at $boxCounter markers: 64-write rejected (24,809 B > 24,576 B); 60-write accepted (${cap60.layer1FieldBytes} B Layer 1 / ${cap60.completeExtensionBytes} B complete Extension, ${cap60.rawProofBytes} B raw proof, ${cap60.fragmentCount} fragments)")
+  }
 }

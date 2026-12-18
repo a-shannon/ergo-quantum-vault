@@ -1,0 +1,548 @@
+{
+  "schema": "ergo-pq-p2s-census-v2",
+  "schemaVersion": 1,
+  "title": "Ergo Mainnet P2S contract authority census v2 (sanitized public snapshot)",
+  "generatedAtUtc": "2026-12-17T10:15:51Z",
+  "consensusAnchor": {
+    "network": "mainnet",
+    "height": 1940080,
+    "headerId": "09076d84275bd4affa3400ac5617b4d4e6d7207a9458b21a40b98925c9dceaf1",
+    "stateRoot": "2dd9f05621dc2e0675b8978951f8e35ba68a7454667444358d13e1c74266b9e419",
+    "timestampUtc": "2026-12-17T08:59:01Z",
+    "role": "First block of the live decode window. Contract decoding started here.",
+    "cohortPinHeight": 1940087,
+    "cohortPinHeaderId": "a94b2397119e9aa17e63023c67180c411f4e584f13aeac4b32c2eb97e4a7008c",
+    "cohortPinStateRoot": "67db6731f2cafe5552ce773cc1557a99632bfd59d77dbc4170a6b9acdc3a95b219",
+    "cohortPinRole": "Height at which the balance indexer, the node full height and the node indexed height agreed. The cohort list and balances were read at this pin.",
+    "fetchEndHeight": 1940089,
+    "fetchEndHeaderId": "84237d6ab515771b7c3184df0443a7423120388d3f1e173c524cbae65545de3c",
+    "reconfirmedHeight": 1940090,
+    "reconfirmedHeaderId": "e1b76d53c1a1e6b0bc61a13628a707c1399e0ccfb63f6049f3c3f65160a571a8",
+    "reconfirmedStateRoot": "d898af4ac6de9ab82819f539958c7d68d54d02fc64e5c2b7a0ac153ba338050419",
+    "reconfirmedRole": "Decoded boxes behind the architectural notes were re-confirmed unspent at this height on a second node.",
+    "headerChainContiguous": true,
+    "windowHeaders": [
+      {
+        "height": 1940080,
+        "headerId": "09076d84275bd4affa3400ac5617b4d4e6d7207a9458b21a40b98925c9dceaf1",
+        "stateRoot": "2dd9f05621dc2e0675b8978951f8e35ba68a7454667444358d13e1c74266b9e419",
+        "timestampUtc": "2026-12-17T08:59:01Z"
+      },
+      {
+        "height": 1940081,
+        "headerId": "0733f2be693dbf748b9f803c2b2d388d1212e75ff01cab0ebb19ae9ebef57cde",
+        "stateRoot": "594c5001909231a3c8385b7fef4f6930a0d2fc8758480554d21e627a6fe5f8ef19",
+        "timestampUtc": "2026-12-17T09:01:17Z"
+      },
+      {
+        "height": 1940082,
+        "headerId": "69ba8a89811a23e9d9c09d7fc709ebf183f8d08962b5aaf05d6a2ed7a2ff359e",
+        "stateRoot": "868c853322a406401b17434f5aa06ee0fd806a7c1f2f1a0d1360380d3652e0f419",
+        "timestampUtc": "2026-12-17T09:04:19Z"
+      },
+      {
+        "height": 1940083,
+        "headerId": "1d142a8f899d971b5794d5dfaa8a1698af3f85f1d2dd4bdd0af03532ce689cee",
+        "stateRoot": "8f2cc4c24b27897c618d0314b15b405db621264a4a5037ac439027d88a4801b019",
+        "timestampUtc": "2026-12-17T09:07:01Z"
+      },
+      {
+        "height": 1940084,
+        "headerId": "3e223323203d83cf9504670d4c354425e766e5c54dd3cb986955868a5c4c9999",
+        "stateRoot": "c1b4d7f1f8a89cfb4431d52ffe854438e7bf65c353064831118ac0deb479ff9419",
+        "timestampUtc": "2026-12-17T09:07:41Z"
+      },
+      {
+        "height": 1940085,
+        "headerId": "a8222f8100abb50591d7a4f8b20287f7f862b5197d93cf94f06ae31e6917b248",
+        "stateRoot": "866bca748d9177117fca30f5d8e0ed2c0da7bad33d04d10385760ad95c95567e19",
+        "timestampUtc": "2026-12-17T09:10:17Z"
+      },
+      {
+        "height": 1940086,
+        "headerId": "b67bbe0330c3dbd1ca89069c2bad2ca4ec4f720093537a4c1e6e9a82c1083879",
+        "stateRoot": "4b61f38a3833631df65bd342b13dd0a9dfbaa6e5dc19a04a09af0b0983835b8519",
+        "timestampUtc": "2026-12-17T09:15:02Z"
+      },
+      {
+        "height": 1940087,
+        "headerId": "a94b2397119e9aa17e63023c67180c411f4e584f13aeac4b32c2eb97e4a7008c",
+        "stateRoot": "67db6731f2cafe5552ce773cc1557a99632bfd59d77dbc4170a6b9acdc3a95b219",
+        "timestampUtc": "2026-12-17T09:15:05Z"
+      },
+      {
+        "height": 1940088,
+        "headerId": "ee998b773acd919a2a37a04c55ab6cbf7860be5f287a8bd2a96a5278d0589a8d",
+        "stateRoot": "9e40ca97b89052cda26a3dc7eee88cbe069ae2f7c83d601cdb120b106729260019",
+        "timestampUtc": "2026-12-17T09:15:46Z"
+      },
+      {
+        "height": 1940089,
+        "headerId": "84237d6ab515771b7c3184df0443a7423120388d3f1e173c524cbae65545de3c",
+        "stateRoot": "45d1f285017ed770ebf4db52ed3f2d98ce2499cec1dadd6720e2d5bf2860db3819",
+        "timestampUtc": "2026-12-17T09:16:58Z"
+      },
+      {
+        "height": 1940090,
+        "headerId": "e1b76d53c1a1e6b0bc61a13628a707c1399e0ccfb63f6049f3c3f65160a571a8",
+        "stateRoot": "d898af4ac6de9ab82819f539958c7d68d54d02fc64e5c2b7a0ac153ba338050419",
+        "timestampUtc": "2026-12-17T09:17:33Z"
+      }
+    ]
+  },
+  "cohort": {
+    "definition": "All contract (P2S) addresses among the 10,000 largest non-protocol addresses by ERG balance. Emission and re-emission protocol contracts are not part of that list.",
+    "cohortThresholdErg": 361.871672039,
+    "cohortThresholdBasis": "Effective inclusion threshold: the balance of the 10,000th address in the list. Every non-protocol contract at or above it is in the cohort.",
+    "cohortNominalThresholdErg": 400,
+    "contractsAtOrAboveNominalThreshold": 72,
+    "smallestCohortContractErg": 383.1222,
+    "contractsDecoded": 75,
+    "contractsInCohort": 75,
+    "distinctTemplates": 35,
+    "treeSizeRangeBytes": [
+      46,
+      2869
+    ],
+    "cohortErg": 5810352.650974035,
+    "cohortNanoErg": "5810352650974035",
+    "totalNonProtocolContractSupplyErg": 5833172.91,
+    "totalNonProtocolContractSupplyBasis": "Contract supply reported by the balance indexer at the fetch tip minus the protocol contracts, rounded to 0.01 ERG.",
+    "cohortCoveragePct": 99.609,
+    "addressesWithOneTree": 75,
+    "balanceCrossChecked": {
+      "addressesMatchingNodeBoxSum": 63,
+      "addressesWithCappedBoxFetch": 12,
+      "note": "Balances come from the balance indexer. For addresses whose unspent boxes were fetched in full, the node box sum equalled that balance exactly. The box fetch stopped at 300 boxes per address for the others, which does not affect their balance or their tree."
+    }
+  },
+  "method": {
+    "decoder": "sigma-state 6.0.3 ErgoTreeSerializer, constants inlined, followed by an AST walk",
+    "templateHash": "blake2b256 of the ErgoTree template bytes (the tree with its constants segregated out)",
+    "classification": "One class per contract, decided from the script AST only, in this order: D if a ProveDHTuple is present; B if an AtLeast threshold is present; F, E or G if the tree has no sigma leaf at all (F with a bare token gate or executeFromVar, E with a dataInputs read, G otherwise); C if a key or SigmaProp is read from a register or data input; A if a ProveDlog key is a script constant.",
+    "limits": [
+      "AST-only classes say where a key appears in the script. They do not say who controls the tokens a script trusts.",
+      "Classes E, F and G are not safe labels. Every authority finding behind this snapshot came from tracing token custody on chain, not from the scripts.",
+      "Balances are indexer balances at the cohort pin; they were not recomputed from a block-bound UTXO set.",
+      "Per-contract addresses, embedded keys, token identifiers and custody rows are omitted from this public file; however, single-contract template rows retain segregated templateHash, treeSizeBytes and aggregate cohort balance so class sums stay independently verifiable against the public top-10,000 balance list, which means individual public P2S contracts remain matchable via a chain explorer."
+    ]
+  },
+  "classSummary": [
+    {
+      "classId": "A",
+      "rule": "ProveDlog with the key in the script",
+      "contractCount": 37,
+      "erg": 183684.387590494,
+      "nanoErg": "183684387590494",
+      "sharePct": 3.16,
+      "exposureInterpretation": "A secp256k1 public key is a constant of the script, so it is published in every box at rest. A discrete-log break exposes these funds exactly like plain P2PK; extra conditions in the script (for example a height lock) do not hide the key. Post-quantum custody needs a new script and a move of the funds."
+    },
+    {
+      "classId": "B",
+      "rule": "AtLeast threshold (constant or dynamic)",
+      "contractCount": 10,
+      "erg": 2726937.527123407,
+      "nanoErg": "2726937527123407",
+      "sharePct": 46.93,
+      "exposureInterpretation": "Threshold of secp256k1 keys (atLeast k of n). The keys are script constants or are read from a referenced box at spend time; either way all of them are public at rest and an attacker needs k discrete logs. Post-quantum custody needs a redeployed lock script and a move of the funds."
+    },
+    {
+      "classId": "C",
+      "rule": "proveDlog or SigmaProp from a register or data input",
+      "contractCount": 8,
+      "erg": 31260.705548915,
+      "nanoErg": "31260705548915",
+      "sharePct": 0.54,
+      "exposureInterpretation": "Spending authority is a key or SigmaProp read from a register or a data input instead of a script constant. The key is still published on chain in the box or the referenced box, so it is exposed at rest. Whether it can be replaced by a hash-based authority without redeploying depends on the register type the script accepts."
+    },
+    {
+      "classId": "D",
+      "rule": "ProveDHTuple",
+      "contractCount": 3,
+      "erg": 35100.318812294,
+      "nanoErg": "35100318812294",
+      "sharePct": 0.6,
+      "exposureInterpretation": "Diffie-Hellman tuple proofs, typical of mixing and stealth-style contracts. Security rests on the same discrete-log assumption and the group elements are published in the script or in registers, so these boxes are exposed at rest."
+    },
+    {
+      "classId": "E",
+      "rule": "No sigma leaf, dataInputs dependency",
+      "contractCount": 5,
+      "erg": 29255.142907901,
+      "nanoErg": "29255142907901",
+      "sharePct": 0.5,
+      "exposureInterpretation": "The script holds no key, but its outcome depends on boxes supplied as data inputs (for example a price or state feed identified by a token). Exposure is inherited from whoever controls those referenced boxes and their identifying tokens. This is not visible in the script: custody of the referenced tokens has to be traced."
+    },
+    {
+      "classId": "F",
+      "rule": "No sigma leaf, bare NFT gate or executeFromVar",
+      "contractCount": 4,
+      "erg": 1890591.357331036,
+      "nanoErg": "1890591357331036",
+      "sharePct": 32.54,
+      "exposureInterpretation": "The script holds no key and hands full or partial authority to the holder of a specific token (a bare token-id equality on a top-level branch) or to a script supplied at spend time. Exposure equals the custody model of that token or script (script-locked, threshold or key-held), which the script itself does not show. Custody tracing is required."
+    },
+    {
+      "classId": "G",
+      "rule": "No sigma leaf, no dataInputs",
+      "contractCount": 8,
+      "erg": 913523.211659988,
+      "nanoErg": "913523211659988",
+      "sharePct": 15.72,
+      "exposureInterpretation": "No key and no data-input dependency: spending follows on-chain state transitions only (for example pool or permit logic). There is no direct key exposure in the script, but authority can still enter through tokens the script recognises or through counterpart boxes in the same transaction, so a custody and counterpart review is needed before treating these as safe."
+    }
+  ],
+  "templateSummary": [
+    {
+      "templateHash": "4d0028d7861677d97650a871818ac9a2d5658d43fb0d07ea7e66bd948f88eb4d",
+      "treeSizeBytes": 380,
+      "classId": "B",
+      "contractCount": 2,
+      "erg": 2407806.237425752,
+      "nanoErg": "2407806237425752",
+      "sharePct": 41.44,
+      "threshold": "6 of 10"
+    },
+    {
+      "templateHash": "c7709a676c759d639d828aa54f75bc0d9480b3fc5f5cd1203ffd1df55f53140e",
+      "treeSizeBytes": 722,
+      "classId": "F",
+      "contractCount": 1,
+      "erg": 1596713.346702455,
+      "nanoErg": "1596713346702455",
+      "sharePct": 27.48
+    },
+    {
+      "templateHash": "850f2d5b02b3e66612e5499953fe8dfe54b8c077a0bd85362b5c706ffebd2bae",
+      "treeSizeBytes": 412,
+      "classId": "G",
+      "contractCount": 1,
+      "erg": 641727.119251794,
+      "nanoErg": "641727119251794",
+      "sharePct": 11.04
+    },
+    {
+      "templateHash": "59eeee379e227e993a280feacadb285f68c4e3ae2286f3fd081d4f83f236ac3c",
+      "treeSizeBytes": 99,
+      "classId": "B",
+      "contractCount": 1,
+      "erg": 292911.223281455,
+      "nanoErg": "292911223281455",
+      "sharePct": 5.04,
+      "threshold": "dynamic k of n"
+    },
+    {
+      "templateHash": "c00078acded11dc0075e7206157117105baf30b2cbccce11bbae6c277ee7de98",
+      "treeSizeBytes": 309,
+      "classId": "F",
+      "contractCount": 1,
+      "erg": 292615.109709675,
+      "nanoErg": "292615109709675",
+      "sharePct": 5.04
+    },
+    {
+      "templateHash": "2af229a1be3d59db211611085e8aa66ce2339805809417e54c2af0b6b401bb36",
+      "treeSizeBytes": 54,
+      "classId": "A",
+      "contractCount": 32,
+      "erg": 168905.196952646,
+      "nanoErg": "168905196952646",
+      "sharePct": 2.91
+    },
+    {
+      "templateHash": "c6fb63b67b49057c9e74d6009a041bfd59cd0b7963a0170c10984c635eafd50b",
+      "treeSizeBytes": 435,
+      "classId": "G",
+      "contractCount": 1,
+      "erg": 130200,
+      "nanoErg": "130200000000000",
+      "sharePct": 2.24
+    },
+    {
+      "templateHash": "bacea7c6d7afcf9080ad9043d844c46274f141c3ee5cda7a378d112a7afeeb87",
+      "treeSizeBytes": 394,
+      "classId": "G",
+      "contractCount": 1,
+      "erg": 56065.992231546,
+      "nanoErg": "56065992231546",
+      "sharePct": 0.96
+    },
+    {
+      "templateHash": "5cf7ae4d451a8dbe3aec6620e6843b6b5922f4fb1064d1b541f6d8958f3ff47e",
+      "treeSizeBytes": 429,
+      "classId": "G",
+      "contractCount": 1,
+      "erg": 52800,
+      "nanoErg": "52800000000000",
+      "sharePct": 0.91
+    },
+    {
+      "templateHash": "441438d8b1a847e8cc6f8c19e43e6c63e516cf1e1db45f246c1b6e84f70e685f",
+      "treeSizeBytes": 198,
+      "classId": "D",
+      "contractCount": 1,
+      "erg": 31746.27975,
+      "nanoErg": "31746279750000",
+      "sharePct": 0.55
+    },
+    {
+      "templateHash": "52ae37a629f00ac86774ff4b9b30cc144329c4bac5148f7c804b02a5ccf2852b",
+      "treeSizeBytes": 484,
+      "classId": "G",
+      "contractCount": 1,
+      "erg": 25755.316155018,
+      "nanoErg": "25755316155018",
+      "sharePct": 0.44
+    },
+    {
+      "templateHash": "0459b0766ff5504ee234dba3582b7880ed3281c9a76dd42ba99dc8eef008d1b7",
+      "treeSizeBytes": 1262,
+      "classId": "E",
+      "contractCount": 1,
+      "erg": 13721.130993395,
+      "nanoErg": "13721130993395",
+      "sharePct": 0.24
+    },
+    {
+      "templateHash": "c4ab8f4e8cfab60b16b9a151a37c08026395b778ca3c9617702aced952f2a167",
+      "treeSizeBytes": 269,
+      "classId": "B",
+      "contractCount": 3,
+      "erg": 12918.5115162,
+      "nanoErg": "12918511516200",
+      "sharePct": 0.22,
+      "threshold": "4 of 7"
+    },
+    {
+      "templateHash": "cd850616f538f665af6af85b537bd63900e14439aa9fc6e07547d6e94366c515",
+      "treeSizeBytes": 2869,
+      "classId": "C",
+      "contractCount": 1,
+      "erg": 11585.731430022,
+      "nanoErg": "11585731430022",
+      "sharePct": 0.2
+    },
+    {
+      "templateHash": "f75f464df95f7d8b771b236f68d3a3a3fc24313f4e417cae950a58c4a528ad13",
+      "treeSizeBytes": 223,
+      "classId": "C",
+      "contractCount": 1,
+      "erg": 10800.012,
+      "nanoErg": "10800012000000",
+      "sharePct": 0.19
+    },
+    {
+      "templateHash": "bff7d38d6ae0f20715a5e406016c6d08d0f95485a9a78cce4d9a27b31eda6369",
+      "treeSizeBytes": 663,
+      "classId": "E",
+      "contractCount": 1,
+      "erg": 10186.355192284,
+      "nanoErg": "10186355192284",
+      "sharePct": 0.18
+    },
+    {
+      "templateHash": "842e6165a18b3a284980198c5fdef8de2cdb700e95d0887348a41b316203bad8",
+      "treeSizeBytes": 195,
+      "classId": "B",
+      "contractCount": 3,
+      "erg": 10054.0129,
+      "nanoErg": "10054012900000",
+      "sharePct": 0.17,
+      "threshold": "3 of 5"
+    },
+    {
+      "templateHash": "063c6980d20d9956e9d004dafb049e6c9d646300a3466c6a19dba952213af9ec",
+      "treeSizeBytes": 46,
+      "classId": "A",
+      "contractCount": 2,
+      "erg": 7720.57621361,
+      "nanoErg": "7720576213610",
+      "sharePct": 0.13
+    },
+    {
+      "templateHash": "9662579c80ed310211eb23d3904b51fce2ac0ddf020bdbe1b3efd1513f121042",
+      "treeSizeBytes": 48,
+      "classId": "A",
+      "contractCount": 1,
+      "erg": 5991.376047178,
+      "nanoErg": "5991376047178",
+      "sharePct": 0.1
+    },
+    {
+      "templateHash": "133f02e26a295425aa0fd9d8257cb525e57b9c4630541eeb84f5c516b0fffdb0",
+      "treeSizeBytes": 2402,
+      "classId": "E",
+      "contractCount": 3,
+      "erg": 5347.656722222,
+      "nanoErg": "5347656722222",
+      "sharePct": 0.09
+    },
+    {
+      "templateHash": "05b263637b4c055b66c22598d609c5780efc59e2f7ec2f5ad43bbfdb67c5c23e",
+      "treeSizeBytes": 628,
+      "classId": "C",
+      "contractCount": 1,
+      "erg": 4745.11,
+      "nanoErg": "4745110000000",
+      "sharePct": 0.08
+    },
+    {
+      "templateHash": "76fb608217788427bc0ee0c4f7319982b618d98857ba5c1c8753b2c12ee4c139",
+      "treeSizeBytes": 2113,
+      "classId": "G",
+      "contractCount": 2,
+      "erg": 3774.78342163,
+      "nanoErg": "3774783421630",
+      "sharePct": 0.06
+    },
+    {
+      "templateHash": "b4a78b84c0581ff6bdd3f3c2c3ea996e9d6e83fcceb0d4308ac19c466dcb74da",
+      "treeSizeBytes": 121,
+      "classId": "B",
+      "contractCount": 1,
+      "erg": 3247.542,
+      "nanoErg": "3247542000000",
+      "sharePct": 0.06,
+      "threshold": "2 of 3"
+    },
+    {
+      "templateHash": "6cc8dbf7ada453617b954cec52fcb82578eeb4c5898f4a8de51eccdbde6a8241",
+      "treeSizeBytes": 154,
+      "classId": "G",
+      "contractCount": 1,
+      "erg": 3200.0006,
+      "nanoErg": "3200000600000",
+      "sharePct": 0.06
+    },
+    {
+      "templateHash": "a556268b0216629be671512853f89961656339af1db4ac58e31e226b8b88f159",
+      "treeSizeBytes": 155,
+      "classId": "D",
+      "contractCount": 1,
+      "erg": 2229.072812294,
+      "nanoErg": "2229072812294",
+      "sharePct": 0.04
+    },
+    {
+      "templateHash": "38528b98b72b390f3c0354fc2d91663aa35a35e4341af3bb2ecfed60023b2195",
+      "treeSizeBytes": 247,
+      "classId": "C",
+      "contractCount": 1,
+      "erg": 1500,
+      "nanoErg": "1500000000000",
+      "sharePct": 0.03
+    },
+    {
+      "templateHash": "cf72ad1aaaf4b2a5c6f86a0d9cf71e98a3cdfba7989838aaed2d205c43734ef0",
+      "treeSizeBytes": 633,
+      "classId": "C",
+      "contractCount": 1,
+      "erg": 1290.9036,
+      "nanoErg": "1290903600000",
+      "sharePct": 0.02
+    },
+    {
+      "templateHash": "7d507235e5dd3e050ef15defb05f758e40f0bf41563cdadaebb5d93a74927439",
+      "treeSizeBytes": 261,
+      "classId": "D",
+      "contractCount": 1,
+      "erg": 1124.96625,
+      "nanoErg": "1124966250000",
+      "sharePct": 0.02
+    },
+    {
+      "templateHash": "7cf29b28acef02646eb0e34c9681593dbf531d2dfc884cc1afdf8e3224b9b206",
+      "treeSizeBytes": 59,
+      "classId": "F",
+      "contractCount": 1,
+      "erg": 836.994,
+      "nanoErg": "836994000000",
+      "sharePct": 0.01
+    },
+    {
+      "templateHash": "ea5f97f7597b325fefbe3cccc3024fd104f381d4460c8997e73591b895322c45",
+      "treeSizeBytes": 407,
+      "classId": "A",
+      "contractCount": 1,
+      "erg": 579.59625,
+      "nanoErg": "579596250000",
+      "sharePct": 0.01
+    },
+    {
+      "templateHash": "747a12b4860e32daf22f82347dc4f13cace8fd01e3bdf87faf48bbe0ca8ef559",
+      "treeSizeBytes": 283,
+      "classId": "C",
+      "contractCount": 1,
+      "erg": 507.919813937,
+      "nanoErg": "507919813937",
+      "sharePct": 0.01
+    },
+    {
+      "templateHash": "5153fa5abfba50949e575b22bbb8facc95540e4744027b8fd2da687a09fa2555",
+      "treeSizeBytes": 567,
+      "classId": "A",
+      "contractCount": 1,
+      "erg": 487.64212706,
+      "nanoErg": "487642127060",
+      "sharePct": 0.01
+    },
+    {
+      "templateHash": "cd3b6b5003514f260004d8836904ac1e6c0d111d7d8bb29c1230ff8fe8e5d4a9",
+      "treeSizeBytes": 310,
+      "classId": "C",
+      "contractCount": 1,
+      "erg": 447.906504956,
+      "nanoErg": "447906504956",
+      "sharePct": 0.01
+    },
+    {
+      "templateHash": "1cc9d66a1e516801683875d37e538fc008207df8b3b853be45c57a27e97a6318",
+      "treeSizeBytes": 421,
+      "classId": "F",
+      "contractCount": 1,
+      "erg": 425.906918906,
+      "nanoErg": "425906918906",
+      "sharePct": 0.01
+    },
+    {
+      "templateHash": "ef36579f06c8a17e5a2818ec8b3332bfa5f941eec906e14db4d570c7c297278b",
+      "treeSizeBytes": 319,
+      "classId": "C",
+      "contractCount": 1,
+      "erg": 383.1222,
+      "nanoErg": "383122200000",
+      "sharePct": 0.01
+    }
+  ],
+  "architecturalNotes": [
+    {
+      "id": "oracle-freshness",
+      "basis": "decoded scripts",
+      "note": "Neither the SigmaUSD Bank V2 script nor the Dexy USD bank enforces an oracle freshness bound. SigmaUSD Bank V2 reads the rate from the pool box in dataInputs and never tests that box's height or creation info. The Dexy USD bank script reads no oracle at all; its action scripts read the pool box rate without a height or creation-info test and rely on LP-rate bands, tracker delays and period spacing instead.",
+      "migrationRelevance": "Oracle liveness is a dependency of both banks. Any plan that freezes or throttles classical keys has to keep the feeds live or accept trading at the last posted rate within those guards."
+    },
+    {
+      "id": "dexy-refresh-signature",
+      "basis": "decoded scripts",
+      "note": "The Dexy USD oracle pool refresh is not signature-free. The refresh script requires a proveDlog over the R4 key of one of the collected datapoint boxes, selected by a context variable, and datapoints must be re-created by their owners each epoch. Only the collection branch of the datapoint script is signature-free.",
+      "migrationRelevance": "The feed needs live classical signers every epoch. A post-quantum feed needs a new refresh contract and new datapoint boxes, not only a pool box update."
+    },
+    {
+      "id": "custody-trace-required",
+      "basis": "method limit",
+      "note": "Classes E, F and G cannot be assessed by AST scanning. Their authority sits in the custody of tokens the scripts recognise (update, ballot, refresh and oracle tokens). A reproducible census therefore needs a token custody trace to at least depth 2 for every 32-byte token constant.",
+      "migrationRelevance": "Protocol-level custody findings from that trace are reserved for private coordination with affected maintainers and are not part of this file."
+    },
+    {
+      "id": "largest-threshold-lock",
+      "basis": "decoded script",
+      "note": "The largest cohort contract is a plain atLeast(6 of 10) threshold with all ten secp256k1 keys as script constants and no token gate.",
+      "migrationRelevance": "Its keys cannot be rotated in place. Post-quantum custody means deploying a new lock script and moving the boxes."
+    }
+  ],
+  "evidence": {
+    "privateArchiveFiles": 58,
+    "privateArchiveManifestSha256": "b48c2c758de570e7b53a2ccd2397f218983d99ddde9addaac382d29855e3d5c2",
+    "note": "Commitment to the private evidence archive (raw trees, decoded scripts, custody rows). The archive is available to maintainers on request."
+  }
+}

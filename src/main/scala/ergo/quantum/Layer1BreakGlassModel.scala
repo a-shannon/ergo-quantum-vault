@@ -70,6 +70,31 @@ object Layer1BreakGlassModel {
   final val RevealMaturityN: Int = 720
   final val MaxThresholdQuorum: Int = 7
   final val MaxPhysicalWritesPerBlock: Int = 64
+  final val Layer1ExtensionCapBytes: Int = 24576
+  final val CompleteExtensionCapBytes: Int = 32768
+  final val ExtensionHeaderIdBytes: Int = 32
+  final val MinExtensionFieldSerializedBytes: Int = 3  // 2 B key + 1 B length (0)
+  final val MaxExtensionFieldSerializedBytes: Int = 67 // 2 B key + 1 B length (64) + 64 B max value (Ergo v6.0.8)
+
+  /** Number of 64-byte Extension value fragments required for a byte stream. */
+  def extensionFragmentCount(rawBytes: Int): Int =
+    if (rawBytes <= 0) 0 else (rawBytes + 63) / 64
+
+  /** Exact Rev 5 Section 3.2 Extension framed bytes (2-byte key + 1-byte len + <= 64 value bytes per fragment). */
+  def framedExtensionBytes(rawBytes: Int): Int =
+    if (rawBytes <= 0) 0 else rawBytes + 3 * ((rawBytes + 63) / 64)
+
+  /** Unsigned VLQ byte length matching Ergo v6.0.8 ExtensionSerializer.putUInt(fields.size). */
+  def vlqUIntBytes(value: Long): Int = {
+    require(value >= 0L, s"VLQ unsigned int must be non-negative: $value")
+    var v = value
+    var len = 1
+    while (v >= 0x80L) {
+      v >>>= 7
+      len += 1
+    }
+    len
+  }
 
   final val DripPeriodBlocks: Int = 720
   final val FreshnessWindowW: Int = 5
@@ -564,6 +589,18 @@ object Layer1BreakGlassModel {
   final case class AvlUpdate(key: ADKey, value: Array[Byte]) extends AvlMutation
   final case class AvlRemove(key: ADKey) extends AvlMutation
 
+  final case class ExtensionCapacity(
+      physicalWrites: Int,
+      mandatoryWrites: Int,
+      effectiveLookupCount: Int,
+      workingLookupCount: Int,
+      manifestBytes: Int,
+      rawProofBytes: Int,
+      fragmentCount: Int,
+      layer1FieldBytes: Int,
+      completeExtensionBytes: Int
+  )
+
   final case class BlockCommitResult(
       manifest: Manifest,
       reg01ProofOpt: Option[Array[Byte]],
@@ -572,7 +609,8 @@ object Layer1BreakGlassModel {
       physicalWriteCount: Int,
       reg01EffProofOpt: Option[Array[Byte]] = None,
       regPinEffProofOpt: Option[Array[Byte]] = None,
-      regMinerEffProofOpt: Option[Array[Byte]] = None
+      regMinerEffProofOpt: Option[Array[Byte]] = None,
+      extensionCapacity: ExtensionCapacity = ExtensionCapacity(0, 0, 0, 0, 0, 0, 0, 0, 0)
   )
 
   private final case class BlockAvlDelta(
@@ -903,24 +941,45 @@ object Layer1BreakGlassModel {
     def applyBlock(
         ops: Seq[RegistryOp] = Seq.empty,
         ballot: BlockBallot = BlockBallot(),
-        recordSnapshot: Boolean = true
+        recordSnapshot: Boolean = true,
+        externalExtensionBytes: Int = 0,
+        externalFieldCount: Int = 0
     ): Either[String, BlockCommitResult] =
-      applyBlockInternal(ops, ballot, recordSnapshot, injectMinerDigestMismatchForTest = false)
+      applyBlockInternal(ops, ballot, recordSnapshot, externalExtensionBytes, injectMinerDigestMismatchForTest = false, externalFieldCount)
 
     private[quantum] def applyBlockForAtomicityTest(
         ops: Seq[RegistryOp],
         ballot: BlockBallot = BlockBallot(),
         recordSnapshot: Boolean = true,
-        injectMinerDigestMismatchForTest: Boolean = false
+        externalExtensionBytes: Int = 0,
+        injectMinerDigestMismatchForTest: Boolean = false,
+        externalFieldCount: Int = 0
     ): Either[String, BlockCommitResult] =
-      applyBlockInternal(ops, ballot, recordSnapshot, injectMinerDigestMismatchForTest)
+      applyBlockInternal(ops, ballot, recordSnapshot, externalExtensionBytes, injectMinerDigestMismatchForTest, externalFieldCount)
 
     private def applyBlockInternal(
         ops: Seq[RegistryOp],
         ballot: BlockBallot,
         recordSnapshot: Boolean,
-        injectMinerDigestMismatchForTest: Boolean
+        externalExtensionBytes: Int,
+        injectMinerDigestMismatchForTest: Boolean,
+        externalFieldCount: Int
     ): Either[String, BlockCommitResult] = {
+      if (externalExtensionBytes < 0) {
+        return Left(s"externalExtensionBytes must be non-negative: $externalExtensionBytes")
+      }
+      if (externalFieldCount < 0) {
+        return Left(s"externalFieldCount must be non-negative: $externalFieldCount")
+      }
+      if (externalExtensionBytes > 0 && externalFieldCount == 0) {
+        return Left(s"externalFieldCount must be > 0 when externalExtensionBytes ($externalExtensionBytes) > 0")
+      }
+      if (externalFieldCount > 0 && externalExtensionBytes.toLong < externalFieldCount.toLong * MinExtensionFieldSerializedBytes.toLong) {
+        return Left(s"externalExtensionBytes ($externalExtensionBytes) too small for $externalFieldCount Extension fields (min $MinExtensionFieldSerializedBytes B/field)")
+      }
+      if (externalFieldCount > 0 && externalExtensionBytes.toLong > externalFieldCount.toLong * MaxExtensionFieldSerializedBytes.toLong) {
+        return Left(s"externalExtensionBytes ($externalExtensionBytes) exceeds Ergo v6.0.8 64 B value cap for $externalFieldCount Extension fields (max ${externalFieldCount.toLong * MaxExtensionFieldSerializedBytes.toLong} B)")
+      }
       val h = manifest.height + 1
 
       // --- Step 1: Validate ballot & compute next manifest / legacy voting fields (Rev 5 §§2.2, 3.1) ---
@@ -1553,52 +1612,31 @@ object Layer1BreakGlassModel {
         Left(err)
       }
 
-      val effProof01Opt = applyAndVerifyEffectiveLookups(prover01E, manifest.reg01Effective, effLookups01.toVector).fold(err => return failAtomically(err), identity)
-      val effProofPinOpt = applyAndVerifyEffectiveLookups(proverPinE, manifest.regPinEffective, effLookupsPin.toVector).fold(err => return failAtomically(err), identity)
-      val effProofMinerOpt = applyAndVerifyEffectiveLookups(proverMinerE, manifest.regMinerEffective, effLookupsMiner.toVector).fold(err => return failAtomically(err), identity)
+      val effLookups01Sorted = sortDistinctLookups(effLookups01.toVector)
+      val effLookupsPinSorted = sortDistinctLookups(effLookupsPin.toVector)
+      val effLookupsMinerSorted = sortDistinctLookups(effLookupsMiner.toVector)
+      val wrkLookups01Sorted = sortDistinctLookups(wrkLookups01.toVector)
+      val wrkLookupsPinSorted = sortDistinctLookups(wrkLookupsPin.toVector)
+      val wrkLookupsMinerSorted = sortDistinctLookups(wrkLookupsMiner.toVector)
 
-      val (w01, proof01Opt) = applyAndVerifyWorkingTransition(prover01, manifest.reg01Working, wrkLookups01.toVector, vec01).fold(err => return failAtomically(err), identity)
-      val (wPin, proofPinOpt) = applyAndVerifyWorkingTransition(proverPin, manifest.regPinWorking, wrkLookupsPin.toVector, vecPin).fold(err => return failAtomically(err), identity)
-      val (wMiner, proofMinerOpt) = applyAndVerifyWorkingTransition(proverMiner, manifest.regMinerWorking, wrkLookupsMiner.toVector, vecMiner, injectMinerDigestMismatchForTest).fold(err => return failAtomically(err), identity)
+      val effProof01Opt = applyAndVerifyEffectiveLookups(prover01E, manifest.reg01Effective, effLookups01Sorted).fold(err => return failAtomically(err), identity)
+      val effProofPinOpt = applyAndVerifyEffectiveLookups(proverPinE, manifest.regPinEffective, effLookupsPinSorted).fold(err => return failAtomically(err), identity)
+      val effProofMinerOpt = applyAndVerifyEffectiveLookups(proverMinerE, manifest.regMinerEffective, effLookupsMinerSorted).fold(err => return failAtomically(err), identity)
 
-      reg01W = next01W.toMap
-      reg03W = next03W.toMap
-      reg02W = next02W.toMap
-      head02W = nextHead02W.toMap
-      reg04W = next04W.toMap
-      reg05W = next05W.toMap
-      legacyRoundStart = nextLegacyRoundStart
-      legacyHeaderVotes = nextLegacyHeaderVotes
-      legacyEpochVoteActive = nextLegacyEpochVoteActive
-      legacyScheduledActivation = nextLegacyScheduledAct
-      earliestNextLegacyRound = nextEarliestLegacyRound
+      val (w01, proof01Opt) = applyAndVerifyWorkingTransition(prover01, manifest.reg01Working, wrkLookups01Sorted, vec01).fold(err => return failAtomically(err), identity)
+      val (wPin, proofPinOpt) = applyAndVerifyWorkingTransition(proverPin, manifest.regPinWorking, wrkLookupsPinSorted, vecPin).fold(err => return failAtomically(err), identity)
+      val (wMiner, proofMinerOpt) = applyAndVerifyWorkingTransition(proverMiner, manifest.regMinerWorking, wrkLookupsMinerSorted, vecMiner, injectMinerDigestMismatchForTest).fold(err => return failAtomically(err), identity)
 
-      if (totalWrites > 0) {
-        avlLog = avlLog :+ (h -> BlockAvlDelta(vec01, vecPin, vecMiner))
-      }
-
+      // --- Step 4: Build candidate manifest & enforce Rev 5 Section 3.2 Extension byte budgets atomically ---
       val isCheckpoint = ((h + 1 - hShip) % CheckpointSpacing) == 0
       val (e01, ePin, eMiner, ckptH) =
         if (isCheckpoint) {
-          val prevCkpt = manifest.lastCheckpointHeight
-          if (avlLog.exists(_._1 > prevCkpt)) {
-            val (ep01, epPin, epMiner) = rebuildProversUpTo(h)
-            prover01E = ep01
-            proverPinE = epPin
-            proverMinerE = epMiner
-          }
-          reg01E = reg01W
-          reg03E = reg03W
-          reg02E = reg02W
-          head02E = head02W
-          reg04E = reg04W
-          reg05E = reg05W
           (w01.clone(), wPin.clone(), wMiner.clone(), h)
         } else {
           (manifest.reg01Effective.clone(), manifest.regPinEffective.clone(), manifest.regMinerEffective.clone(), manifest.lastCheckpointHeight)
         }
 
-      manifest = Manifest(
+      val candidateManifest = Manifest(
         height = h,
         pqBreakGlassState = nextState,
         ballotEpochStart = nextEpochStart,
@@ -1617,6 +1655,85 @@ object Layer1BreakGlassModel {
         regPinWorking = wPin,
         regMinerWorking = wMiner
       )
+
+      val manifestByteLen = candidateManifest.encode.length
+      val rawProofBytes =
+        effProof01Opt.map(_.length).getOrElse(0) +
+        proof01Opt.map(_.length).getOrElse(0) +
+        effProofPinOpt.map(_.length).getOrElse(0) +
+        proofPinOpt.map(_.length).getOrElse(0) +
+        effProofMinerOpt.map(_.length).getOrElse(0) +
+        proofMinerOpt.map(_.length).getOrElse(0)
+      val proofStreamBytes = 24 + rawProofBytes // 6 x 4-byte B(x) length prefixes + 6 proof payloads
+      val ballotFieldCount = if (ballot.armVote || ballot.disarmExtensionSignal) 1 else 0
+      val ballotFieldBytes = ballotFieldCount * 4
+      val fragmentCount = extensionFragmentCount(manifestByteLen) + extensionFragmentCount(proofStreamBytes)
+      val layer1FieldBytes = framedExtensionBytes(manifestByteLen) + framedExtensionBytes(proofStreamBytes) + ballotFieldBytes
+      // Ergo v6.0.8 ExtensionSerializer: 32-byte headerId + VLQ(totalFields) + all field entries
+      val totalFieldCountLong = fragmentCount.toLong + ballotFieldCount.toLong + externalFieldCount.toLong
+      val extensionHeaderOverheadLong = ExtensionHeaderIdBytes.toLong + vlqUIntBytes(totalFieldCountLong).toLong
+      val completeExtensionBytesLong = extensionHeaderOverheadLong + layer1FieldBytes.toLong + externalExtensionBytes.toLong
+
+      if (layer1FieldBytes > Layer1ExtensionCapBytes) {
+        return failAtomically(
+          s"Block exceeded Rev 5 Layer 1 Extension cap: $layer1FieldBytes B > $Layer1ExtensionCapBytes B " +
+            s"(manifest=$manifestByteLen B, rawProofs=$rawProofBytes B, ballot=$ballotFieldBytes B)"
+        )
+      }
+      if (completeExtensionBytesLong > CompleteExtensionCapBytes.toLong) {
+        return failAtomically(
+          s"Block exceeded legacy complete Extension cap: $completeExtensionBytesLong B > $CompleteExtensionCapBytes B " +
+            s"(headerAndCount=$extensionHeaderOverheadLong B, layer1=$layer1FieldBytes B, external=$externalExtensionBytes B, totalFields=$totalFieldCountLong)"
+        )
+      }
+      val completeExtensionBytes = completeExtensionBytesLong.toInt
+
+      val extCap = ExtensionCapacity(
+        physicalWrites = totalWrites,
+        mandatoryWrites = orderedRentOps.size,
+        effectiveLookupCount = effLookups01Sorted.size + effLookupsPinSorted.size + effLookupsMinerSorted.size,
+        workingLookupCount = wrkLookups01Sorted.size + wrkLookupsPinSorted.size + wrkLookupsMinerSorted.size,
+        manifestBytes = manifestByteLen,
+        rawProofBytes = rawProofBytes,
+        fragmentCount = fragmentCount,
+        layer1FieldBytes = layer1FieldBytes,
+        completeExtensionBytes = completeExtensionBytes
+      )
+
+      // --- Step 5: Commit validated state, checkpoint effective provers, and publish manifest ---
+      reg01W = next01W.toMap
+      reg03W = next03W.toMap
+      reg02W = next02W.toMap
+      head02W = nextHead02W.toMap
+      reg04W = next04W.toMap
+      reg05W = next05W.toMap
+      legacyRoundStart = nextLegacyRoundStart
+      legacyHeaderVotes = nextLegacyHeaderVotes
+      legacyEpochVoteActive = nextLegacyEpochVoteActive
+      legacyScheduledActivation = nextLegacyScheduledAct
+      earliestNextLegacyRound = nextEarliestLegacyRound
+
+      if (totalWrites > 0) {
+        avlLog = avlLog :+ (h -> BlockAvlDelta(vec01, vecPin, vecMiner))
+      }
+
+      if (isCheckpoint) {
+        val prevCkpt = manifest.lastCheckpointHeight
+        if (avlLog.exists(_._1 > prevCkpt)) {
+          val (ep01, epPin, epMiner) = rebuildProversUpTo(h)
+          prover01E = ep01
+          proverPinE = epPin
+          proverMinerE = epMiner
+        }
+        reg01E = reg01W
+        reg03E = reg03W
+        reg02E = reg02W
+        head02E = head02W
+        reg04E = reg04W
+        reg05E = reg05W
+      }
+
+      manifest = candidateManifest
       if (recordSnapshot) history = history.updated(h, takeSnapshot())
       Right(BlockCommitResult(
         manifest.defensiveCopy,
@@ -1626,7 +1743,8 @@ object Layer1BreakGlassModel {
         totalWrites,
         effProof01Opt.map(_.clone()),
         effProofPinOpt.map(_.clone()),
-        effProofMinerOpt.map(_.clone())
+        effProofMinerOpt.map(_.clone()),
+        extCap
       ))
     }
 

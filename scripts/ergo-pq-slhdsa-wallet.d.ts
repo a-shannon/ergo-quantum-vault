@@ -19,8 +19,16 @@ export const MIN_REFRESH_BOX_VALUE_NANO: bigint;
 export const MAX_REFRESH_FEE_NANO: bigint;
 export const MIN_FEE_BOX_VALUE_NANO: bigint;
 export const DEFAULT_MAX_OWN_STUB_BOX_BYTES: 858;
+/** Ergo consensus MaxBoxSize (full serialized box); enforced on every output, never overridable. */
+export const CONSENSUS_MAX_BOX_SIZE_BYTES: 4096;
 export const VERIFIER_VAR_ID: 7;
 export const MINER_FEE_ERGO_TREE_HEX: string;
+/** Default wallet-side cap on the summed miner fee outputs of one spend (100,000,000 nanoERG = 0.1 ERG). */
+export const DEFAULT_MAX_FEE_NANO: bigint;
+/** Recommended minAnchorRemainingBlocks for Mode 2 batches (720 blocks, about one day). */
+export const RECOMMENDED_ANCHOR_AGE_MARGIN_BLOCKS: 720;
+export const DEFAULT_FEE_PER_BYTE_NANO: bigint;
+export const P2P_RELAY_TX_CAP_BYTES: 98304;
 
 export const PURE_DOMAIN_MAINNET: "ergo-slhdsa-pure-vault/v1/mainnet";
 export const PURE_DOMAIN_TESTNET: "ergo-slhdsa-pure-vault/v1/testnet";
@@ -54,10 +62,14 @@ export interface ErgoBoxCandidateInput {
   additionalRegisters?: Record<string, string>;
 }
 
+/**
+ * Full input box. `transactionId` and `index` are mandatory on every builder: the SDK recomputes the
+ * consensus `ErgoBox.id` from all fields and fails closed if it differs from `boxId`.
+ */
 export interface VaultInputBox extends ErgoBoxCandidateInput {
   boxId: string;
-  transactionId?: string;
-  index?: number;
+  transactionId: string;
+  index: number;
 }
 
 export interface Eip12VaultInputBox extends ErgoBoxCandidateInput {
@@ -115,10 +127,28 @@ export interface Eip12Output {
 
 export interface SpendSafetyOptions {
   allowTokenBurn?: string[];
+  /** Positive safe integer (strings, NaN and non-integers are rejected). Default 858 (ergo#2251 cap). */
   maxOwnStubOutputBytes?: number;
+  /**
+   * Explicit opt-in (strict boolean) required whenever maxOwnStubOutputBytes exceeds 858
+   * (DEFAULT_MAX_OWN_STUB_BOX_BYTES). Default false: a cap above 858 is rejected. Even when true,
+   * the cap may not exceed the consensus MaxBoxSize (CONSENSUS_MAX_BOX_SIZE_BYTES = 4096), so only
+   * 859..4096 is accepted as an opt-in override.
+   */
+  allowOversizedStub?: boolean;
   requireFeeOutput?: boolean;
   minFeeNano?: AmountInput;
+  /**
+   * Strict boolean. When true, outputs may exceed the vault inputs (value added by external inputs),
+   * but total output ERG below the vault input ERG is still rejected.
+   */
   allowExternalFunding?: boolean;
+  /** Cap on the summed miner fee outputs. Default DEFAULT_MAX_FEE_NANO (0.1 ERG). */
+  maxFeeNano?: AmountInput;
+  /** Explicit opt-in to exceed maxFeeNano. */
+  allowHighFee?: boolean;
+  /** Mode 2 batches: minimum blocks INPUTS(0) must have left before its 1,051,200-block expiry. Default 0. */
+  minAnchorRemainingBlocks?: number;
 }
 
 export interface PureSpendTxResult {
@@ -130,6 +160,8 @@ export interface PureSpendTxResult {
   p2sAddress: string;
   stubErgoTreeHex: string;
   verifierAstHashHex: string;
+  /** Blocks left before INPUTS(0) expires for Mode 2 delegation (null for single-input spends). */
+  anchorRemainingBlocks: number | null;
   txDigestHex: string;
   signatureHex: string;
   requiresSchnorrCoSign: false;
@@ -149,6 +181,7 @@ export interface HybridMode0TxResult {
   p2sAddress: string;
   stubErgoTreeHex: string;
   verifierAstHashHex: string;
+  anchorRemainingBlocks: number | null;
   classicalPkHex: string;
   txDigestHex: string;
   signatureHex: string;
@@ -169,6 +202,7 @@ export interface HybridEscapeTxResult {
   p2sAddress: string;
   stubErgoTreeHex: string;
   verifierAstHashHex: string;
+  anchorRemainingBlocks: number | null;
   escapeColdPkHex: string;
   escapePqPkHashHex: string;
   txDigestHex: string;
@@ -200,13 +234,20 @@ export function keygenSlhDsaSha2_128s(seed48: Uint8Array | string): SlhDsaKeyPai
 export function signSlhDsaSha2_128s(
   seed48OrKp: Uint8Array | string | SlhDsaKeyPair,
   msg: Uint8Array | string,
-  options?: { deterministic?: boolean; optRand?: Uint8Array | string }
+  /** verifySelf (default true) verifies the signature before release and throws on any fault. */
+  options?: { deterministic?: boolean; optRand?: Uint8Array | string; verifySelf?: boolean }
 ): Uint8Array;
 export function verifySlhDsaSha2_128s(
   pk32: Uint8Array | string,
   msg: Uint8Array | string,
   sig7856: Uint8Array | string
 ): boolean;
+/**
+ * Throws unless `regBytes` is exactly one canonically encoded Sigma constant (zero trailing bytes, no
+ * truncated payload, supported type). Applied to every `R4..R9` value by the box serializer.
+ */
+export function assertValidSigmaConstantBytes(regBytes: Uint8Array, label?: string): void;
+/** Every `additionalRegisters` value must be exactly one canonical Sigma constant. */
 export function serializeBoxCandidateBytesWithoutRefForDigest(out: ErgoBoxCandidateInput): Uint8Array;
 export function computeErgoBoxIdHex(
   candidate: ErgoBoxCandidateInput,
@@ -229,7 +270,7 @@ export function buildStatelessSlhDsaPureSpendTx(
     network?: "mainnet" | "testnet";
     height: number;
     vaultInputs: VaultInputBox[];
-    dataInputs?: Array<string | { boxId: string }>;
+    dataInputs?: Array<string | Eip12VaultInputBox | { boxId: string }>;
     outputs: ErgoBoxCandidateInput[];
     deterministic?: boolean;
     optRand?: Uint8Array | string;
@@ -259,7 +300,7 @@ export function buildStatelessSlhDsaHybridEscapeTx(
     network?: "mainnet" | "testnet";
     height: number;
     vaultInputs: VaultInputBox[];
-    dataInputs?: Array<string | { boxId: string }>;
+    dataInputs?: Array<string | Eip12VaultInputBox | { boxId: string }>;
     outputs: ErgoBoxCandidateInput[];
     deterministic?: boolean;
     optRand?: Uint8Array | string;
@@ -275,3 +316,68 @@ export function buildStatelessSlhDsaRentRefreshTx(params: {
   feeNano?: AmountInput;
   amountFormat?: AmountFormat;
 }): RentRefreshTxResult;
+
+export interface StatelessSlhDsaFeeEstimate {
+  vaultKind: "pure" | "hybrid";
+  mode: 0 | 1 | 3;
+  inputCount: number;
+  outputCount: number;
+  estimatedTxBytes: number;
+  feePerByteNano: bigint;
+  recommendedFeeNano: bigint;
+  /** 2,000,000n for Mode 3 (on-chain bound), otherwise null. */
+  consensusMaxFeeNano: bigint | null;
+  exceedsRelayCap: boolean;
+}
+export function estimateStatelessSlhDsaFee(params: {
+  vaultKind: "pure" | "hybrid";
+  mode: 0 | 1 | 3;
+  inputCount?: number;
+  outputCount?: number;
+  /** Each dataInput adds 32 B. */
+  dataInputCount?: number;
+  /** Token (~40 B each) and register payload bytes not covered by the base measurement. */
+  extraBytes?: number;
+  feePerByteNano?: AmountInput;
+  minFeeNano?: AmountInput;
+}): StatelessSlhDsaFeeEstimate;
+
+export interface SignedTxInputLike {
+  boxId: string;
+  spendingProof?: { proofBytes?: string; extension?: Record<string, string> };
+  extension?: Record<string, string>;
+}
+export interface SignedTxLike {
+  id?: string;
+  inputs: SignedTxInputLike[];
+  dataInputs?: Array<string | { boxId: string }>;
+  outputs: ErgoBoxCandidateInput[];
+}
+export function assertEip12CosignExtensionParity(
+  unsignedTx: { inputs: Eip12UnsignedInput[]; dataInputs?: Eip12BoxData[]; outputs: ErgoBoxCandidateInput[] },
+  signedTx: SignedTxLike
+): { ok: true; inputCount: number; outputCount: number };
+
+export interface StatelessSlhDsaTxVerification {
+  ok: boolean;
+  mode: 0 | 1 | 3 | number | null;
+  vaultKind: "pure" | "hybrid" | null;
+  network: "mainnet" | "testnet" | string;
+  txDigestHex: string | null;
+  inputCount: number;
+  requiresSchnorrCoSign: boolean;
+  /** Always false: the classical Schnorr proof is presence-checked only. */
+  classicalSchnorrVerified: false;
+  anchorRemainingBlocks: number | null;
+  stubErgoTreeHex: string | null;
+  verifierAstHashHex: string | null;
+  reason: string | null;
+}
+export function verifyStatelessSlhDsaTx(params: {
+  signedTx: SignedTxLike;
+  inputBoxes: VaultInputBox[];
+  dataInputBoxes?: VaultInputBox[];
+  height: number;
+  vaultKind: "pure" | "hybrid";
+  network?: "mainnet" | "testnet";
+}): StatelessSlhDsaTxVerification;

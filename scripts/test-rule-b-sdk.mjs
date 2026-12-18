@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /**
  * Comprehensive unit & integration test suite for `scripts/ergo-pq-rule-b.mjs`
- * (Rule B `ergo-pq/v1` derivation + Section 5 authenticated wallet descriptor import).
+ * (Rule B `ergo-pq/v1` derivation + Section 5 authenticated wallet descriptor import), including the
+ * Scheme 101 dual-seed recovery helpers: all four `#1627` classical dialect vectors plus upstream
+ * pre-EIP-3 vectors, `recoverScheme101Candidates`, `recoverAstFromChain` (real upstream sigma-rust
+ * signed transaction) and the public `ergo-pq-recovery-card/v1`, with zero secret fields.
  *
  * Usage:
  *   node scripts/test-rule-b-sdk.mjs
@@ -14,12 +17,16 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 import {
+  CLASSICAL_ERGO_DIALECTS,
   bip39Seed,
+  buildScheme101RecoveryCard,
   buildStatelessSlhDsaHybridAstHex,
   buildStatelessSlhDsaHybridStubDescriptor,
   buildStatelessSlhDsaPureAstHex,
   buildStatelessSlhDsaPureStubDescriptor,
   buildStubErgoTreeHex,
+  classicalDerivationPathFor,
+  deriveClassicalErgoPublicKeyHex,
   deriveHardenedChild,
   deriveLeaf,
   deriveRoot,
@@ -33,8 +40,12 @@ import {
   expand,
   fromHexStrict,
   isValidCompressedSecp256k1Hex,
+  parseStatelessSlhDsaVerifierAst,
+  recoverAstFromChain,
+  recoverScheme101Candidates,
   validateDescriptorSchemaV1,
   verifyDescriptorImportV1,
+  verifyScheme101RecoveryCard,
 } from "./ergo-pq-rule-b.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -832,7 +843,215 @@ async function main() {
   assert.ok(getNode("hdDigestInfo").textContent.includes(fpInit.digestHex));
   assert.equal(fetchCalls, 0, "Tab 8 HD demo must make 0 network calls");
 
-  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8DigestAndHashRouteWiring=PASS pinnedVectors=6/6 negativeCases=${negativeCases})`);
+
+  // 10. Scheme 101 dual-seed recovery helpers (public-only outputs, counted negatives)
+  const forbiddenSecretKeys = new Set([
+    "seed48", "seed48Hex", "skSeed", "skSeedHex", "skPrf", "skPrfHex", "bip39SeedHex",
+    "leafHex", "leafHexes", "leaf", "secretHex", "vaultSeedHex", "privateKeyHex", "scalarHex", "chainCodeHex",
+  ]);
+  function assertNoSecretFields(obj, label, secretHexValues = []) {
+    const seen = new Set();
+    (function walk(x, p) {
+      if (!x || typeof x !== "object" || seen.has(x)) return;
+      seen.add(x);
+      for (const [k, v] of Object.entries(x)) {
+        if (forbiddenSecretKeys.has(k)) throw new Error(`${label}: forbidden secret field leaked at ${p}.${k}`);
+        walk(v, `${p}.${k}`);
+      }
+    })(obj, label);
+    const json = JSON.stringify(obj).toLowerCase();
+    for (const s of secretHexValues) {
+      if (json.includes(String(s).toLowerCase())) throw new Error(`${label}: secret value leaked into public output`);
+    }
+  }
+  function expectNotFound(result, label) {
+    assert.equal(result.found, false, `Expected found=false for: ${label}`);
+    assert.equal(typeof result.reason, "string");
+    negativeCases += 1;
+  }
+
+  // 10a. Pin all four Layer 1 Rev 5 Section 4.4 `#1627` vectors (S = 60 zero bytes || 000000cd, account 0, index 0)
+  const seed1627 = Buffer.alloc(64);
+  seed1627[63] = 0xcd;
+  const vectors1627 = [
+    ["canonical-eip3", 0, "02f532d4cf53c7429d7d09009912ce23c55fa5a4bd3e5c6a6732676c263ac7a661"],
+    ["canonical-eip3", 1, "0380cb90382945d0816f19ab240a830cba5edab133f5f34130d8c58c5f8f44a011"],
+    ["pre-1627-eip3", 0, "024ac9f5f6f921676af6f30037257aea12b74f3af2a0664f2bcf91ce62eec45366"],
+    ["pre-1627-eip3", 1, "02ee12c7af5fe5cc96dc14a148cb0ed99dc74c18de77a9674aa1a4c63d31b6ca1b"],
+  ];
+  let classicalDialectVectors = 0;
+  for (const [dialect, change, expectedPk] of vectors1627) {
+    assert.equal(deriveClassicalErgoPublicKeyHex(seed1627, { dialect, account: 0, change, index: 0 }), expectedPk, `#1627 ${dialect} change=${change}`);
+    classicalDialectVectors += 1;
+  }
+  // Upstream ergoplatform/ergo DerivationPathSpec vectors (pre-EIP-3 `m`, `m/1`; EIP-3 m/44'/429'/0'/0/0) + m/2, m/3 continuations
+  const liarSeed = bip39Seed("liar exercise solve delay betray sheriff method empower disease river recall vacuum", "");
+  const legacyVectors = [
+    [0, "038ca7b6df7b833b2151b70aabf46fee219da230220566c5f6f6540df1d93eda28"],
+    [1, "0355f1844244afc5fc8026dd963ddd19ddf8e1e0120bb4df284875ebcacd04d0bc"],
+    [2, "037285fb873b5a45116c9fca4c2c13c48924f400ad5c7829ca666cc9c784c345f9"],
+    [3, "03c3a0ef1ec619bf9dcba61f56c724704f40d06a6ea39be33b59f8670ce9500791"],
+  ];
+  for (const [index, expectedPk] of legacyVectors) {
+    assert.equal(deriveClassicalErgoPublicKeyHex(liarSeed, { dialect: "pre-eip3-legacy", index }), expectedPk, `pre-EIP-3 m/${index}`);
+    classicalDialectVectors += 1;
+  }
+  assert.equal(deriveClassicalErgoPublicKeyHex(liarSeed, {}), "035d7d758b5a4a67c0ffec26421f7ee90809b0e3fdb8f66448235b89cec668bb64");
+  classicalDialectVectors += 1;
+  assert.deepEqual([...CLASSICAL_ERGO_DIALECTS], ["canonical-eip3", "pre-1627-eip3", "pre-eip3-legacy"]);
+  assert.equal(classicalDerivationPathFor({ dialect: "pre-eip3-legacy", index: 0 }), "m");
+  assert.equal(classicalDerivationPathFor({ dialect: "pre-eip3-legacy", index: 7 }), "m/7");
+  assert.equal(classicalDerivationPathFor({ dialect: "pre-1627-eip3", account: 2, change: 1, index: 5 }), "m/44'/429'/2'/1/5");
+  expectThrows(() => deriveClassicalErgoPublicKeyHex(seed1627, { dialect: "electrum-v2" }), "unknown classical dialect");
+  expectThrows(() => deriveClassicalErgoPublicKeyHex(seed1627, { change: 2 }), "classical change = 2");
+  expectThrows(() => deriveClassicalErgoPublicKeyHex(seed1627, { account: -1 }), "negative classical account");
+  expectThrows(() => deriveClassicalErgoPublicKeyHex(seed1627, { index: 2 ** 31 }), "classical index >= 2^31");
+  expectThrows(() => deriveClassicalErgoPublicKeyHex(seed1627, { dialect: "pre-eip3-legacy", account: 1 }), "pre-EIP-3 legacy with account 1");
+  expectThrows(() => deriveClassicalErgoPublicKeyHex(seed1627, { dialect: "pre-eip3-legacy", change: 1, index: 1 }), "pre-EIP-3 legacy with change 1");
+  expectThrows(() => deriveClassicalErgoPublicKeyHex(seed1627.subarray(0, 32), {}), "32-byte classical seed");
+
+  // 10b. recoverScheme101Candidates finds real Scheme 101 stubs across dialects (hot seed = #1627 seed, where dialects diverge)
+  const coldRecoverySeed = bip39Seed("zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong", "");
+  const hotPrimary1 = deriveScheme101SlhDsaPrimary(seed1627, 0, 1);
+  const hotPrimary2 = deriveScheme101SlhDsaPrimary(seed1627, 0, 2);
+  const coldEsc1 = deriveScheme101SlhDsaColdEscape(coldRecoverySeed, 0, 1);
+  const coldEsc2 = deriveScheme101SlhDsaColdEscape(coldRecoverySeed, 0, 2);
+  const descPre1627 = buildStatelessSlhDsaHybridStubDescriptor(
+    deriveClassicalErgoPublicKeyHex(seed1627, { dialect: "pre-1627-eip3", index: 1 }),
+    hotPrimary1.publicKeyHex,
+    coldEsc1.publicKeyHashHex,
+    { account: 0, index: 1, escapeKeyCustody: "separate-cold-seed", classicalDerivationPath: "m/44'/429'/0'/0/1" }
+  );
+  const descLegacy = buildStatelessSlhDsaHybridStubDescriptor(
+    deriveClassicalErgoPublicKeyHex(seed1627, { dialect: "pre-eip3-legacy", index: 2 }),
+    hotPrimary2.publicKeyHex,
+    coldEsc2.publicKeyHashHex,
+    { account: 0, index: 2, escapeKeyCustody: "separate-cold-seed", classicalDerivationPath: "m/2" }
+  );
+  const stubPre1627 = buildStubErgoTreeHex(descPre1627.verifierAstHashHex, 7);
+  const stubLegacy = buildStubErgoTreeHex(descLegacy.verifierAstHashHex, 7);
+  const recovered = recoverScheme101Candidates({ hotSeed64: seed1627, coldSeed64: coldRecoverySeed, gapLimit: 3 });
+  assert.equal(recovered.length, 9, "3 indices x 3 divergent dialects must yield 9 distinct candidates on the #1627 seed");
+  const hitPre1627 = recovered.filter((c) => c.stubErgoTreeHex === stubPre1627);
+  assert.equal(hitPre1627.length, 1);
+  assert.equal(hitPre1627[0].dialect, "pre-1627-eip3");
+  assert.deepEqual(hitPre1627[0].equivalentDialects, ["pre-1627-eip3"]);
+  assert.equal(hitPre1627[0].index, 1);
+  assert.equal(hitPre1627[0].verifierAstHashHex, descPre1627.verifierAstHashHex);
+  assert.equal(hitPre1627[0].p2sAddress, encodeP2SAddress(stubPre1627, "mainnet"));
+  const hitLegacy = recovered.filter((c) => c.stubErgoTreeHex === stubLegacy);
+  assert.equal(hitLegacy.length, 1);
+  assert.equal(hitLegacy[0].dialect, "pre-eip3-legacy");
+  assert.equal(hitLegacy[0].classicalDerivationPath, "m/2");
+  const recoverySecretValues = [
+    seed1627.toString("hex"), coldRecoverySeed.toString("hex"),
+    hotPrimary1.seed48Hex, hotPrimary1.leafHex, hotPrimary2.seed48Hex, coldEsc1.seed48Hex, coldEsc1.leafHex, coldEsc2.seed48Hex,
+  ];
+  assertNoSecretFields(recovered, "recoverScheme101Candidates", recoverySecretValues);
+  // Cold-device export variant (no cold seed on the scanning device): public escape hashes only
+  const recoveredFromHashes = recoverScheme101Candidates({
+    hotSeed64: seed1627,
+    escapePqPkHashHexByPath: { "0/1": coldEsc1.publicKeyHashHex },
+    gapLimit: 3,
+    dialects: ["pre-1627-eip3"],
+  });
+  assert.equal(recoveredFromHashes.length, 1);
+  assert.equal(recoveredFromHashes[0].stubErgoTreeHex, stubPre1627);
+  // On an ordinary seed the canonical and pre-#1627 dialects coincide and are merged into one candidate
+  const merged = recoverScheme101Candidates({
+    hotSeed64: seed1,
+    escapePqPkHashHexByPath: { "0/0": coldEsc1.publicKeyHashHex },
+    gapLimit: 1,
+    dialects: ["canonical-eip3", "pre-1627-eip3"],
+  });
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].equivalentDialects, ["canonical-eip3", "pre-1627-eip3"]);
+  assertNoSecretFields(merged, "mergedCandidates", [seed1.toString("hex")]);
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627, coldSeed64: Buffer.from(seed1627) }), "recovery with cold seed == hot seed");
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627 }), "recovery without any cold escape source");
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627, escapePqPkHashHexByPath: { "0/x": coldEsc1.publicKeyHashHex } }), "malformed escape hash map key");
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627, escapePqPkHashHexByPath: { "0/1": "abcd" } }), "short escape hash map value");
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627, coldSeed64: coldRecoverySeed, gapLimit: 0 }), "gapLimit 0");
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627, coldSeed64: coldRecoverySeed, dialects: ["bitcore"] }), "unknown recovery dialect");
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627, coldSeed64: coldRecoverySeed, changes: [2] }), "recovery change 2");
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627.subarray(0, 32), coldSeed64: coldRecoverySeed }), "32-byte hot seed");
+  expectThrows(() => recoverScheme101Candidates({ hotSeed64: seed1627, coldSeed64: coldRecoverySeed, network: "devnet" }), "unknown recovery network");
+
+  // 10c. recoverAstFromChain recovers the AST from a real signed transaction (unmodified upstream sigma-rust Hybrid Mode 0 + Mode 2)
+  const upstreamBundle = JSON.parse(fs.readFileSync(path.join(repoRoot, "docs/upstream-sigma-rust-hybrid-cosign-bundle-v1.json"), "utf8"));
+  const spendVec = JSON.parse(fs.readFileSync(path.join(repoRoot, "docs/slhdsa-spend-vectors-v1.json"), "utf8"));
+  const upCase = upstreamBundle.cases.find((c) => c.tx.inputs.length === 2) || upstreamBundle.cases[0];
+  const hybStub = upCase.inputBoxes[0].ergoTree;
+  const astRec = recoverAstFromChain(hybStub, upCase.tx.inputs, { vaultKind: "hybrid", network: "mainnet" });
+  assert.equal(astRec.found, true, astRec.reason);
+  assert.equal(astRec.inputIndex, 0);
+  assert.equal(astRec.verifierAstBytesHex.length, 1799 * 2);
+  assert.equal(buildStubErgoTreeHex(pq.toHex(pq.blake2b256(fromHexStrict(astRec.verifierAstBytesHex))), 7), hybStub);
+  assert.equal(astRec.escapePqPkHashHex, spendVec.fixtures.hybridScheme101Isolated.coldEscapePqPkHashHex);
+  assert.equal(astRec.primaryPqPkHex, spendVec.fixtures.hybridScheme101Isolated.primaryPqPkHex);
+  assert.equal(astRec.classicalPkHex, spendVec.fixtures.hybridScheme101Isolated.classicalPkSec1Hex);
+  assertNoSecretFields(astRec, "recoverAstFromChain");
+  // Cold-mnemonic-only holder can now confirm the escape commitment and spend via Mode 1 with the recovered AST
+  const vecColdSeed = bip39Seed(spendVec.fixtures.coldMnemonic, spendVec.fixtures.passphrase);
+  assert.equal(deriveScheme101SlhDsaColdEscape(vecColdSeed, 0, 0).publicKeyHashHex, astRec.escapePqPkHashHex);
+  // Pure AST from the Scala-exported Mode 2 batch, found on a later input when INPUTS(0) carries no var 7
+  const pureBatchCase = spendVec.positiveCases.find((c) => c.id === "pure-mode2-multitoken-batch");
+  const pureRec = recoverAstFromChain(
+    pureBatchCase.inputs[0].ergoTree,
+    [{ boxId: "00".repeat(32), spendingProof: { proofBytes: "", extension: {} } }, ...pureBatchCase.extensionsHex.map((e) => ({ extension: e }))],
+    { vaultKind: "pure" }
+  );
+  assert.equal(pureRec.found, true, pureRec.reason);
+  assert.equal(pureRec.inputIndex, 1);
+  assert.equal(pureRec.primaryPqPkHex, spendVec.fixtures.pureScheme2.pkHex);
+  const v7 = upCase.tx.inputs[0].spendingProof.extension["7"];
+  expectNotFound(recoverAstFromChain(pureBatchCase.inputs[0].ergoTree, upCase.tx.inputs, { vaultKind: "hybrid" }), "AST hash does not match a different expected stub");
+  expectNotFound(recoverAstFromChain(hybStub, upCase.tx.inputs, { vaultKind: "pure" }), "hybrid AST scanned as pure (length)");
+  expectNotFound(recoverAstFromChain(hybStub, upCase.tx.inputs, { vaultKind: "hybrid", network: "testnet" }), "mainnet AST scanned as testnet (domain)");
+  const flipAt = 2 * (4 + 100);
+  const tamperedV7 = v7.slice(0, flipAt) + (parseInt(v7.slice(flipAt, flipAt + 2), 16) ^ 0x01).toString(16).padStart(2, "0") + v7.slice(flipAt + 2);
+  expectNotFound(recoverAstFromChain(hybStub, [{ extension: { "7": tamperedV7 } }], { vaultKind: "hybrid" }), "tampered AST byte");
+  expectNotFound(recoverAstFromChain(hybStub, [{ extension: { "7": "0f" + v7.slice(2) } }], { vaultKind: "hybrid" }), "var 7 with wrong Sigma type code");
+  expectNotFound(recoverAstFromChain(hybStub, [{ extension: { "7": v7 + "00" } }], { vaultKind: "hybrid" }), "var 7 with trailing bytes");
+  const testnetAst = buildStatelessSlhDsaHybridAstHex(astRec.classicalPkHex, astRec.primaryPqPkHex, astRec.escapePqPkHashHex, "testnet");
+  expectNotFound(recoverAstFromChain(hybStub, [{ extension: { "7": "0e870e" + testnetAst } }], { vaultKind: "hybrid", network: "mainnet" }), "wrong-domain testnet AST against mainnet stub");
+  expectNotFound(recoverAstFromChain(hybStub, [], { vaultKind: "hybrid" }), "empty spent input list");
+  expectNotFound(recoverAstFromChain("00", upCase.tx.inputs, { vaultKind: "hybrid" }), "non-stub expected ErgoTree");
+
+  // 10d. Public Scheme 101 recovery card + parseStatelessSlhDsaVerifierAst canonical-template parsing
+  const card = buildScheme101RecoveryCard(descPre1627);
+  assert.deepEqual(Object.keys(card), [
+    "format", "network", "account", "index", "templateId", "p2sAddress", "stubErgoTreeHex",
+    "verifierAstHashHex", "classicalPkHex", "primaryPqPkHex", "escapePqPkHashHex", "classicalDerivationPath",
+  ]);
+  assert.equal(card.format, "ergo-pq-recovery-card/v1");
+  assert.equal(card.stubErgoTreeHex, stubPre1627);
+  assertNoSecretFields(card, "recoveryCard", recoverySecretValues);
+  const cardCheck = verifyScheme101RecoveryCard(card);
+  assert.equal(cardCheck.ok, true, cardCheck.reason);
+  assert.equal(cardCheck.verifierAstBytesHex, descPre1627.verifierAstBytesHex);
+  // Lost hot mnemonic: card + cold mnemonic alone rebuild the AST and confirm the escape commitment
+  assert.equal(deriveScheme101SlhDsaColdEscape(coldRecoverySeed, card.account, card.index).publicKeyHashHex, card.escapePqPkHashHex);
+  const parsedHyb = parseStatelessSlhDsaVerifierAst(descPre1627.verifierAstBytesHex, { vaultKind: "hybrid", network: "mainnet" });
+  assert.equal(parsedHyb.stubErgoTreeHex, stubPre1627);
+  assert.equal(parsedHyb.primaryPqPkHex, hotPrimary1.publicKeyHex);
+  const parsedPure = parseStatelessSlhDsaVerifierAst(buildStatelessSlhDsaPureAstHex(s2.publicKeyHex, "testnet"), { vaultKind: "pure", network: "testnet" });
+  assert.equal(parsedPure.primaryPqPkHex, s2.publicKeyHex);
+  assert.equal(parsedPure.classicalPkHex, null);
+  expectThrows(() => buildScheme101RecoveryCard(buildStatelessSlhDsaPureStubDescriptor(s2.publicKeyHex)), "recovery card from a Pure Scheme 2 descriptor");
+  expectThrows(() => buildScheme101RecoveryCard({ ...descPre1627, verifierAstBytesHex: descLegacy.verifierAstBytesHex }), "recovery card with swapped AST bytes");
+  expectThrows(() => buildScheme101RecoveryCard({ ...descPre1627, verifierAstHashHex: "00".repeat(32) }), "recovery card with wrong AST hash");
+  expectThrows(() => buildScheme101RecoveryCard({ ...descPre1627, expectedErgoTreeHashHex: "00".repeat(32) }), "recovery card with wrong stub hash");
+  expectFail(verifyScheme101RecoveryCard({ ...card, p2sAddress: encodeP2SAddress(stubLegacy, "mainnet") }), "recovery card with substituted address");
+  expectFail(verifyScheme101RecoveryCard({ ...card, primaryPqPkHex: hotPrimary2.publicKeyHex }), "recovery card with substituted primary PQ key");
+  expectFail(verifyScheme101RecoveryCard({ ...card, format: "ergo-pq-recovery-card/v0" }), "recovery card with unknown format");
+  const nonCanonical = fromHexStrict(descPre1627.verifierAstBytesHex);
+  nonCanonical[0] ^= 0x01;
+  expectThrows(() => parseStatelessSlhDsaVerifierAst(nonCanonical, { vaultKind: "hybrid" }), "non-canonical template byte");
+  expectThrows(() => parseStatelessSlhDsaVerifierAst(descPre1627.verifierAstBytesHex, { vaultKind: "hybrid", network: "testnet" }), "AST parsed under the wrong network");
+  expectThrows(() => parseStatelessSlhDsaVerifierAst(descPre1627.verifierAstBytesHex, { vaultKind: "pure" }), "hybrid AST parsed as pure");
+
+  console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8DigestAndHashRouteWiring=PASS pinnedVectors=6/6 classicalDialectVectors=${classicalDialectVectors}/9 scheme101Recovery=PASS secretLeakCheck=CLEAN negativeCases=${negativeCases})`);
 }
 
 main();

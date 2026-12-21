@@ -103,7 +103,7 @@ Even `424 + 390 * 3,020 = 1,178,224 B` fits. Both compact sizes stay strictly
 cost-bound, so the proofs give the same 118/344 and 131/381 cutoffs at 3,004 B.
 
 For comparison, zero-fork Leaf 1 costs roughly 81,000-82,000 block cost units for
-9,499 B. The benchmark reports 89-90 transactions per block at a pool mean
+9,499 B. The benchmark reports 89-90 transactions per block at a pool median
 of 81,070. With a fixed cost per transaction, the maximum is 89 from
 81,000 through 81,512 and 88 from 81,513 through 82,000. The
 `F2_P_p2mr_leaf1_slhdsa_Blake2b_S320` replay cost of 81,683 falls in the

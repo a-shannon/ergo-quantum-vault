@@ -126,7 +126,7 @@ through the shares below. Two assumptions determine that result.
    `zeroForkFallbackParity`, only the fast path is zero-fork. The actual
    zero-fork Leaf 1 fallback is 9,499 B at roughly 81,000-82,000 block cost units.
    The [benchmark](../docs/SHRINCS-ERGO-FEASIBILITY-AND-BENCHMARK.md) reports
-   89-90 transactions per block at a pool mean of 81,070. With a fixed cost
+   89-90 transactions per block at a pool median of 81,070. With a fixed cost
    `c`, the maximum is `floor(7,476,734 / (c + 2,496))`. That gives 89 at
    81,070 and drops to 88 at 81,513. The `F2_P_p2mr_leaf1_slhdsa_Blake2b_S320`
    replay measured 81,683 block cost units, so 88 transactions fit at that

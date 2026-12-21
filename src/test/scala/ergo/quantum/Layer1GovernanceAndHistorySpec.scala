@@ -14,7 +14,7 @@ import java.util.Arrays
   * Bounded governance comparison model (`P6`) and two-history product state machine for Layer 1
   * Dormant Break-Glass (Rev 5, `docs/DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md`).
   *
-  * Part 1 is a pure, test-only transition function `step(g, ballot, op)` comparing four arming
+  * Part 1 is a pure, test-only transition function `step(g, ballot, op)` comparing five arming
   * policies under the Rev 5 manifest timing convention: block `h` validates against the parent
   * state `g` (whose `height == h - 1`), and the accepted block's state governs `h + 1`.
   *   - `A`  Rev 5 baseline: `513/1,024` arm, `128`-block settlement, `Permanent`, `29,492/32,768`
@@ -37,7 +37,7 @@ import java.util.Arrays
   *          in `Cooldown` (immediately at the end of the voting epoch). `Cooldown -> Dormant` restores
   *          `leasesUsed = 0` and `incidentCutoff = None`, so a false alarm never permanently excludes
   *          later enrollments, while the cutoff never advances inside one episode.
-  * Model choices that the comparison does not decide are explicit: `C1`/`C2` reuse the Rev 5
+  * Model choices that the comparison does not decide are explicit: `C1`/`C2`/`C3` reuse the Rev 5
   * disarm parameters once `Permanent`, `A`/`B` clear the cutoff on disarm (Rev 5 manifest
   * semantics), and the Rev 5 legacy header-vote coupling and cleanup spacing are not modeled here
   * (they remain covered by `Layer1BreakGlassModelSpec`).
@@ -82,6 +82,7 @@ object Layer1GovernanceAndHistorySpec {
     case object C1 extends Policy("C1", 615, provisional = true, None, 32768, 29492, 65536)
     case object C2 extends Policy("C2", 615, provisional = true, Some(3), 32768, 29492, 65536)
     case object C3 extends Policy("C3", 615, provisional = true, Some(3), 32768, 29492, 65536, C3CooldownBlocks, episodic = true)
+    /** Four-policy subset used by exhaustive 0..1,024 arm-tally tests; C3 is verified by dedicated boundary and cycle tests (P6-6, P6-11..P6-15). */
     val all: Seq[Policy] = Seq(A, B, C1, C2)
   }
 
@@ -675,35 +676,74 @@ class Layer1GovernanceAndHistorySpec extends AnyFunSuite {
     assert(f"${30720 * 2.0 / 1440.0}%.2f" == "42.67" && f"${30592 * 2.0 / 1440.0}%.2f" == "42.49")
   }
 
-  test("P6-6. Provisional blanket Lane 2 gate rejects Pin02/PinReplace02/PinClear02 and secret sweep, preserves blinded Commit03 and Revoke03") {
+  test("P6-6. Reachable-phase blanket Lane 2 gate rejects Pin02/PinReplace02/PinClear02 and secret sweep across C1/C2/C3, preserves blinded Commit03 and Revoke03") {
     val z = new Array[Byte](32)
     val pin = Reg(Pin02Op(z, z, z, z))
     val rep = Reg(PinReplace02Op(z))
     val clr = Reg(PinClear02Op(z))
     val commit = Reg(Commit03Op(z, Array(0.toByte), z))
     val revoke = Reg(Revoke03Op(z, z))
-    for (p <- Seq(Policy.C1, Policy.C2)) {
-      val prov = runTo(armEpoch(Gov.genesis(p), 2048, GovEpoch), 4095)()
+    def assertGated(g: Gov, label: String): Unit = {
+      for (op <- Seq(pin, rep, clr, Lane2SecretSweep)) assert(step(g, GovBallot(), op).isLeft, s"[${g.policy.name}] $label $op")
+      for (op <- Seq(commit, revoke)) assert(step(g, GovBallot(), op).isRight, s"[${g.policy.name}] $label $op")
+    }
+    def assertOpen(g: Gov, label: String): Unit = {
+      for (op <- Seq(pin, rep, clr, Lane2SecretSweep, commit, revoke)) assert(step(g, GovBallot(), op).isRight, s"[${g.policy.name}] $label $op")
+    }
+    for (p <- Seq(Policy.C1, Policy.C2, Policy.C3)) {
+      // Dormant rejects Lane 2 pins/sweeps; Commit03/Revoke03 stay available
+      val dormant = Gov.genesis(p)
+      assertGated(dormant, "Dormant")
+
+      val armed = armEpoch(dormant, 2048, GovEpoch)
+      assert(armed.phase == Settling)
+      assertGated(armed, "Settling entry")
+      val settling = runTo(armed, 3198)()
+      assert(settling.phase == Settling)
+      assertGated(settling, "Settling end")
+
+      val prov = runTo(armed, 4095)()
       var checked = 0
-      var g = runTo(armEpoch(Gov.genesis(p), 2048, GovEpoch), 3199)()
+      var g = stepOk(settling)
       while (g.height < 13311) {
         assert(g.phase == Provisional)
         if ((g.height + 1) % 97 == 0 || g.height + 1 == 3200 || g.height + 1 == 13311) {
-          for (op <- Seq(pin, rep, clr, Lane2SecretSweep)) assert(step(g, GovBallot(), op).isLeft, s"[${p.name}] $op at ${g.height + 1}")
-          for (op <- Seq(commit, revoke)) assert(step(g, GovBallot(), op).isRight, s"[${p.name}] $op at ${g.height + 1}")
+          assertGated(g, s"Provisional at ${g.height + 1}")
           checked += 1
         }
         g = stepOk(g)
       }
       assert(checked > 100)
-      // Once Permanent (768 confirmation), Lane 2 opens
+      if (p != Policy.C1) {
+        assert(g.phase == Cooldown, s"[${p.name}] unconfirmed expiry enters Cooldown at 13,311")
+        assertGated(g, "Cooldown start")
+        val coolLast = runTo(g, g.cooldownEnd.get - 2)()
+        assert(coolLast.phase == Cooldown)
+        assertGated(coolLast, "Cooldown end")
+        val backDormant = stepOk(coolLast)
+        assert(backDormant.phase == Dormant)
+        assertGated(backDormant, "Post-cooldown Dormant")
+        if (p == Policy.C3) {
+          assert(backDormant.leasesUsed == 0 && backDormant.incidentCutoff.isEmpty)
+          // C3 768/1024 permanent override from Cooldown opens Lane 2 immediately after the voting epoch
+          val coolOver = runTo(g, 14335)(h => GovBallot(confirm = (h - 13312) < ConfirmThreshold))
+          assert(coolOver.phase == Permanent)
+          assertOpen(coolOver, "C3 Cooldown override Permanent")
+          // C3 768/1024 permanent override from Dormant stays gated during Settling, opens once Permanent
+          val dormOverSettle = runTo(dormant, 3071)(h => GovBallot(confirm = (h - 2048) < ConfirmThreshold))
+          assert(dormOverSettle.phase == Settling)
+          assertGated(dormOverSettle, "C3 Dormant override Settling")
+          val dormOverPerm = runTo(dormOverSettle, 3199)()
+          assert(dormOverPerm.phase == Permanent)
+          assertOpen(dormOverPerm, "C3 Dormant override Permanent")
+        } else {
+          assert(backDormant.leasesUsed == 1 && backDormant.incidentCutoff.contains(1024L))
+        }
+      }
+      // Once Permanent (768 confirmation from Provisional), Lane 2 opens
       val perm = runTo(prov, 5119)(_ => GovBallot(confirm = true))
       assert(perm.phase == Permanent)
-      for (op <- Seq(pin, rep, clr, Lane2SecretSweep, commit, revoke)) assert(step(perm, GovBallot(), op).isRight)
-      // Dormant and Settling reject Lane 2 pins too; Commit03/Revoke03 stay available
-      val dormant = Gov.genesis(p)
-      assert(step(dormant, GovBallot(), pin).isLeft && step(dormant, GovBallot(), Lane2SecretSweep).isLeft)
-      assert(step(dormant, GovBallot(), commit).isRight && step(dormant, GovBallot(), revoke).isRight)
+      assertOpen(perm, "Provisional confirm Permanent")
     }
   }
 

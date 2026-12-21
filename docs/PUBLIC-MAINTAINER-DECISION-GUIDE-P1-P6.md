@@ -1,9 +1,9 @@
 # Maintainer Decision Guide: Ergo Post-Quantum Migration, Decisions P1 to P6
 
 **Audience:** Ergo core maintainers and reviewers (`ergo`, `sigmastate-interpreter`, `sigma-rust`)
-**Date:** 2026-12-18
+**Date:** 2026-12-20
 **Status:** Unaudited pre-production reference research. No consensus change is active on mainnet or testnet. No upstream PR for `0xBA`, `0xBB` or Layer 1 has been opened ahead of these decisions.
-**Reference pins:** unmodified `ergo-6.0.8.jar` (`ergo@c1a69f65`, `sigma-state 6.0.7`, mainnet epoch `#1,934,336`); upstream `sigma-rust@e8689340`; local Layer 2 prototypes `sigmastate-interpreter@40212134` and `sigma-rust@13233575` (read-only deep audit, 2026-12-18); reference repository `a-shannon/ergo-quantum-vault` `main` @ `8abce8cdf10d` (`8abce8cdf10df52f8a4b43f1589aae29ff8853c1`; consolidated squash of PR `#16` at `d90159aa3555` plus Windows CRLF test fix `8abce8cdf10d`; `5,000` block cost fix live on `main`; fresh default clone passes `node scripts/evaluate-all.mjs --quick` `6/6`; `175/175` Scala tests / `28` suites); Lean `4.24.0` (`194` named theorems + `8` projections = `202` audited entries on `main`, standard axioms only; Wave 6 adds `48`, see the Section 4 addendum).
+**Reference pins:** unmodified `ergo-6.0.8.jar` (`ergo@c1a69f65`, `sigma-state 6.0.7`, mainnet epoch `#1,934,336`); upstream `sigma-rust@e8689340`; local Layer 2 prototypes `sigmastate-interpreter@40212134` and `sigma-rust@13233575` (read-only deep audit, 2026-12-18); reference repository `a-shannon/ergo-quantum-vault` Waves 1-5 baseline `8abce8cdf10d` (`8abce8cdf10df52f8a4b43f1589aae29ff8853c1`; consolidated squash of PR `#16` at `d90159aa3555` plus Windows CRLF test fix `8abce8cdf10d`; `5,000` block cost fix live; fresh clone passes `node scripts/evaluate-all.mjs --quick` `6/6`; `175/175` Scala tests / `28` suites; 2026-12-20 update adds P6 Option C3 Lane 2 gate/test parity, classical P-521/`decaf448` boundary, and wallet/HSM/relay release-gate clarifications); Lean `4.24.0` (`194` named theorems + `8` projections = `202` audited entries on `main`, standard axioms only; Wave 6 adds `48`, see the Section 4 addendum).
 
 ---
 
@@ -13,22 +13,22 @@ Six decisions unblock the roadmap. One costs nothing at consensus level and can 
 
 | ID | Decision | Recommendation | Fork Class | One-Way? | Gates |
 | :---: | :--- | :--- | :--- | :---: | :--- |
-| **P1** | Zero-fork wallet standard | EIP-0055 Rule B `"ergo-pq/v1"` + Wave 5 Zero-Copy SHRINCS + `W_v2-C` + Mode J3, mandatory Leaf 1 FIPS 205 fallback | Zero fork | No | External audit before production custody |
+| **P1** | Zero-fork wallet standard | EIP-0055 Rule B `"ergo-pq/v1"` + Wave 5 Zero-Copy SHRINCS + `W_v2-C`, mandatory Leaf 1 FIPS 205 fallback (Mode J3 per P5) | Zero fork | No | External audit, Ledger smoke test and live testnet replay before production custody |
 | **P2** | `ergo#2251` rent overflow fix | v4-only `var(126)` 64-bit soft fork; PR `#2438`'s block-version-gated widening stays a hard-fork item | Soft fork | Yes | Bundled with P3 activation |
 | **P3** | Native Layer 2 opcodes | Option C `0xBA` + `0xBB` (`0xBB` specification-only today), SLH-DSA-SHA2-128s, cumulative `#1002`, default off with activation from a consensus-visible signal (not a node-local flag), `50,008` JIT units per one-chunk call | Soft fork | Yes | Upstream PR blockers (activation gating, Rust cost limit) closed; slow-tail hardware calibration before cost lock |
 | **P4** | Layer 1 dormant break-glass registry | Rev 5 `reg01`/`regPin`/`regMiner`, planned at `46` writes/blk, jointly with or after Layer 2 | Soft fork (dormant) | Yes | P6 fixed first |
 | **P5** | Layer 3 STARK scope | Privacy and amortization only, never standalone custody; Mode J3 now | None now | No | EIP-0045 Part II ZK + QROM audit |
-| **P6** | Emergency arm/disarm governance | Option C3 (3 leases, 30-epoch cooldown, `<= 48.98%` duty, `75%` override) | Soft fork (inside P4) | Yes | None |
+| **P6** | Emergency arm/disarm governance | Option C3 (3 leases, 30-epoch cooldown, `<= 48.98%` duty, `75%` override; Lane 2 pin and sweep ops gated to `Permanent`) | Soft fork (inside P4) | Yes | Explicitly confirm `Permanent`-only Lane 2 gate (during provisional enforcement at `615..767/1,024`, eligible unenrolled plain P2PK holders stay on Lane 4) |
 
 **Six-line reply (paste and edit):**
 
 ```text
-P1: Approve. Rule B "ergo-pq/v1" + Zero-Copy SHRINCS + W_v2-C + Mode J3, Leaf 1 SLH-DSA mandatory.
+P1: Approve. Rule B "ergo-pq/v1" + Zero-Copy SHRINCS + W_v2-C, Leaf 1 SLH-DSA mandatory (Mode J3 per P5).
 P2: Approve. ergo#2251 as v4-only var(126) soft fork; PR #2438's version-gated widening only in a scheduled hard fork.
 P3: Approve. Option C 0xBA+0xBB, 128s, cumulative #1002, default off via consensus-visible activation, 50,008 JIT, FIPS 205 fallback kept.
 P4: Approve. Rev 5 registry at 46 writes/blk planning, joint with or after L2; Lane 3 off; pathTag=2 admitted.
 P5: Approve. Layer 3 privacy/amortization only; Mode J3 for zero-fork PQ privacy today.
-P6: Approve. Option C3 (615/1024 arm, 3 x 10,240-block leases, 30,720-block cooldown, 768/1024 override).
+P6: Approve. Option C3 (615/1024 arm, 3 x 10,240-block leases, 30,720-block cooldown, 768/1024 override; Lane 2 Permanent-only).
 ```
 
 ### 1.1 Crosswalk to the Earlier Decision Card Numbering
@@ -57,11 +57,11 @@ An earlier decision card asked six questions under a different numbering: card P
 
 ### 2.1 The Decision Question
 
-Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fork Wave 5 track (Zero-Copy SHRINCS, `W_v2-C` consolidation, Mode J3) as the default wallet migration path, with the FIPS 205 SLH-DSA Leaf 1 fallback mandatory?
+Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fork Wave 5 track (Zero-Copy SHRINCS, `W_v2-C` consolidation; Mode J3 privacy governed by P5) as the default wallet migration path, with the FIPS 205 SLH-DSA Leaf 1 fallback mandatory?
 
 ### 2.2 Recommended Choice
 
-**Approve.** Advance EIP-0055 Rule B (`ergoplatform/eips#112`, SLIP-0010 hardened, Scheme `2` = SLH-DSA-SHA2-128s at `pq/429'/account'/2'/0'/index'`). Endorse the `138 B` P2MR vault: Zero-Copy `W_1shot-C` or `W_Kshot-C` fast leaf plus **mandatory** stateless Leaf 1 SLH-DSA fallback, `W_v2-C` for consolidation, and Mode J3 for privacy. Wallet integration, testnet replay and the external audit start the day this is signed. Mainnet production custody ships when the audit closes. Inline one-shot vaults without Leaf 1 ship only on firmware that commits atomically (Theorem 5).
+**Approve.** Advance EIP-0055 Rule B (`ergoplatform/eips#112`, SLIP-0010 hardened, Scheme `2` = SLH-DSA-SHA2-128s at `pq/429'/account'/2'/0'/index'`). Endorse the `138 B` P2MR vault: Zero-Copy `W_1shot-C` or `W_Kshot-C` fast leaf plus **mandatory** stateless Leaf 1 SLH-DSA fallback, `W_v2-C` for consolidation, and Mode J3 for privacy (governed by P5). Wallet integration, testnet replay and the external audit start the day this is signed. Mainnet production custody ships once audit closure, hardware smoke testing and live testnet replay complete. Inline one-shot vaults without Leaf 1 ship only on firmware that commits atomically (Theorem 5).
 
 ### 2.3 Why This Wins
 
@@ -73,7 +73,7 @@ Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fo
 | Zero-Copy `W_1shot-C`, inline | `729 B` | `16,237` | **`399`** | `84.9%` |
 | Zero-Copy `W_1shot-C`, `138 B` P2MR | `1,304 B` | `17,856` | **`367`** | `78.1%` |
 | Zero-Copy `W_Kshot-C`, `h = 10` (`1,024` spends) | `1,674 B` | `18,823` | **`350`** | `74.5%` |
-| Leaf 1 SLH-DSA fallback (Variant C) | `9,499 B` | `81,070` mean | `89` to `90` | `18.9%` |
+| Leaf 1 SLH-DSA fallback (Variant C) | `9,499 B` | `81,070` median | `89` to `90` | `18.9%` |
 | Layer 0 Pure SLH-DSA (frozen template) | `9,724 B` | `103,482` median | `70` | `14.9%` |
 
 - **Zero-Copy fixes a real SigmaState `6.0.7` defect:** `TreeBuilding` hoisting recomputed the message hash `16` times and copied vectors quadratically. The rewrite cuts `2,010` block cost units on P2MR (`19,866` to `17,856`) and the fast-reject DoS cost by `45.6%` (`3,355` to `1,824`), with **existing `528 B` keys and signatures unchanged**.
@@ -83,6 +83,7 @@ Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fo
 - **Fallback cost is bounded and measured:** one Leaf 1 fallback lowers the baseline P2MR block maximum from `334` to `331`.
 - **Cross-runtime parity:** `278/278` JVM vs. `sigma-rust` replays across waves (Wave 5: `103/103` + `186/186` jar gates, `57/57` + `53/53` `sigma-rust`), supplying the `3`-byte `var(7) = d10100` (`Coll[Byte]`-encoded `0e03d10100`) filler only on inputs whose script contains an unused `DeserializeContext(7)` branch (for `sigma-rust`'s eager `DeserializeContext` substitution; each J3 input in the retained pair carries only its `596`-byte `var(0)` witness).
 - **Storage-rent safety is designed in:** followers enforce `(HEIGHT - c0) < 1,051,200` (Lean `j3RentBoundary`), closing the expired-leader `var(127)` bypass. Durable boxes must reserve the two actual rent charges plus the final dust floor, `F*s0 + F*s1 + m*s2` with `F = 2,500,000` and `m = minValuePerByte`, where `s0`, `s1`, `s2` are the serialized sizes at creation, after the first claim and after the second; each intermediate output must also meet its own floor. The node accepts equality at the dust floor, so this is an inclusive minimum and any extra nanoERG is wallet margin. A box created below height `2^21 = 2,097,152` has `s1 = s2 = s0 + 1` (one more VLQ height byte), giving `(2F + m) * s0 + (F + m)` (`5,902,925,160` nanoERG for a `1,180 B` box at `m = 360`). A box created at or above `2^21` has `s0 = s1 = s2` while value and index widths are unchanged, giving `(2F + m) * s0`; the same template is one byte larger there (for example a fresh `108 B` stub needs `540,038,880`). See the Appendix for re-serialization caveats.
+- **Explicit wallet trade-offs:** Rule B uses SLIP-0010 hardened derivation, so classical account xpubs cannot derive PQ watch-only addresses (watch-only discovery requires authenticated descriptors and pre-provisioned public material); compact fast leaves (`W_1shot-C`, `W_Kshot-C`) are stateful while Leaf 1 stays stateless; and group-based Sigma protocols (`ProveDHTuple`) remain separate from ERG custody (see Turnstile Appendix B).
 
 ### 2.4 Rejected Alternatives and Exact Failure Modes
 
@@ -95,6 +96,7 @@ Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fo
 | Mode J2 for privacy | Publishes each participant's `(outputIndex, propHash)`: the full permutation is public; it is a batching benchmark, not privacy |
 | Plain `M = 40` `W_v2` without the Zero-Copy anchor | Ties classical at `2,360` UTXOs/blk instead of `2,520` |
 | Wait for native opcodes before any wallet action | Soft-fork activation needs `32,768` voting blocks plus `32,768` activation blocks (`65,536` blocks, about `91.0` expected days) after release, while `93.02%` of non-protocol ERG stays exposed |
+| Intermediate classical curve (P-521 or `decaf448`) for ERG custody | Not post-quantum (Shor breaks both in polynomial time; Roetteler 2017 formulas give `~2.0x` qubits / `~8.9x` Toffoli for P-521 vs. `secp256k1`); requires a soft fork, new costing and a second migration on `93.02%` key-exposed ERG; shipping HSMs expose ECDSA rather than Schnorr-style Sigma proofs, and RFC 9591 specifies no FROST suite for either curve (evaluate separately for classical group protocols only; see Turnstile Appendix B) |
 | Per-scheme seeds or ad hoc derivation | Every new primitive forces a seed migration; Rule B adds a `schemeId` under one BIP39 seed |
 
 ### 2.5 Reversibility, Blast Radius, and Cost of Deferral
@@ -109,11 +111,11 @@ Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fo
 | :--- | :---: | :---: | :---: |
 
 1. Advance EIP-0055 Rule B (`eips#112`, head `df15d9f`) to merge with `"ergo-pq/v1"`.
-2. Commission the external audit: FIPS 205 to ErgoScript mapping (Leaf 1 Variant C), Zero-Copy `WOTS+C`, `W_Kshot-C` counter discipline, `W_v2-C`, Mode J3 liveness, Split-R\* and crash atomicity.
+2. Commission the external audit: FIPS 205 to ErgoScript mapping (Leaf 1 Variant C), Zero-Copy `WOTS+C`, `W_Kshot-C` counter discipline, `W_v2-C`, Mode J3 liveness (if endorsed under P5), Split-R\* and crash atomicity.
 3. Run the physical Ledger Bolos smoke test: `os_derive_bip32_with_seed_no_throw(HDW_ED25519_SLIP10, "ergo-pq/v1", 429'/...)`.
-4. Publish four wallet rules: supply the `var(7) = d10100` (`0e03d10100`) filler only when an input script contains an unused `DeserializeContext(7)` branch (J3 inputs carry only `var(0)`); never chain unconfirmed non-Schnorr `tx.id`s; the rent floor above; atomic persistence of `(leafIdx, spendDigest, R_dev, ctr)`.
-5. Replay the Wave 5 contracts live on testnet (today they are offline-only), then a small mainnet micro-PoC.
-6. Release production custody in wallets when the audit closes.
+4. Publish the wallet operational rules: supply the `var(7) = d10100` (`0e03d10100`) filler only when an input script contains an unused `DeserializeContext(7)` branch (J3 inputs carry only `var(0)`); never chain unconfirmed non-Schnorr `tx.id`s (and note Hybrid Mode 0 remains `M1`-malleable if `classicalPk` is compromised); enforce the rent floor above; keep `W_v2` Mode 10 salt `s_C` strictly inside the signing boundary with fresh-root rollover after any spend; deliver multi-method signatures atomically (preserving Mode 0 PQ-before-classical order); persist `(leafIdx, spendDigest, R_dev, ctr)` atomically on inline one-shot firmware and fail over to Leaf 1 on two-leaf wrappers whenever restore or snapshot state is ambiguous (`Split-R*` assumes an honest signer against an untrusted host).
+5. Replay the Wave 5 contracts live on testnet (today they are offline-only), optionally followed by a small mainnet micro-PoC.
+6. Release production custody in wallets once the external audit (Step 2), hardware smoke test (Step 3), and live testnet replay (Step 5) close.
 
 ---
 
@@ -212,7 +214,7 @@ Should Ergo adopt Option C, `0xBA` `verifySlhDsaSha2_128s` plus expression-only 
 
 - **Reversibility:** one-way soft fork. Cost constants lock at activation; a later increase is soft-fork safe, a later decrease is not. That asymmetry is why slow-hardware calibration precedes the cost lock.
 - **Blast radius:** new v4 outputs only. Legacy scripts are untouched.
-- **If deferred:** the only stateless PQ path stays the zero-fork Leaf 1 (`9,499 B`, about `81k` block cost units, `89` to `90` tx/blk), and `M1` malleability persists for every non-Schnorr spend.
+- **If deferred:** the default zero-fork stateless PQ fallback stays Leaf 1 (`9,499 B`, `81,070` median block cost units, `89` to `90` tx/blk; alongside Layer 0 Pure at `70` tx/blk or the staged Wave 6 unrolled path at `100` to `101` tx/blk), and `M1` malleability persists for every non-Schnorr spend.
 
 ### 4.6 Sign-Off Box and Day-1 Execution Sequence
 
@@ -221,17 +223,17 @@ Should Ergo adopt Option C, `0xBA` `verifySlhDsaSha2_128s` plus expression-only 
 
 1. Close the audit blockers on the `sigmastate-interpreter` branch (`40212134`): flip every `layer2SlhDsaEnabled` default from `true` to `false`, derive parse and eval gating from the consensus-visible activation signal carried in `ErgoLikeContext` / `validationSettings`, drop the thread-local carrier, and split the work into small PRs before opening the draft.
 2. Mirror the fixes on `sigma-rust` (`13233575`): `false` on every reader constructor, trait default and `make_context`; activation from `ErgoStateContext`; cost-limit enforcement before verification (or `0xBA` disabled until JIT costing exists); no double evaluation on error.
-3. Build the normative `0xBB` interpreter from the specification (digest, non-empty context, exact proof length, empty-proof rule) and the compiler/wallet ban on `0xBB` in `SigmaProp` constants.
+3. Build the normative `0xBB` interpreter from the specification (digest, non-empty context, exact proof length, empty-proof rule), enforce the compiler/wallet ban on `0xBB` in `SigmaProp` constants, and confirm PKCS#11 v3.2 (`CKM_SLH_DSA` with optional `CK_SIGN_ADDITIONAL_CONTEXT`) non-empty context support on target custody HSMs before freezing `0xBB`.
 4. Run full upstream CI on both branches.
-5. Hardware calibration with `sbt benchSlhDsa`: Raspberry Pi 4 (Cortex-A72, no ARMv8 SHA2), an x86-64 CPU without SHA-NI, ARM64 `sigma-rust`. Lock the cost constants only after these.
+5. Hardware calibration before locking cost constants: run `sbt benchSlhDsa` (forked JVM) on Raspberry Pi 4 (Cortex-A72, no ARMv8 SHA2) and an x86-64 CPU without SHA-NI, plus separate Scala.js and ARM64 `sigma-rust` verification benchmarks. Lock the cost constants only after these.
 6. Multi-node DevNet under cumulative `#1002 ChangedRule([0xBA, 0xBB])` plus the P2 `var(126)` rule.
 7. External consensus audit, EIP finalization, release, then the soft-fork vote.
 
-> **Wave 6 Addendum (offline-tested, unaudited; isolated post-Wave-5 research beyond consolidated `main` @ `8abce8cdf10d`; staged for a later PR once `main` has been reviewed).** All figures on unmodified `ergo-6.0.8.jar` (real `CandidateGenerator`, epoch `#1,934,336`, `500k` reserve unless noted) with upstream `sigma-rust@e8689340` parity. None changes a P1 to P6 recommendation; they strengthen P1 and lower the cost of deferring P3.
-> - **Zero-fork few-time stateless `FORS+C` vaults:** `316` to `382` tx/blk (`316` in the `135 B` 3-leaf P2MR SHRINCS-v2 vault, size-bound; `322` behind a `64 B` stub; `382` inline P2S) for unsynchronized devices with no counter coordination. Modeled forgery exponents: `133` bits at `q = 4` signatures (`MultiDev-4x`, `k = 13`, `2,512 B` signature) and strictly `> 128` bits at `q = 8` (`Heavy-8x`, `k = 14`, Lean interval `(128, 129)`). Practical security stays capped by the `128`-bit `n = 16 B` hash ceiling; these exponents are not a NIST Category 1 proof. The `135 B` 3-leaf P2MR (`178 B` resting box, `3 B` below the `138 B` 2-leaf stub) carries Zero-Copy `W_1shot-C` (`367` tx/blk), `FORS+C` (`316`) and FIPS 205 SLH-DSA (`100`) leaves on one UTXO. `120/120` jar checks, `47/47` `sigma-rust` matches.
-> - **Zero-copy unrolled FIPS 205 `SLH-DSA-SHA2-128s`:** breaks `100` tx/blk (`100` bySize / `101` byExecutionCost at `500k` reserve, `107` at zero reserve; Wave 4 Leaf 1 was `89` to `90`) by cutting mean P2MR cost `11.80%` versus Wave 4 (`80,955` to `71,402` block cost units), while verifying the same unmodified `32 B` public keys and `7,856 B` signatures byte-for-byte (agreement on every tested FIPS 205 case). This narrows the zero-fork gap to native `0xBA` (`156` tx/blk, projected) but closes neither `M1` nor the relay wall, so P3 stands.
-> - **`PQ-Singleton-C` DeFi singletons:** a `151 B` constant-free P2MR router gives a `310 B` AMM resting box (`40.0%` and `53.9%` smaller than classical `1-of-1` `517 B` and `3-of-5` `673 B` EC-admin singletons; `0 B` EC material at rest), a `+4.96%` / `+4.93%` swap cost (`17,703` vs `16,866` block cost units; `370` vs `386` tx/blk), a permissionless storage-rent keep-alive path (`age >= 100,000` blocks, zero ERG drain; a funded singleton survives two statutory rent cycles on the jar), and `3-of-5` / `6-of-10` Zero-Copy SHRINCS (XMSS) governance with a `3-of-5` FIPS 205 recovery leaf. `99/99` jar checks, `52/52` `sigma-rust` matches.
-> - **Lean `4.24.0`:** `48` new machine-checked theorems (grinding dominance, exact `FORS+C` intervals, two-cycle rent funding, singleton invariants, Merkle multiproof bounds), for `250` audited entries total across Waves 2/4/5/6 (`202` on consolidated `main` @ `8abce8cdf10d`).
+> **Wave 6 Addendum (offline-tested, unaudited; isolated post-Wave-5 research beyond Waves 1-5 baseline `8abce8cdf10d`; staged for a later PR once `main` has been reviewed).** All figures on unmodified `ergo-6.0.8.jar` (real `CandidateGenerator`, epoch `#1,934,336`, `500k` reserve unless noted) with upstream `sigma-rust@e8689340` parity. None changes a P1 to P6 recommendation; they strengthen P1 and lower the cost of deferring P3.
+> - **Zero-fork few-time stateless `FORS+C` vaults:** `316` to `382` tx/blk (`316` in the `135 B` 3-leaf P2MR SHRINCS-v2 vault, size-bound; `322` behind a `64 B` stub; `382` inline P2S) for unsynchronized devices with no counter coordination. Modeled forgery exponents: `133` bits at `q = 4` signatures (`MultiDev-4x`, `k = 13`, `2,512 B` signature; `> 128` bits through `q <= 5`) and `128` bits at `q = 8` (`Heavy-8x`, `k = 14`, Lean checked). Practical security stays capped by the `128`-bit `n = 16 B` hash ceiling; these exponents are not a NIST Category 1 proof. The `135 B` 3-leaf P2MR (`178 B` resting box, `3 B` below the `138 B` 2-leaf stub) carries Zero-Copy `W_1shot-C` (`367` tx/blk at `500k` / `392` at zero reserve), `FORS+C` (`316`) and FIPS 205 SLH-DSA (`100`) leaves on one UTXO. `135/135` jar checks (`+ 112/112` live NIST ACVP), `59/59` `sigma-rust` matches.
+> - **Zero-copy unrolled FIPS 205 `SLH-DSA-SHA2-128s`:** breaks `100` tx/blk (`100` bySize / `101` byExecutionCost at `500k` reserve, `107` at zero reserve; Wave 4 Leaf 1 was `89` to `90`) by cutting mean 2-leaf P2MR cost `11.80%` versus Wave 4 (`80,955` to `71,402` block cost units; `71,993` `CandidateGenerator` pool median / `72,006` packed `bySize` mean on the `11,137 B` 3-leaf Leaf 2 path), while verifying the same unmodified `32 B` public keys and `7,856 B` signatures byte-for-byte (agreement on every tested FIPS 205 case). This narrows the zero-fork gap to native `0xBA` (`156` tx/blk, projected) but closes neither `M1` nor the relay wall, so P3 stands.
+> - **`PQ-Singleton-C` DeFi singletons:** a `151 B` constant-free P2MR router gives a `310 B` AMM resting box (`44.4%` and `56.6%` smaller than hardened classical `1-of-1` `558 B` and `3-of-5` `714 B` EC-admin singletons; `0 B` EC material at rest), a `+5.38%` / `+5.35%` swap cost (`17,799` vs `16,890` / `16,895` block cost units; `368` vs `385` tx/blk aggregate across `412` independent PQ pools vs `430` pools per classical profile at `500k` reserve, `393` vs `411` at zero reserve), a permissionless storage-rent keep-alive path (`age >= 100,000` blocks, zero ERG drain; a funded singleton survives two statutory rent cycles on the jar), and `3-of-5` / `6-of-10` Zero-Copy SHRINCS (XMSS) governance with a `3-of-5` FIPS 205 recovery leaf. `110/110` jar checks, `59/59` `sigma-rust` matches.
+> - **Lean `4.24.0`:** `48` new machine-checked theorems (grinding dominance, exact `FORS+C` intervals, two-cycle rent funding, singleton invariants, Merkle multiproof bounds), for `250` audited entries total across Waves 2/4/5/6 (`202` on Waves 1-5 baseline `8abce8cdf10d`).
 
 ---
 
@@ -259,15 +261,15 @@ Should Ergo pre-position the Rev 5 dormant registry (`reg01`, `regPin`, `regMine
 
 - **Why dormant pre-positioning matters:** one `18`-input transaction sweeps `14.06M ERG` in one block. Parameter voting cannot add emergency capacity: doubling `maxBlockCost` needs `70` approved increases, at least `71,680` blocks (`99.56` days) (Proposition 1).
 - **Miner rewards are protected without a hard fork:** replacing `rewardOutputScript(720, pk)` (`54 B`, embedded in `feeProposition`, `emissionBoxProp`, re-emission) is a hard fork, but `0x04 || H(pk)` binding plus closed Section 4.1 enforcement is a soft fork, and miners can already rotate `minerPk` per block because Autolykos v2 does not hash it into the hit.
-- **Order matters:** Layer 2 supplies the `37 B` / `104 B` PQ destination for tokens. Layer 1 first would require auditing a new `TokenVaultDepositBox`.
-- **Unenrolled boxes have a slow last resort:** the Lane 4 drip releases `100 ERG` per `725` blocks, about `27.6` years per million ERG, with tokens frozen. Pre-migration beats any reactive path.
+- **Order matters:** Layer 2 supplies the `37 B` / `104 B` PQ destination for tokens. Layer 1 first would require auditing a new `TokenVaultDepositBox` or adopting an audited `ergo-slhdsa-pure-v1` destination (Rev 5 Section 2.1).
+- **Unenrolled boxes have a slow last resort:** the Lane 4 drip releases up to `100 ERG` per eligible plain P2PK box per `725`-block age predicate (about `28.2` years for a single `1M ERG` box, `10,230` periods under the model's `725`-block interval; `W = 5` freshness can allow `720` actual blocks between successive drips), with tokens frozen (exact first-period allowances require fixed-block per-box eligibility, age, token, and rent-floor inventory rather than address-level census totals). Pre-migration beats any reactive path.
 
 ### 5.4 Rejected Alternatives and Exact Failure Modes
 
 | Alternative | Exact Failure Mode |
 | :--- | :--- |
 | Plan on the nominal `W_block = 64` | Breaches `24,576 B` at `13,520` entries; at full census needs `32,916 B` (over the `32,768 B` Extension cap) |
-| Layer 1 before Layer 2 | Token destination gap; requires auditing a new token vault box plus the same `ergo#2251` gate |
+| Layer 1 before Layer 2 | Token destination gap; requires auditing a new `TokenVaultDepositBox` or an audited `ergo-slhdsa-pure-v1` destination, plus the same `ergo#2251` gate |
 | Raise `maxBlockCost` by voting during a crisis | `70` epochs, `>= 71,680` blocks (`99.56` days) to double |
 | Enable Lane 3 on the current public-integrity STARK | Unblinded proofs (`~244` to `293 KiB`) risk BIP39 seed leakage; no QROM audit |
 | Omit `pathTag = 2` | 2019 `usePreEip3Derivation = true` wallets depend on peacetime enrollment or the Lane 4 drip |
@@ -285,9 +287,9 @@ Should Ergo pre-position the Rev 5 dormant registry (`reg01`, `regPin`, `regMine
 | P4 | `[ ]` Approve | `[ ]` Approve with Modification: __________ | `[ ]` Defer |
 | :--- | :---: | :---: | :---: |
 
-1. Amend Rev 5: planning ceiling `46` (not `64`), five-step proof-byte measurement, joint-or-after activation, P6 Option C3.
+1. Amend Rev 5: planning ceiling `46` (not `64`), five-step proof-byte measurement, joint-or-after activation, P6 Option C3 (`Permanent`-only Lane 2 gate).
 2. Reserve `0xB9`, `0xBA`, `0xBB` in the EIP registry with cumulative `#1002` semantics.
-3. Implement the registry in the full node, including P2P relay keyed on `(tx.id, witnessHash)`.
+3. Implement the registry in the full node, including P2P relay retaining full `(tx.id, witnessHash)` keys for negative caching alongside first-valid-wins per `tx.id` and per-peer rate limits on distinct witness variants offered per `tx.id`.
 4. Pin `pathTag = 2` vectors (`sigmastate@baa61031`, `ergo@c1a69f65`) for future Lane 3.
 5. Verify `0x01` sentinel P2S address display on Ledger before enabling hardware enrollment.
 6. DevNet with a `145,091`-entry `reg01`, then the consensus audit.
@@ -332,7 +334,7 @@ Should Layer 3 (EIP-0045, `0xB9`) stay strictly a privacy and amortization layer
 | :--- | :---: | :---: | :---: |
 
 1. Freeze the Layer 3 boundary text: privacy and amortization only.
-2. Add Mode J3 to the P1 audit scope; wallets expose it as an opt-in privacy action.
+2. Add Mode J3 to the P1 audit scope (or commission a standalone Mode J3 audit if P1 is deferred); wallets expose it as an opt-in privacy action once audited (observing the `M1` non-Schnorr `tx.id` malleability rule for zero-fork Mode J3 and other non-`0xBB` spends even after P3 `0xBB` activates).
 3. Define the EIP-0045 Part II gate: Private-Witness ZK profile plus QROM audit before any Lane 3 enablement.
 
 ---
@@ -345,7 +347,7 @@ Which arm/disarm policy governs Layer 1 break-glass, given that the top two bloc
 
 ### 7.2 Recommended Choice
 
-**Adopt Option C3.** Arm or renew at `615/1,024` (`60.06%`). Provisional leases of `L = 10,240` blocks (`14.22` d), at most `B = 3` per episode (`42.67` d). Unconfirmed expiry triggers a `C = 30,720`-block (30-epoch, `42.67` d) cooldown, which then resets `leasesUsed` and `H_cutoff`. `768/1,024` (`75%`) confirms permanently from Dormant, Provisional, or Cooldown. Reject Options A, B, C1 and C2.
+**Adopt Option C3.** Arm or renew at `615/1,024` (`60.06%`). Provisional leases of `L = 10,240` blocks (`14.22` d), at most `B = 3` per episode (`42.67` d). Unconfirmed expiry triggers a `C = 30,720`-block (30-epoch, `42.67` d) cooldown, which then resets `leasesUsed` and `H_cutoff`. `768/1,024` (`75%`) confirms permanently from Dormant, Provisional, or Cooldown. Under C3, Lane 2 pin and sweep operations (`Pin`, `Pin-Replace`, `Pin-Clear`, and secret sweeps, where `Pin` and secret sweeps disclose `m/44'/429'` branch material) remain prohibited during `Dormant`, `Settling`, `Provisional`, and `Cooldown` and open only in `Permanent` (`768/1,024`), while blinded `Commit` and `Revoke` stay available in every phase. This prevents an arming coalition (`615` to `767` of `1,024`) from inducing `m/44'/429'` seed-branch disclosure during a reversible lease and letting Cooldown expire and reset `H_cutoff`. Trade-off: during provisional enforcement while miner support sits between `615/1,024` (`60.06%`) and `767/1,024` (`74.90%`), eligible unenrolled plain P2PK holders remain on Lane 4 (throttled ERG, tokens frozen) and ineligible unenrolled boxes remain frozen. Reject Options A, B, C1 and C2.
 
 ### 7.3 Why This Wins
 
@@ -353,7 +355,7 @@ Which arm/disarm policy governs Layer 1 break-glass, given that the top two bloc
 - **Observed concentration sits exactly in the band C3 was designed for:** `615 < 623 < 625 < 665 < 666 < 667 < 768`. The observed top-two totals (`623`, `667`) can arm under C3 but cannot confirm.
 - **No permanent bricking:** cooldown completion resets the lease count and `H_cutoff`, so false alarms cost time, not future capability.
 - **A real Q-Day still locks in fast:** `75%` confirms permanently even during cooldown.
-- **Model coverage:** `Layer1GovernanceAndHistorySpec.scala`, `15/15` tests, exhaustive tallies for A, B, C1, C2 and C3 boundary epochs.
+- **Model coverage:** `Layer1GovernanceAndHistorySpec.scala`, `15/15` tests: exhaustive `0..1,024` arm tallies for A, B, C1 and C2 plus targeted C3 boundary tests (`614/615`, `767/768`, cooldown reset and override), including `P6-6` verifying the `Permanent`-only Lane 2 operation gate (and blinded `Commit`/`Revoke` availability) across every reachable phase of `C1`, `C2` and `C3` (`Dormant`, `Settling`, `Provisional`, `Cooldown` for `C2`/`C3`, and `Permanent`).
 - **Honest caveat:** the bound is per epoch, not on average. The sequence `(768, 640, 640, 640, 640)` averages exactly `65%` yet confirms in epoch one. That is intended: `768` in an epoch is the permanent-override threshold.
 
 ### 7.4 Rejected Alternatives and Exact Failure Modes
@@ -376,7 +378,7 @@ Which arm/disarm policy governs Layer 1 break-glass, given that the top two bloc
 | P6 | `[ ]` Approve | `[ ]` Approve with Modification: __________ | `[ ]` Defer |
 | :--- | :---: | :---: | :---: |
 
-1. Replace the Rev 5 governance section with Option C3 parameters (`615`, `10,240`, `3`, `30,720`, `768`).
+1. Replace the Rev 5 governance section with Option C3 parameters (`615`, `10,240`, `3`, `30,720`, `768`) and explicitly encode the `Permanent`-only Lane 2 operation gate (blinded `Commit`/`Revoke` always available).
 2. Port the `Layer1GovernanceAndHistorySpec` state machine into the node implementation with the `15/15` boundary tests as consensus fixtures.
 3. Publish the thresholds and Theorem B (including the per-epoch caveat) with the Layer 1 EIP.
 
@@ -389,18 +391,18 @@ Order constraints: P6 precedes the P4 freeze. P2 ships inside the P3 activation.
 | Step | Track | Action | Depends On | Output |
 | :---: | :--- | :--- | :--- | :--- |
 | 1 | P1 | Advance EIP-0055 Rule B (`eips#112`) | Sign-off | Merged derivation standard |
-| 2 | P1, P5 | Commission external audit of zero-fork contracts and Mode J3 | Sign-off | Audit engagement |
-| 3 | P1 | Ledger Bolos `"ergo-pq/v1"` smoke test; testnet replay of Wave 5 | Step 1 | Hardware and live-network evidence |
+| 2 | P1, P5 | Commission and close external audit of zero-fork contracts and Mode J3 (if endorsed under P5) | Sign-off | Completed audit report |
+| 3 | P1 | Ledger Bolos `"ergo-pq/v1"` smoke test; live testnet replay of Wave 5 (optional small mainnet micro-PoC) | Step 1 | Hardware and live-network evidence |
 | 4 | P3, P2 | Close the prototype audit blockers, then upstream draft PRs: `sigmastate-interpreter` (`40212134`, default off, consensus-visible activation) and `sigma-rust` (`13233575`, cost limit enforced, version-gated `u64`) | Sign-off | Public upstream PRs |
-| 5 | P3 | `sbt benchSlhDsa` on Pi 4, non-SHA-NI x86-64, ARM64 `sigma-rust` | Step 4 | Locked `0xBA` cost constants |
-| 6 | P6, P4 | Amend Rev 5 (Option C3, `46`-write planning, opcode reservation) | Sign-off | Frozen Layer 1 spec |
-| 7 | P4 | Full-node registry and `(tx.id, witnessHash)` relay | Step 6 | Node implementation |
+| 5 | P3 | JVM calibration (`sbt benchSlhDsa` on Pi 4, non-SHA-NI x86-64) plus separate Scala.js and ARM64 `sigma-rust` benchmarks | Step 4 | Locked `0xBA` cost constants |
+| 6 | P6, P4 | Amend Rev 5 (Option C3 + `Permanent`-only Lane 2 gate, `46`-write planning, opcode reservation) | Sign-off | Frozen Layer 1 spec |
+| 7 | P4 | Full-node registry and `(tx.id, witnessHash)` relay (full-key negative cache, first-valid-wins per `tx.id`, per-peer variant rate limits) | Step 6 | Node implementation |
 | 8 | P2, P3, P4 | Multi-node DevNet: cumulative `#1002` (`0xBA`, `0xBB`) plus the P2 `var(126)` context-extension rule, `145,091`-entry `reg01` | Steps 5, 7 | Integration evidence |
 | 9 | All consensus | External consensus audit | Step 8 | Audit report |
 | 10 | All consensus | Release, soft-fork vote (`32,768` blocks at `> 90%`), activation (`32,768` blocks) | Step 9 | Activated Layers 1 and 2 |
-| 11 | P1 | Production custody release in wallets | Step 2 closes | Mainnet PQ wallets |
+| 11 | P1 | Production custody release in wallets | Steps 2 and 3 close | Mainnet PQ wallets |
 
-**Reproduce the headline numbers locally (fresh clone of `a-shannon/ergo-quantum-vault` `main` @ `8abce8cdf10d`):** `node scripts/evaluate-all.mjs --quick` (`6/6`, about `40` to `70` s, prints a pasteable `REPLICATION_LINE`), `sbt test` (`175` tests across `28` suites), and `sbt benchSlhDsa` (Layer 2 `0xBA` hardware calibration).
+**Reproduce the headline numbers locally (fresh clone of `a-shannon/ergo-quantum-vault` `main`; Waves 1-5 baseline `8abce8cdf10d` + 2026-12-20 parity update):** `node scripts/evaluate-all.mjs --quick` (`6/6`, about `40` to `70` s, prints a pasteable `REPLICATION_LINE`), `sbt test` (`175` tests across `28` suites), and `sbt benchSlhDsa` (Layer 2 `0xBA` hardware calibration).
 
 ---
 
@@ -408,12 +410,12 @@ Order constraints: P6 precedes the P4 freeze. P2 ships inside the P3 activation.
 
 | ID | Decision | Approve | Approve with Modification | Defer |
 | :---: | :--- | :---: | :---: | :---: |
-| P1 | Rule B `"ergo-pq/v1"` + Zero-Copy SHRINCS + `W_v2-C` + Mode J3, Leaf 1 mandatory | `[ ]` | `[ ]` ______ | `[ ]` |
+| P1 | Rule B `"ergo-pq/v1"` + Zero-Copy SHRINCS + `W_v2-C`, Leaf 1 mandatory (Mode J3 per P5) | `[ ]` | `[ ]` ______ | `[ ]` |
 | P2 | `ergo#2251` as v4-only `var(126)` soft fork | `[ ]` | `[ ]` ______ | `[ ]` |
 | P3 | Option C `0xBA` + `0xBB`, 128s, default off via consensus-visible activation, `50,008` JIT | `[ ]` | `[ ]` ______ | `[ ]` |
 | P4 | Rev 5 dormant registry at `46` writes/blk, joint with or after Layer 2 | `[ ]` | `[ ]` ______ | `[ ]` |
 | P5 | Layer 3 privacy/amortization only; Mode J3 now | `[ ]` | `[ ]` ______ | `[ ]` |
-| P6 | Option C3 governance | `[ ]` | `[ ]` ______ | `[ ]` |
+| P6 | Option C3 governance (`Permanent`-only Lane 2 gate) | `[ ]` | `[ ]` ______ | `[ ]` |
 
 ---
 

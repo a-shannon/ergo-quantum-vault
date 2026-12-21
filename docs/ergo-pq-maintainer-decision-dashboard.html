@@ -665,6 +665,11 @@ code {
   background: var(--crimson-bg);
 }
 
+.impact-banner.impact-none {
+  border-color: var(--border);
+  background: #f8fafc;
+}
+
 .impact-label {
   font-size: 15px;
   font-weight: 800;
@@ -674,6 +679,7 @@ code {
 
 .impact-banner.impact-soft .impact-label { color: var(--amber); }
 .impact-banner.impact-hard .impact-label { color: var(--crimson); }
+.impact-banner.impact-none .impact-label { color: var(--slate); }
 
 .impact-desc {
   font-size: 12.2px;
@@ -1175,8 +1181,8 @@ table.data-table tr.row-highlight td {
       <span class="pin-chip"><strong>Node Oracle:</strong> ergo-6.0.8.jar (ergo@c1a69f65, sigma-state 6.0.7, epoch #1,934,336)</span>
       <span class="pin-chip"><strong>Rust Oracle:</strong> sigma-rust@e8689340 (ergo-lib 0.29.0)</span>
       <span class="pin-chip"><strong>NIST ACVP:</strong> c719d09b (112/112 live zero-fork, 56/56 L2 proto)</span>
-      <span class="pin-chip"><strong>Repo Pin:</strong> main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged)</span>
-      <span class="pin-chip"><strong>Lean 4.24.0:</strong> 250 audited entries (202 main @ 8abce8cdf10d + 48 Wave 6)</span>
+      <span class="pin-chip"><strong>Repo Pin:</strong> Waves 1-5 baseline 8abce8cdf10d (+ 2026-12-20 P6/P-521/wallet/HSM parity update)</span>
+      <span class="pin-chip"><strong>Lean 4.24.0:</strong> 250 audited entries (202 on Waves 1-5 baseline 8abce8cdf10d + 48 staged Wave 6)</span>
       <span class="pin-chip"><strong>Exposure Baseline:</strong> 77.81M ERG (93.02% non-protocol) across 145,091 P2PK addrs (#1,931,740)</span>
     </div>
   </div>
@@ -1197,7 +1203,7 @@ table.data-table tr.row-highlight td {
           <span class="preset-name">Recommended Balanced Path</span>
           <span class="badge badge-rec">Recommended</span>
         </div>
-        <div class="preset-desc">Exact P1-P6 recommended defaults: EIP-0055 Rule B + Wave 5/6 SHRINCS-v2, v4-only var(126) soft fork, Option C 0xBA+0xBB, Rev 5 dormant registry (46/blk), decoupled L3 + Mode J3, Option C3 governance (&lt;= 48.98% duty).</div>
+        <div class="preset-desc">Exact P1-P6 recommended defaults: EIP-0055 Rule B + consolidated Wave 5 SHRINCS (138 B 2-leaf P2MR, Leaf 1 SLH-DSA), v4-only var(126) soft fork, Option C 0xBA+0xBB, Rev 5 dormant registry (46/blk), decoupled L3 + Mode J3, Option C3 governance (&lt;= 48.98% duty, Lane 2 Permanent-only).</div>
       </button>
       <button type="button" class="preset-btn" data-preset="zerofork">
         <div class="preset-btn-top">
@@ -1211,7 +1217,7 @@ table.data-table tr.row-highlight td {
           <span class="preset-name">Full Protocol Hardening (v6.0.8 + Soft-Fork v7.0 + Dormant-Coin Governance)</span>
           <span class="badge badge-soft">Soft Fork Bundle</span>
         </div>
-        <div class="preset-desc">All layers active without a hard fork: Wave 5/6 zero-fork custody + Option C 0xBA+0xBB + companion 0xBC SigHashNoExt, v4-only var(126) rent fix, Rev 5 dormant registry, and Option C3 bounded-lease governance.</div>
+        <div class="preset-desc">Layers 0-2 and Mode J3 selected without a hard fork (native Layer 3 0xB9 remains decoupled): Wave 5/6 zero-fork custody + Option C 0xBA+0xBB + companion 0xBC SigHashNoExt, v4-only var(126) rent fix, Rev 5 dormant registry, and Option C3 bounded-lease governance.</div>
       </button>
     </div>
   </section>
@@ -1268,7 +1274,7 @@ table.data-table tr.row-highlight td {
       <section class="panel-card">
         <div class="panel-heading">
           <span>Triggered Execution Kits &amp; Day-1 Sequence</span>
-          <span class="badge badge-slate">Kits 01-06 | main @ 8abce8cdf10d</span>
+          <span class="badge badge-slate">Kits 01-06 | Waves 1-5 baseline 8abce8cdf10d (+ 2026-12-20)</span>
         </div>
         <div class="kits-list" id="kits-list"></div>
         <div style="font-size: 11.5px; font-weight: 700; color: var(--slate); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 5px;">Ordered Next Actions for Current Selection</div>
@@ -1308,7 +1314,7 @@ table.data-table tr.row-highlight td {
 
 <footer class="footer">
   <div class="footer-box">
-    <div><strong>Local Reproducibility (<code>main @ 8abce8cdf10d</code>; consolidated Waves 1-5, PR #16 merged):</strong> <code>node scripts/evaluate-all.mjs --quick</code> (6/6, ~40-70 s), <code>sbt test</code> (175 tests / 28 suites), <code>sbt benchSlhDsa</code> (Layer 2 hardware calibration).</div>
+    <div><strong>Local Reproducibility (<code>main</code>: Waves 1-5 baseline <code>8abce8cdf10d</code> + 2026-12-20 parity update):</strong> <code>node scripts/evaluate-all.mjs --quick</code> (6/6, ~40-70 s), <code>sbt test</code> (175 tests / 28 suites), <code>sbt benchSlhDsa</code> (Layer 2 hardware calibration).</div>
     <div><strong>Unit Convention:</strong> 1 block cost unit = 10 JIT units (<code>JitCost.toBlockCost = floor(value / 10)</code>). 100% offline standalone HTML; zero network calls.</div>
   </div>
 </footer>
@@ -1320,7 +1326,7 @@ table.data-table tr.row-highlight td {
   var PRESETS = {
     recommended: {
       label: "Recommended Balanced Path",
-      P1: "rec",
+      P1: "w5",
       P2: "var126",
       P3: "opt_c",
       P4: "rev5",
@@ -1329,7 +1335,7 @@ table.data-table tr.row-highlight td {
     },
     zerofork: {
       label: "Zero-Fork Only (v6.0.8 Today)",
-      P1: "rec",
+      P1: "w6",
       P2: "pack",
       P3: "defer",
       P4: "defer",
@@ -1338,7 +1344,7 @@ table.data-table tr.row-highlight td {
     },
     fullhardening: {
       label: "Full Protocol Hardening (Soft-Fork v7.0)",
-      P1: "rec",
+      P1: "w6",
       P2: "var126",
       P3: "opt_c_bc",
       P4: "rev5",
@@ -1350,29 +1356,29 @@ table.data-table tr.row-highlight td {
   var DECISIONS = [
     {
       id: "P1",
-      title: "Zero-Fork Wallet Standard (EIP-0055 Rule B + Wave 5 / Wave 6)",
+      title: "Zero-Fork Wallet Standard (EIP-0055 Rule B + Wave 5; Wave 6 Addendum)",
       crosswalk: "Earlier card: new standalone zero-fork track (no consensus dependency)",
-      question: "Standardize EIP-0055 Rule B (\"ergo-pq/v1\") and endorse the zero-fork SHRINCS vault track (Zero-Copy W_1shot-C, Wave 6 3-leaf FORS+C & Unrolled FIPS 205, W_v2-C, Mode J3, PQ-Singleton-C) with mandatory stateless SLH-DSA fallback?",
-      recommendedId: "rec",
-      recWhy: "Deploys immediately on unmodified ergo-6.0.8.jar (0 consensus changes). Wave 5 Zero-Copy W_1shot-C reaches 367 tx/blk (392 at 0 res) on P2MR (78.1% of 470 P2PK; 399 inline) and cuts fast-reject DoS cost 45.6% (3,355 -> 1,824). Wave 6 shrinks P2MR to a 135 B 3-leaf vault (178 B resting box, -3 B vs 2-leaf) unifying W_1shot-C (367/392), unsynchronized multi-device FORS+C-MultiDev-4x (316/316 tx/blk, q <= 5, 2,512 B sig), and Zero-Copy Unrolled FIPS 205 SLH-DSA-SHA2-128s at 100 bySize / 101 byExecutionCost (107 at 0 res; -11.80% cost vs Wave 4; 112/112 NIST ACVP c719d09b). W_v2-C consolidates 2,520-2,808 PQ UTXOs/blk (3,000 at 0 res, beating classical 2,360/2,520). PQ-Singleton-C secures AMM (310 B), Oracle (297 B), and DAO (298 B) DeFi singletons at 0 B EC at rest, <= 384 B cap, and 368/393 agg. swaps. Split-R* signs under 4 KB RAM (321 device hashes, < 2^-24 fail).",
-      riskIfDeferred: "Nothing breaks at consensus, but the proactive migration window (top 9,922 whale addresses = 96.69% of exposed P2PK migrate in 7.07-33.10 h at 10% block share) goes unused across the 65,536-block (~91.0 expected d) soft-fork wait, and wallets risk incompatible ad hoc derivations. Production custody waits for external audit closure.",
-      evidence: "main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged) + staged Wave 6 | ergo-6.0.8.jar (245/245 Wave 6, 112/112 NIST ACVP c719d09b) | sigma-rust@e8689340 (278/278 W2/4/5 + 118/118 W6 parity) | Lean 4.24.0 (250 audited entries) | Kit 03 & Kit 04",
+      question: "Standardize EIP-0055 Rule B (\"ergo-pq/v1\") and endorse the consolidated Wave 5 zero-fork track (Zero-Copy W_1shot-C, W_Kshot-C, W_v2-C) with mandatory stateless SLH-DSA fallback (Leaf 1 on 2-leaf wrappers; Leaf 2 on optional staged Wave 6 3-leaf wrappers) and Mode J3 privacy governed by P5?",
+      recommendedId: "w5",
+      recWhy: "Deploys immediately on unmodified ergo-6.0.8.jar (0 consensus changes). Consolidated Wave 5 Zero-Copy W_1shot-C reaches 367 tx/blk (391 at 0 res) on 138 B 2-leaf P2MR (78.1% of 470 P2PK; 399 inline; 350 W_Kshot-C h=10), cuts fast-reject DoS cost 45.6% (3,355 -> 1,824), and pairs with mandatory stateless Leaf 1 FIPS 205 fallback (89-90 tx/blk), W_v2-C consolidation (2,520-2,808 UTXOs/blk vs 2,360 classical at 500k reserve; 3,000 vs 2,520 at 0 res), Mode J3 privacy (governed by P5), and Split-R* (< 4 KB RAM, 321 device hashes, < 2^-24 fail). Isolated staged Wave 6 addendum (selectable option) adds a 135 B 3-leaf P2MR (178 B box: Leaf 0 W_1shot-C 367/392, Leaf 1 FORS+C-MultiDev-4x 316/316 q <= 5, Leaf 2 Unrolled FIPS 205 100-101/107) plus PQ-Singleton-C DeFi (310 B AMM). Explicit trade-offs: Rule B SLIP-0010 hardened derivation excludes classical account xpub watch-only derivation (use authenticated descriptors), fast leaves are stateful while the SLH-DSA recovery leaf stays stateless, and group-based Sigma protocols (ProveDHTuple) stay separate. Intermediate classical curves (P-521 / decaf448) are rejected for ERG custody: neither is post-quantum (Shor breaks both; Roetteler 2017 formulas give ~2.0x qubits / ~8.9x Toffoli for P-521 vs secp256k1), adding one requires a soft fork and a second migration on 93.02% exposed ERG, shipping HSMs expose ECDSA rather than Schnorr-style Sigma proofs, and RFC 9591 specifies no FROST suite for either curve (evaluate separately for classical group protocols only; see Turnstile Appendix B).",
+      riskIfDeferred: "Nothing breaks at consensus, but the proactive migration window (top 9,922 whale addresses = 96.69% of exposed P2PK migrate in 7.07-33.10 h at 10% block share) goes unused (including across any 65,536-block / ~91.0 expected d soft-fork wait when consensus upgrades are selected), and wallets risk incompatible ad hoc derivations. Production custody waits for external audit closure, the physical hardware smoke test and live testnet replay.",
+      evidence: "Waves 1-5 baseline 8abce8cdf10d (+ 2026-12-20 parity update) + staged Wave 6 addendum | ergo-6.0.8.jar (245/245 Wave 6, 112/112 NIST ACVP c719d09b) | sigma-rust@e8689340 (278/278 W2/4/5 + 118/118 W6 parity) | Lean 4.24.0 (202 baseline + 48 Wave 6) | Kit 03 & Kit 04",
       options: [
         {
-          id: "rec",
-          shortLabel: "Approve Rule B + Wave 5/6 3-Leaf SHRINCS-v2 + W_v2-C + Mode J3 + PQ-Singleton-C",
+          id: "w5",
+          shortLabel: "Approve Rule B + Consolidated Wave 5 (138 B 2-Leaf P2MR, W_v2-C; Leaf 1 SLH-DSA Mandatory; Mode J3 per P5)",
           forkClass: "zero",
           reversible: true,
           recommended: true,
-          summary: "EIP-0055 Rule B (\"ergo-pq/v1\", Scheme 2 SLH-DSA-SHA2-128s) + 135 B 3-leaf P2MR (178 B box: W_1shot-C 367/392, FORS+C-MultiDev-4x 316/316 q <= 5, Unrolled FIPS 205 100-101/107) + W_v2-C + Mode J3 + PQ-Singleton-C DeFi. Mandatory stateless Leaf fallback; var(7)=d10100 filler only on scripts with unused DeserializeContext(7)."
+          summary: "Matches Guide P1 recommendation: EIP-0055 Rule B (\"ergo-pq/v1\", Scheme 2 SLH-DSA-SHA2-128s) + 138 B 2-leaf P2MR (181 B box: Leaf 0 Zero-Copy W_1shot-C 367/391 tx/blk + mandatory stateless Leaf 1 SLH-DSA 89-90 tx/blk) + W_v2-C; Mode J3 privacy governed by P5. Defers staged Wave 6 FORS+C, Unrolled FIPS 205, and PQ-Singleton-C DeFi; var(7)=d10100 filler only on scripts with unused DeserializeContext(7)."
         },
         {
-          id: "w5_only",
-          shortLabel: "Approve Consolidated main @ 8abce8cdf10d Stack Only (138 B 2-Leaf P2MR, Defer Wave 6)",
+          id: "w6",
+          shortLabel: "Approve Rule B + Wave 5 + Staged Wave 6 Addendum (135 B 3-Leaf SHRINCS-v2 + PQ-Singleton-C; Leaf 2 SLH-DSA Mandatory; Mode J3 per P5)",
           forkClass: "zero",
           reversible: true,
           recommended: false,
-          summary: "Standardize EIP-0055 Rule B + 138 B 2-leaf P2MR (181 B box: Zero-Copy W_1shot-C 367 tx/blk + Wave 4 Leaf 1 SLH-DSA 89-90 tx/blk) + W_v2-C + Mode J3 from main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged). Defers unsynchronized multi-device FORS+C (316 tx/blk), 100-101/107 Unrolled FIPS 205, and PQ-Singleton-C DeFi."
+          summary: "Opt-in staged Wave 6 addendum on top of Wave 5: 135 B 3-leaf P2MR (178 B box: Leaf 0 W_1shot-C 367/392, Leaf 1 FORS+C-MultiDev-4x 316/316 q <= 5, mandatory stateless Leaf 2 Unrolled FIPS 205 100-101/107) + W_v2-C + PQ-Singleton-C DeFi (310 B AMM); Mode J3 privacy governed by P5. var(7)=d10100 filler only on scripts with unused DeserializeContext(7)."
         },
         {
           id: "pure_l0",
@@ -1388,7 +1394,7 @@ table.data-table tr.row-highlight td {
           forkClass: "none",
           reversible: true,
           recommended: false,
-          summary: "No EIP-0055 / zero-fork endorsement now. Leaves 77.81M ERG (93.02% of non-protocol ERG) exposed during 65,536-block (~91.0 expected d) soft-fork voting and activation after node release."
+          summary: "No EIP-0055 / zero-fork endorsement now. Leaves 77.81M ERG (93.02% of non-protocol ERG) without an endorsed zero-fork wallet standard (and exposed throughout any 65,536-block / ~91.0 expected d soft-fork wait when consensus upgrades are selected)."
         }
       ]
     },
@@ -1404,11 +1410,11 @@ table.data-table tr.row-highlight td {
       options: [
         {
           id: "var126",
-          shortLabel: "Ship v4-Only var(126) 64-Bit Soft Fork (Bundled with P3)",
+          shortLabel: "Ship v4-Only var(126) 64-Bit Soft Fork (Bundled with P3 / v4 Activation)",
           forkClass: "soft",
           reversible: false,
           recommended: true,
-          summary: "Enforce 64-bit rent on new context index var(126) for ErgoTree v4+ only (one-way soft fork; separate from #1002 opcode list). Gate sigma-rust u64 path by activation. Legacy v0..v3 boxes remain unchanged; PR #2438 stays a scheduled hard-fork item."
+          summary: "Enforce 64-bit rent on new context index var(126) for ErgoTree v4 only (one-way soft fork; separate from #1002 opcode list; carriage verified on the tested 104 B v4 fixture under #1002 ChangedRule([0xBA])). Gate sigma-rust u64 path by activation. Legacy v0..v3 boxes retain packing limits; PR #2438 stays a scheduled hard-fork item."
         },
         {
           id: "pr2438_hf",
@@ -1442,7 +1448,7 @@ table.data-table tr.row-highlight td {
       crosswalk: "Earlier card: Card P1 (parameter set) + Card P2 (opcode surface)",
       question: "Adopt Option C (0xBA verifySlhDsaSha2_128s + expression-only 0xBB ProveSlhDsa(pk)) at SLH-DSA-SHA2-128s, cumulative #1002 soft fork, default false via consensus-visible signal, 50,008 JIT (5,000 block cost)?",
       recommendedId: "opt_c",
-      recWhy: "Theorem 2 proves fallback-size invariance: shrinking the 8,106 B FIPS 205 fallback to ~3,004 B buys zero tx/blk up to 31.69%-34.38% fallback share, so waiting for an unstandardized compact scheme adds delay without gain. 0xBA reaches ~156 tx/blk solo (wire-size-bound, 40.34% of 8M cost), 63 tx/blk (2,520 UTXOs/blk) on 277 B 40-in batch (-96.95% wire vs single-witness), and 1,492 adversarial evals/blk (cost-bound at 50,008 JIT = 5,000 block cost standalone). Expression-only 0xBB (~157 tx/blk solo, 9,419 B 40-in batch = -326 B vs canonical 0xBA) is specified to close all 3 M1 tx.id malleability vectors + junk proofBytes under FIPS 205 context \"ergo-prove-slhdsa-v1\" while avoiding the 12/12 SigmaProp data-constant MatchError: -69 chain split.",
+      recWhy: "Theorem 2 proves fallback-size invariance: shrinking the 8,106 B FIPS 205 fallback to ~3,004 B buys zero tx/blk up to 31.69%-34.38% fallback share, so waiting for an unstandardized compact scheme adds delay without gain. 0xBA reaches ~156 tx/blk solo (wire-size-bound, 40.34% of 8M cost), 63 tx/blk (2,520 UTXOs/blk) on 277 B 40-in batch (-96.95% wire vs single-witness), and an arithmetic upper bound of 1,492 adversarial evals/blk pending execution measurements (cost-bound at 50,008 JIT = 5,000 block cost standalone). Expression-only 0xBB (~157 tx/blk solo, 9,419 B 40-in batch = -326 B vs canonical 0xBA, spec-modeled ~64 tx/blk = 2,560 UTXOs/blk at ~114,000 cost) is specified to close all 3 M1 tx.id malleability vectors + junk proofBytes under FIPS 205 context \"ergo-prove-slhdsa-v1\" while avoiding the 12/12 SigmaProp data-constant MatchError: -69 chain split.",
       riskIfDeferred: "Stateless PQ custody stays on zero-fork FIPS 205 (100-101/107 tx/blk Wave 6; 89-90 Wave 4), M1 context-extension tx.id malleability persists for every non-Schnorr spend, single-witness inputs hit the 12-input relay wall under 98,304 B, and Layer 1 lacks a compact 37 B/104 B token destination. IMPORTANT: 0xBB is specification-only today; audit blockers C1, C2, I1-I9 and Pi 4 / non-SHA-NI hardware calibration must close before PRs and cost lock.",
       evidence: "Prototypes sigmastate@40212134 & sigma-rust@13233575 (11,130 diff cases 0 discrepancies, 56/56 ACVP) | ergo-6.0.8.jar (28/28 M1, 118/118 0xBB carriage / 12/12 MatchError: -69) | Lean Theorem 2 | Kit 01 & Kit 06",
       options: [
@@ -1452,7 +1458,7 @@ table.data-table tr.row-highlight td {
           forkClass: "soft",
           reversible: false,
           recommended: true,
-          summary: "Cumulative #1002 soft fork, disabled by default, consensus-visible activation (never node-local flag). 50,008 JIT (5,000 block cost; ~156/157 tx/blk solo, 63 tx/blk 40-in batch, 1,492 adv. evals/blk). 0xBB (spec-only today) closes M1-1..M1-4 once built; banned in SigmaProp constants."
+          summary: "Cumulative #1002 soft fork, disabled by default, consensus-visible activation (never node-local flag). 50,008 JIT (5,000 block cost; ~156/157 tx/blk solo; 40-in batch: 63 tx/blk [2,520 UTXOs] 0xBA / ~64 tx/blk [2,560 UTXOs] spec-modeled 0xBB; 1,492 adv. evals/blk arithmetic upper bound pending execution measurements). 0xBB (spec-only today) closes M1-1..M1-4 for adopting spends once built; banned in SigmaProp constants."
         },
         {
           id: "opt_c_bc",
@@ -1476,7 +1482,7 @@ table.data-table tr.row-highlight td {
           forkClass: "none",
           reversible: true,
           recommended: false,
-          summary: "No Layer 2 soft fork now. Relies on Wave 6 zero-fork Unrolled FIPS 205 (100-101/107 tx/blk) + W_1shot-C (367/392) + FORS+C (316/316) + W_v2-C (2,520-3,000 UTXOs/blk). Leaves M1 malleability and Layer 1 token-destination gap open."
+          summary: "No Layer 2 soft fork now. Relies on whichever zero-fork custody track is selected in P1 (consolidated Wave 5 W_1shot-C 367/391 + Leaf 1 FIPS 205 89-90/95-96 + W_v2-C, opt-in staged Wave 6, or Layer 0 Pure 70/75; if P1 is also deferred, no zero-fork PQ custody standard is active). Leaves M1 malleability and Layer 1 token-destination gap open."
         }
       ]
     },
@@ -1488,7 +1494,7 @@ table.data-table tr.row-highlight td {
       recommendedId: "rev5",
       recWhy: "77.81M ERG (93.02% of non-protocol ERG) sits in 145,091 exposed P2PK addresses that new opcodes cannot retroactively guard, and one 18-input tx can sweep 14.06M ERG in one block. Empirical BatchAVLProver tests (13,872/13,872 proofs on ergo-6.0.8.jar) prove nominal W=64 breaches the 24,576 B cap at 13,520 entries and hits 32,916 B (> 32,768 B total Extension cap) at 145,091 entries; measured full-census W_max = 46 (0 markers: 11/blk at 25% share enrolls all 145,091 in 18.32 d, top 9,922 whales in 1.25 d; 31 at 1,000 markers; 24 at 26,560 markers). Protects 720-block miner rewards via 0x04 pre-binding in regMiner without a hard fork, keeps Lane 3 disabled until EIP-0045 Part II, and reserves pathTag=2 for 2019 pre-EIP-3 wallets.",
       riskIfDeferred: "No dormant emergency backstop for 145,091 exposed P2PK addresses. Raising maxBlockCost in a crisis needs >= 70 approved epochs (71,680 blocks, ~99.56 d minimum), and soft-fork activation takes 65,536 blocks (~91.0 expected d) plus 18.32 d enrollment before protection is live.",
-      evidence: "ergo-6.0.8.jar BatchAVLProver (13,872/13,872 proofs) | Proposition 1 (70-epoch / 99.56 d voting inertia) | Trap 4 (54 B rewardOutputScript) | main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged) | Kit 04 (Pack 1)",
+      evidence: "ergo-6.0.8.jar BatchAVLProver (13,872/13,872 proofs) | Proposition 1 (70-epoch / 99.56 d voting inertia) | Trap 4 (54 B rewardOutputScript) | Waves 1-5 baseline 8abce8cdf10d (+ 2026-12-20 parity update) | Kit 04 (Pack 1)",
       options: [
         {
           id: "rev5",
@@ -1504,7 +1510,7 @@ table.data-table tr.row-highlight td {
           forkClass: "soft",
           reversible: false,
           recommended: false,
-          summary: "Activates dormant registry ahead of native 0xBA/0xBB. Creates a token-destination gap requiring a new audited TokenVaultDepositBox and still depends on the ergo#2251 gate."
+          summary: "Activates dormant registry ahead of native 0xBA/0xBB. Creates a token-destination gap requiring a new audited TokenVaultDepositBox or an audited ergo-slhdsa-pure-v1 destination (Rev 5 Section 2.1), and still depends on the ergo#2251 gate."
         },
         {
           id: "defer",
@@ -1524,7 +1530,7 @@ table.data-table tr.row-highlight td {
       recommendedId: "decouple",
       recWhy: "The current public-integrity STARK baseline (~244-293 KiB) is unblinded and proves integrity, not witness secrecy, so it cannot hold BIP39 seed custody without a Private-Witness ZK + QROM-audited EIP-0045 Part II profile. Meanwhile, examined non-interactive PQ stealth schemes fail on unmodified Sigma v6 (Observation C). Decoupling keeps research risk off the custody critical path while Mode J3 delivers O(k) CoinJoin privacy today on 6.0.8: k_max = 125 (97,902 B, 904,168 cost, -59.9% vs Mode J1 at k=64; 960-1,000 participants/blk at 500k / 1,056 at 0 res, with no per-input permutation metadata).",
       riskIfDeferred: "Ambiguity invites coupling 0xB9 into Layer 1 or Layer 2 activations, making the least mature research component dictate custody timelines, or pushes wallets toward Mode J1 (quadratic, k_max = 58) or Mode J2 (public permutation, not privacy).",
-      evidence: "ergo-6.0.8.jar (103/103 J3 checks, 57/57 sigma-rust@e8689340) | Lean 4.24.0 (j3LinearLimits, j3RentBoundary) | WP2 Observation C | main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged) | Kit 03 & Kit 04 (Pack 5)",
+      evidence: "ergo-6.0.8.jar (103/103 J3 checks, 57/57 sigma-rust@e8689340) | Lean 4.24.0 (j3LinearLimits, j3RentBoundary) | WP2 Observation C | Waves 1-5 baseline 8abce8cdf10d (+ 2026-12-20 parity update) | Kit 03 & Kit 04 (Pack 5)",
       options: [
         {
           id: "decouple",
@@ -1540,7 +1546,7 @@ table.data-table tr.row-highlight td {
           forkClass: "soft",
           reversible: false,
           recommended: false,
-          summary: "Delays P2/P3/P4 custody activation until Private-Witness ZK, QROM audit, and 8 GB consumer-laptop proving complete for EIP-0045 Part II."
+          summary: "Delays selected Layer 1/2 activations (and any P2 rule bundled with them) until Private-Witness ZK, QROM audit, and 8 GB consumer-laptop proving complete for EIP-0045 Part II."
         },
         {
           id: "defer",
@@ -1558,17 +1564,17 @@ table.data-table tr.row-highlight td {
       crosswalk: "Earlier card: Card P6 (unchanged)",
       question: "Which arm/disarm state machine governs Layer 1 break-glass given observed top-two producer concentration (60.84% / 623 blocks and 65.14% / 667 blocks near #1,939,760)?",
       recommendedId: "c3",
-      recWhy: "Observed top-two totals (623, 667) sit squarely in 615 < 623 < ... < 667 < 768. Option C3 arms/renews at 615/1,024 (60.06%) for up to B = 3 leases of L = 10,240 blocks (42.67 d), followed by a C = 30,720-block (30-epoch, 42.67 d) cooldown that resets leasesUsed=0 and H_cutoff, with 768/1,024 (75%) permanent override from Dormant, Provisional, or Cooldown. Theorem B (with Lean p6OptionC3DutyCycle checking the full-cycle ratio plus state-machine transition argument) proves provisional duty <= 239/488 = 48.9754% (< 50%) under per-epoch confirmation tally <= 767. Honest caveat: bound is per epoch, not average ((768, 640, 640, 640, 640) averages 65% yet confirms in epoch 1).",
+      recWhy: "Observed top-two totals (623, 667) sit squarely in 615 < 623 < ... < 667 < 768. Option C3 arms/renews at 615/1,024 (60.06%) for up to B = 3 leases of L = 10,240 blocks (42.67 d), followed by a C = 30,720-block (30-epoch, 42.67 d) cooldown that resets leasesUsed=0 and H_cutoff, with 768/1,024 (75%) permanent override from Dormant, Provisional, or Cooldown. Under C3, Lane 2 pin and sweep ops (Pin, Pin-Replace, Pin-Clear, and secret sweeps, where Pin and secret sweeps disclose m/44'/429' branch material) remain prohibited outside Permanent while blinded Commit/Revoke stay available, preventing reversible-lease seed disclosure before Cooldown resets H_cutoff (trade-off: during provisional enforcement at 615..767/1,024, eligible unenrolled plain P2PK holders stay on Lane 4 and ineligible unenrolled boxes stay frozen). Theorem B (with Lean p6OptionC3DutyCycle checking the full-cycle ratio plus state-machine transition argument) proves provisional duty <= 239/488 = 48.9754% (< 50%) under per-epoch confirmation tally <= 767. Honest caveat: bound is per epoch, not average ((768, 640, 640, 640, 640) averages 65% yet confirms in epoch 1).",
       riskIfDeferred: "P4 cannot freeze, leaving Rev 5's Option A asymmetry in place (where >= 513 arms permanently and withholding >= 3,277 / 32,768 votes = > 10% vetoes disarm).",
-      evidence: "Layer1GovernanceAndHistorySpec.scala (15/15 exhaustive boundary tests) | Theorem B & Lean 4.24.0 (p6OptionC3DutyCycle: 30,592 / 62,464 = 239/488) | #1,939,760 concentration audit | main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged)",
+      evidence: "Layer1GovernanceAndHistorySpec.scala (15/15 tests: exhaustive 0..1,024 A/B/C1/C2 arm tallies + targeted C3 boundaries incl. P6-6 reachable-phase Lane 2 gate across C1/C2/C3) | Theorem B & Lean 4.24.0 (p6OptionC3DutyCycle: 30,592 / 62,464 = 239/488) | #1,939,760 concentration audit",
       options: [
         {
           id: "c3",
-          shortLabel: "Adopt Option C3 (615/1,024 Arm, 3 Leases, 30-Epoch Cooldown, 75% Override)",
+          shortLabel: "Adopt Option C3 (615/1,024 Arm, 3 Leases, 30-Epoch Cooldown, 75% Override, Lane 2 Permanent-Only)",
           forkClass: "soft",
           reversible: false,
           recommended: true,
-          summary: "Bounded provisional duty <= 239/488 (48.9754% < 50%) under per-epoch <= 767 confirmation votes; cooldown resets leasesUsed and H_cutoff (no permanent bricking); 768/1,024 (75%) locks in fast on real Q-Day."
+          summary: "Bounded provisional duty <= 239/488 (48.9754% < 50%) under per-epoch <= 767 confirmation votes; cooldown resets leasesUsed and H_cutoff (no permanent bricking); Lane 2 Pin/Pin-Replace/Pin-Clear/secret sweeps gated to Permanent (768/1,024, blinded Commit/Revoke always open; during provisional enforcement at 615..767/1,024, eligible unenrolled plain P2PK stay on Lane 4 and ineligible boxes stay frozen)."
         },
         {
           id: "opt_a",
@@ -1600,21 +1606,25 @@ table.data-table tr.row-highlight td {
 
   var CAPACITY_ROWS = [
     { name: "Classical 1-in/2-out P2PK (baseline)", layer: "Baseline", wire: "253 B", cost: "13,406", tx500: 470, tx0: "501", bound: "Block cost (real CandGen; not naive 559/596)", barCls: "bar-navy" },
-    { name: "Zero-Copy W_1shot-C (inline P2S)", layer: "L0 / W5", wire: "729 B", cost: "16,237", tx500: 399, tx0: "N/A", bound: "Block cost (atomic firmware only; no Leaf 1)", barCls: "" },
-    { name: "PQ-Singleton-C AMM Swap (agg. 2,162 pools)", layer: "L0 / W6", wire: "814 B", cost: "17,799", tx500: 368, tx0: "393", bound: "Block cost (+5.35% vs classical 385/411, -76 B wire)", barCls: "" },
-    { name: "3-Leaf 135 B P2MR Leaf 0 (W_1shot-C)", layer: "L0 / W6", wire: "1,305 B", cost: "17,841", tx500: 367, tx0: "392", bound: "Block cost (78.1% of P2PK; 178 B box; 1-time rule)", barCls: "", hl: true },
-    { name: "Zero-Copy W_Kshot-C (h = 10, 1,024 spends)", layer: "L0 / W5", wire: "1,674 B", cost: "18,823", tx500: 350, tx0: "N/A", bound: "Block cost (74.5% of P2PK; stateful counter)", barCls: "" },
-    { name: "3-Leaf 135 B P2MR Leaf 1 (FORS+C-MultiDev-4x)", layer: "L0 / W6", wire: "3,984 B", cost: "20,355", tx500: 316, tx0: "316", bound: "Block size (1,270,181 B; q <= 5 unsync multi-dev)", barCls: "", hl: true },
+    { name: "Zero-Copy W_1shot-C (inline P2S)", layer: "L0 / W5", wire: "729 B", cost: "16,237", tx500: 399, tx0: "425", bound: "Block cost (atomic firmware only; no Leaf 1)", barCls: "" },
+    { name: "PQ-Singleton-C AMM Swap (agg. 412 indep. PQ pools)", layer: "L0 / W6", wire: "814 B", cost: "17,799", tx500: 368, tx0: "393", bound: "Block cost (+5.38%/+5.35% vs classical 385/411 over 430 pools/profile; 2,162 pools across 7 profiles)", barCls: "" },
+    { name: "Zero-Copy W_1shot-C (138 B 2-Leaf P2MR, P1 Default)", layer: "L0 / W5", wire: "1,304 B", cost: "17,856", tx500: 367, tx0: "391", bound: "Block cost (78.1% of P2PK; 181 B box; mandatory Leaf 1 SLH-DSA)", barCls: "", hl: true },
+    { name: "3-Leaf 135 B P2MR Leaf 0 (W_1shot-C, W6 Addendum)", layer: "L0 / W6", wire: "1,305 B", cost: "17,842", tx500: 367, tx0: "392", bound: "Block cost (78.1% of P2PK; 178 B box; 1-time rule)", barCls: "" },
+    { name: "Zero-Copy W_Kshot-C (h = 10, 1,024 spends)", layer: "L0 / W5", wire: "1,674 B", cost: "18,823", tx500: 350, tx0: "374", bound: "Block cost (74.5% of P2PK; stateful counter)", barCls: "" },
+    { name: "3-Leaf 135 B P2MR Leaf 1 (FORS+C-MultiDev-4x, W6)", layer: "L0 / W6", wire: "3,984 B", cost: "20,355", tx500: 316, tx0: "316", bound: "Block size (1,270,181 B; q <= 5 unsync multi-dev)", barCls: "" },
     { name: "Native Layer 2 0xBB 37 B P2PQ (spec-modeled)", layer: "L2 (SF)", wire: "~8,055 B", cost: "~18,003", tx500: 157, tx0: "157", bound: "Wire size (closes M1; spec-only today)", barCls: "bar-amber", hl: true },
-    { name: "Native Layer 2 0xBA 104 B Solo (projected)", layer: "L2 (SF)", wire: "~8,106 B", cost: "18,036", tx500: 156, tx0: "156", bound: "Wire size (40.34% of 8M cost; 1,492 adv. calls/blk)", barCls: "bar-amber", hl: true },
-    { name: "Zero-Copy Unrolled FIPS 205 (3-Leaf L2 / 2-Leaf / Stub)", layer: "L0 / W6", wire: "11,137 B", cost: "71,402*", tx500: 100, tx0: "107", bound: "Block cost (100 bySize / 101 byExec; 112/112 ACVP)", barCls: "", hl: true },
-    { name: "Wave 4 Leaf 1 SLH-DSA Fallback (138 B P2MR)", layer: "L0 / W4", wire: "9,499 B", cost: "80,955*", tx500: 89, tx0: "95-96", bound: "Block cost (89 bySize / 90 byExec; -11.8% in W6)", barCls: "" },
+    { name: "Native Layer 2 0xBA 104 B Solo (projected)", layer: "L2 (SF)", wire: "~8,106 B", cost: "18,036", tx500: 156, tx0: "156", bound: "Wire size (40.34% of 8M cost; 1,492 adv. calls/blk arith. upper bound pending execution)", barCls: "bar-amber", hl: true },
+    { name: "Zero-Copy Unrolled FIPS 205 (3-Leaf L2, W6 Addendum)", layer: "L0 / W6", wire: "11,137 B", cost: "71,993**", tx500: 100, tx0: "107", bound: "Block cost (100 bySize / 101 byExec; 112/112 ACVP)", barCls: "" },
+    { name: "Zero-Copy Unrolled FIPS 205 (2-Leaf 138 B P2MR, W6)", layer: "L0 / W6", wire: "11,102 B", cost: "71,402*", tx500: 100, tx0: "107", bound: "Block cost (-11.80% vs Wave 4 80,955; 112/112 ACVP)", barCls: "" },
+    { name: "Wave 4 Leaf 1 SLH-DSA Fallback (138 B P2MR, P1 Default)", layer: "L0 / W4", wire: "9,499 B", cost: "80,955*", tx500: 89, tx0: "95-96", bound: "Block cost (89 bySize / 90 byExec; mandatory P1 Leaf 1)", barCls: "", hl: true },
     { name: "Layer 0 Pure SLH-DSA (frozen Mode 0)", layer: "L0", wire: "9,724 B", cost: "103,482", tx500: 70, tx0: "75", bound: "Block cost (14.9% of P2PK; 73 byExec)", barCls: "bar-crimson" },
-    { name: "Layer 2 40-in Batch (277 B 0xBA / 74 B 0xBB)", layer: "L2 (SF)", wire: "9,745 / 9,419 B", cost: "114,598", tx500: 63, tx0: "68", bound: "Cost-bound: 2,520 UTXOs/blk (2,720 at 0 res)", barCls: "bar-amber" }
+    { name: "Layer 2 40-in Batch (74 B 0xBB, spec-modeled)", layer: "L2 (SF)", wire: "9,419 B", cost: "~114,000", tx500: 64, tx0: "68", bound: "Cost-bound: 2,560 UTXOs/blk (2,720 at 0 res; -326 B wire vs 0xBA & closes M1)", barCls: "bar-amber" },
+    { name: "Layer 2 40-in Batch (277 B 0xBA, modeled canon. fee)", layer: "L2 (SF)", wire: "9,745 B", cost: "114,598", tx500: 63, tx0: "68", bound: "Cost-bound: 2,520 UTXOs/blk (2,720 at 0 res; 9,643 B placeholder fee)", barCls: "bar-amber" }
   ];
 
   var BOX_RULER_ROWS = [
-    { name: "3-Leaf 135 B P2MR SHRINCS-v2 Resting Box", bytes: 178, ec: "0 B", note: "-3 B vs 2-leaf P2MR (181 B); 680 B below 2.5M cliff", cls: "" },
+    { name: "3-Leaf 135 B P2MR SHRINCS-v2 Box (W6 Addendum)", bytes: 178, ec: "0 B", note: "-3 B vs 2-leaf P2MR (181 B); 680 B below 2.5M cliff", cls: "" },
+    { name: "2-Leaf 138 B P2MR Resting Box (P1 Default)", bytes: 181, ec: "0 B", note: "Consolidated Wave 5 default (Leaf 0 W_1shot-C + Leaf 1 SLH-DSA); 677 B below 2.5M cliff", cls: "" },
     { name: "PQ-Singleton-C Oracle Pool (151 B router)", bytes: 297, ec: "0 B", note: "561 B below 2.5M cliff; 1,420 B below 1.25M cliff", cls: "" },
     { name: "PQ-Singleton-C DAO Treasury (151 B router)", bytes: 298, ec: "0 B", note: "560 B below 2.5M cliff; 1,419 B below 1.25M cliff", cls: "" },
     { name: "PQ-Singleton-C AMM Pool (151 B router)", bytes: 310, ec: "0 B", note: "44.4% smaller than hardened classical 1-of-1 (558 B); 2-cycle floor 1.5526 ERG < 2.00 ERG", cls: "" },
@@ -1627,7 +1637,7 @@ table.data-table tr.row-highlight td {
   ];
 
   var state = {
-    P1: "rec",
+    P1: "w5",
     P2: "var126",
     P3: "opt_c",
     P4: "rev5",
@@ -1710,39 +1720,113 @@ table.data-table tr.row-highlight td {
     var p6 = getOption("P6", state.P6);
 
     var p4Active = state.P4 !== "defer";
-    var effectiveForks = [p1.forkClass, p2.forkClass, p3.forkClass, p4.forkClass, p5.forkClass];
+    var p6Label = state.P6 === "c3" ? "Option C3" : (state.P6 === "opt_a" ? "Option A" : (state.P6 === "opt_b" ? "Option B" : "Option C1/C2"));
+    var p6Unresolved = p4Active && state.P6 === "opt_c12";
+    var isTwoStageL1First = (state.P4 === "l1_first" && state.P3 !== "defer");
+    var p4NeedsL2Resolution = (state.P4 === "rev5" && state.P3 === "defer");
+    var p5MissingCarrier = (state.P5 === "couple" && state.P3 === "defer" && !p4Active);
+    var stage1Rule1002Note = state.P5 === "couple"
+      ? "admitting cumulative #1002 [0xB9] while keeping Layer 2 opcodes off"
+      : "preserving legacy #1002";
+
+    var sfParts = [];
+    if (state.P2 === "var126") sfParts.push("P2 v4-only var(126) 64-bit rent");
+    if (state.P3 === "opt_c") sfParts.push("P3 Option C 0xBA+0xBB (cumulative #1002)");
+    if (state.P3 === "opt_c_bc") sfParts.push("P3 Option C 0xBA+0xBB + 0xBC SigHashNoExt (cumulative #1002)");
+    if (state.P3 === "ba_only") sfParts.push("P3 0xBA-only (cumulative #1002)");
+    if (p4Active) sfParts.push("P4 Rev 5 dormant registry (" + (p6Unresolved ? "P6 Option C1 vs C2 unresolved" : "governed by P6 " + p6Label) + ")");
+    if (state.P5 === "couple" && !p5MissingCarrier) sfParts.push("P5 coupled 0xB9 STARK");
+
+    var effectiveForks = [p1.forkClass, p2.forkClass, p3.forkClass, p4.forkClass];
+    if (state.P5 !== "couple" || !p5MissingCarrier) effectiveForks.push(p5.forkClass);
     if (p4Active) effectiveForks.push(p6.forkClass);
 
     var hasHard = effectiveForks.indexOf("hard") !== -1;
-    var hasSoft = effectiveForks.indexOf("soft") !== -1;
+    var hasSoft = sfParts.length > 0;
+    var hasZero = effectiveForks.indexOf("zero") !== -1;
 
-    var overallFork = hasHard ? "hard" : (hasSoft ? "soft" : "zero");
+    var overallFork = hasHard ? "hard" : (hasSoft ? "soft" : (p5MissingCarrier ? "blocked" : (hasZero ? "zero" : "none")));
     var impactTitle = "";
     var impactDesc = "";
-    if (overallFork === "zero") {
+    if (overallFork === "none") {
+      impactTitle = "DEFERRED (No PQ Upgrade Track Selected)";
+      impactDesc = "All PQ custody, privacy, storage-rent, and break-glass tracks are currently deferred. No consensus or wallet standard change is scheduled; 77.81M ERG (93.02% of non-protocol ERG) stays on classical secp256k1 P2PK.";
+    } else if (overallFork === "blocked") {
+      impactTitle = "BLOCKED / MISMATCH (P5 Coupled With No Selected Layer 1/2 Soft-Fork Carrier)";
+      impactDesc = (state.P1 !== "defer"
+        ? "Zero-fork Layer 0 rollout runs on v6.0.8 today, but P5 selects coupling Layer 3 (0xB9) while both P3 and P4 are deferred, leaving no custody soft-fork carrier to schedule. "
+        : "P5 selects coupling Layer 3 (0xB9) while both P3 and P4 are deferred, leaving no custody soft-fork carrier to schedule. ") + "Select a Layer 1/2 carrier or switch P5 to decoupled (recommended) before scheduling any consensus upgrade.";
+    } else if (overallFork === "zero") {
+      var hasZeroScript = state.P1 !== "defer" || state.P5 === "decouple";
+      var hasZeroPack = state.P2 === "pack";
       impactTitle = "ZERO FORK (Deployable Today on Unmodified ergo-6.0.8.jar)";
-      impactDesc = "No consensus rule, block version, or validation-setting change is triggered. All selected mechanisms execute inside ErgoTree v3 on released v6.0.8 consensus (pending external audit before production custody).";
+      if (!hasZeroScript) {
+        impactDesc = "No consensus rule, block version, validation-setting, or script deployment is triggered. P2 applies <= 857 B pre-2^21 / <= 858 B post-2^21 durable-box packing strictly as a builder policy on released v6.0.8 consensus (no P1 wallet standard or Mode J3 script selected).";
+      } else {
+        var zeroScriptDesc = state.P1 !== "defer"
+          ? "Selected script mechanisms execute inside ErgoTree v3 on released v6.0.8 consensus (pending external audit, physical hardware smoke test and live testnet replay before production custody)"
+          : "Selected Mode J3 script executes inside ErgoTree v3 on released v6.0.8 consensus (pending standalone external audit of Mode J3 before wallet exposure)";
+        var zeroPackDesc = hasZeroPack
+          ? "; P2 enforces <= 857 B pre-2^21 / <= 858 B post-2^21 durable-box packing as a builder policy"
+          : "";
+        impactDesc = "No consensus rule, block version, or validation-setting change is triggered. " + zeroScriptDesc + zeroPackDesc + ".";
+      }
     } else if (overallFork === "soft") {
-      var sfParts = [];
-      if (state.P2 === "var126") sfParts.push("P2 v4-only var(126) 64-bit rent");
-      if (state.P3 === "opt_c") sfParts.push("P3 Option C 0xBA+0xBB (cumulative #1002)");
-      if (state.P3 === "opt_c_bc") sfParts.push("P3 Option C 0xBA+0xBB + 0xBC SigHashNoExt (cumulative #1002)");
-      if (state.P3 === "ba_only") sfParts.push("P3 0xBA-only (cumulative #1002)");
-      if (p4Active) sfParts.push("P4 Rev 5 dormant registry (governed by P6 " + state.P6.toUpperCase() + ")");
-      if (state.P5 === "couple") sfParts.push("P5 coupled 0xB9 STARK");
-      impactTitle = "SOFT FORK (One-Way Consensus Activation at ErgoTree v4 / Block v5)";
-      impactDesc = "Combines zero-fork Layer 0 rollout today with one-way soft-fork upgrades: " + sfParts.join("; ") + ". Unupgraded 6.0.8 nodes stay on the chain only when strict soft-fork carriage rules are obeyed (0xBB expression-only, v0..v3 #1021 before #1002, consensus-visible gating).";
+      var has0xBB = state.P3 === "opt_c" || state.P3 === "opt_c_bc";
+      var sfRules = [];
+      if (has0xBB) sfRules.push("0xBB expression-only");
+      if (state.P3 !== "defer" || (state.P5 === "couple" && !p5MissingCarrier)) sfRules.push("v0..v3 #1021 before #1002");
+      sfRules.push("consensus-visible gating");
+      impactTitle = p4NeedsL2Resolution
+        ? "SOFT FORK (Blocked on P3/P4 Sequencing Mismatch: P4 Requires Joint-or-After Layer 2)"
+        : (isTwoStageL1First
+          ? "SOFT FORK (Two Sequential One-Way Activations: Layer 1 at Block v5 / Script v4, then Layer 2 at Block v6 / Script v5)"
+          : "SOFT FORK (One-Way Consensus Activation at ErgoTree v4 / Block v5)");
+      impactDesc = (state.P1 !== "defer"
+        ? "Combines zero-fork Layer 0 rollout today with " + (isTwoStageL1First ? "two sequential one-way soft-fork deployments (Rev 5 Sec 2.1: 5/4 Layer 1 first, then 6/5 Layer 2): " : "one-way soft-fork upgrades: ")
+        : "Activates " + (isTwoStageL1First ? "two sequential one-way soft-fork deployments (Rev 5 Sec 2.1: 5/4 Layer 1 first, then 6/5 Layer 2; " : "one-way soft-fork upgrades (") + "zero-fork Layer 0 wallet standard deferred): ") + sfParts.join("; ") + ". Unupgraded 6.0.8 nodes stay on the chain only when strict soft-fork carriage rules are obeyed (" + sfRules.join(", ") + ")." + (p4NeedsL2Resolution ? " Resolution required before scheduling Layer 1: select a Layer 2 option in P3 or explicitly switch P4 to Layer 1-first." : "") + (p6Unresolved ? " Unresolved P6 choice: select Option C1, Option C2, or recommended Option C3 before freezing Layer 1 Rev 5 and starting its vote." : "") + (p5MissingCarrier ? " Unresolved P5 mismatch: coupling 0xB9 requires selecting a Layer 1/2 carrier or switching P5 to decoupled." : "");
     } else {
-      impactTitle = "HARD FORK REQUIRED (Scheduled Coordinated Network Upgrade)";
-      impactDesc = "Selecting PR #2438 64-bit widening on var(127) relaxes acceptance on rule 119 (mayBeDisabled = false; 45,209/200,000 new-only valid, 0 old-only). Unpatched 6.0.8 nodes will reject blocks containing widened rent claims after the activation gate.";
+      impactTitle = "HARD FORK REQUIRED (Scheduled Coordinated Network Upgrade" + (hasSoft ? " + Co-Selected Soft-Fork Track" + (isTwoStageL1First ? "s" : "") : "") + ")";
+      impactDesc = "Selecting PR #2438 64-bit widening on var(127) relaxes acceptance on rule 119 (mayBeDisabled = false; 45,209/200,000 new-only valid, 0 old-only). Unpatched 6.0.8 nodes will reject blocks containing widened rent claims after the activation gate." + (hasSoft ? " Co-selected soft-fork track" + (isTwoStageL1First ? "s (two sequential deployments per Rev 5 Sec 2.1: Layer 1 first, then Layer 2)" : (p4NeedsL2Resolution ? " (blocked pending P3/P4 sequencing resolution)" : "")) + ": " + sfParts.join("; ") + "." : "") + (p6Unresolved ? " Unresolved P6 choice: select Option C1, Option C2, or recommended Option C3 before freezing Layer 1 Rev 5 and starting its vote." : "") + (p5MissingCarrier ? " Unresolved P5 mismatch: coupling 0xB9 requires selecting a Layer 1/2 carrier or switching P5 to decoupled." : "");
     }
 
     var timelines = [];
-    if (overallFork === "zero") {
+    if (overallFork === "none") {
+      timelines.push({
+        k: "Consensus Wait",
+        v: "None (All Deferred)",
+        s: "No PQ upgrade track selected; legacy secp256k1 custody remains unchanged."
+      });
+      timelines.push({
+        k: "Emergency Cost Inertia",
+        v: ">= 70 epochs (~99.6 d)",
+        s: "71,680 blocks min to double maxBlockCost via Parameters.updateParams (Prop. 1)."
+      });
+    } else if (overallFork === "blocked") {
+      timelines.push({
+        k: "Consensus Schedule",
+        v: "Blocked (Carrier Missing)",
+        s: "P5 couples 0xB9 into a Layer 1/2 activation, but both P3 and P4 are deferred. Select a Layer 1/2 carrier or switch P5 to decoupled before any soft-fork schedule applies."
+      });
+      timelines.push({
+        k: "Emergency Cost Inertia",
+        v: ">= 70 epochs (~99.6 d)",
+        s: "71,680 blocks min to double maxBlockCost via Parameters.updateParams (Prop. 1)."
+      });
+    } else if (overallFork === "zero") {
+      var zeroTimelineGates = [];
+      if (state.P1 !== "defer") {
+        zeroTimelineGates.push("external contract audit, hardware smoke test, live testnet replay & wallet rollout");
+      } else if (state.P5 === "decouple") {
+        zeroTimelineGates.push("standalone external Mode J3 audit & wallet integration");
+      }
+      var zeroTimelineSub = zeroTimelineGates.length
+        ? "Runs on v6.0.8 today; gated by " + zeroTimelineGates.join(" + ") + (state.P2 === "pack" ? ", plus builder box-packing policy (<= 857 B pre-2^21 / <= 858 B post-2^21)" : "") + "."
+        : "Applies on v6.0.8 today strictly as a builder box-packing policy (<= 857 B pre-2^21 / <= 858 B post-2^21; no consensus or script deployment selected).";
       timelines.push({
         k: "Consensus Wait",
         v: "0 blocks (Immediate)",
-        s: "Runs on v6.0.8 today; gated only by external contract audit & wallet rollout."
+        s: zeroTimelineSub
       });
       timelines.push({
         k: "Emergency Cost Inertia",
@@ -1750,10 +1834,17 @@ table.data-table tr.row-highlight td {
         s: "71,680 blocks min to double maxBlockCost via Parameters.updateParams (Prop. 1)."
       });
     } else if (overallFork === "soft") {
+      var p6TimelineGate = p6Unresolved
+        ? " Requires selecting Option C1, Option C2, or recommended Option C3 before freezing Layer 1 Rev 5 and starting its vote."
+        : "";
       timelines.push({
         k: "Soft-Fork Activation Min",
-        v: "65,536 blks (~91.0 expected d)",
-        s: "32,768 voting blocks (> 90%, >= 29,492) + 32,768 activation blocks after release."
+        v: p4NeedsL2Resolution ? "Blocked (P3/P4 Mismatch)" : (isTwoStageL1First ? "132,096 blks (~183.5 d)" : "65,536 blks (~91.0 expected d)"),
+        s: (p4NeedsL2Resolution
+          ? "Blocked until P3/P4 mismatch resolves (select P3 Layer 2 or explicitly switch P4 to Layer 1-first); once resolved, activation needs 65,536 blks (~91.0 expected d) after release."
+          : (isTwoStageL1First
+            ? "Two sequential deployments per Rev 5 Sec 2.1 (Block v5/Script v4 Layer 1 at 65,536 blks, mandatory 1,024-block cleanup epoch to 66,560 blks before Stage 2 voting, then Block v6/Script v5 Layer 2 at 132,096 blks; each needs 32,768 vote + 32,768 activation blocks)."
+            : "32,768 voting blocks (> 90%, >= 29,492) + 32,768 activation blocks after release.")) + p6TimelineGate
       });
       timelines.push({
         k: "Cost-Doubling Inertia",
@@ -1764,8 +1855,22 @@ table.data-table tr.row-highlight td {
       timelines.push({
         k: "Hard-Fork Coordination",
         v: "Fixed height / Block v5",
-        s: "Requires aligning PR #2438 block-v5 gate with EIP-0048 fixed height across all nodes."
+        s: "Requires aligning PR #2438 block-v5 gate with EIP-0048 fixed height across all nodes" + (hasSoft ? "; each separately approved soft fork increments BlockVersion once per Rev 5 Sec 2.1 (specify whether the first soft fork rides the hard-fork block-v5 boundary or follows at Block v6 / Script v5)." : ".")
       });
+      if (hasSoft) {
+        var p6HardTimelineGate = p6Unresolved
+          ? " Requires selecting Option C1, Option C2, or recommended Option C3 before freezing Layer 1 Rev 5 and starting its vote."
+          : "";
+        timelines.push({
+          k: "Co-Selected Soft-Fork Min",
+          v: p4NeedsL2Resolution ? "Blocked (P3/P4 Mismatch)" : (isTwoStageL1First ? "132,096 blks (~183.5 d)" : "65,536 blks (~91.0 expected d)"),
+          s: (p4NeedsL2Resolution
+            ? "Blocked until P3/P4 mismatch resolves (select P3 Layer 2 or switch P4 to Layer 1-first); once resolved, activation needs 65,536 blks (~91.0 expected d) after release."
+            : (isTwoStageL1First
+              ? "Two sequential soft-fork activations per Rev 5 Sec 2.1 (Layer 1 at 65,536 blks + mandatory 1,024-block cleanup epoch to 66,560 blks before Stage 2 voting, then Layer 2 at 132,096 blks; each needs 32,768 vote + 32,768 activation blocks, with BlockVersion incrementing once per separately approved deployment)."
+              : "32,768 voting blocks (> 90%, >= 29,492) + 32,768 activation blocks after release (in addition to PR #2438 hard-fork coordination).")) + p6HardTimelineGate
+        });
+      }
       timelines.push({
         k: "Cost-Doubling Inertia",
         v: ">= 70 epochs (~99.6 d)",
@@ -1775,17 +1880,17 @@ table.data-table tr.row-highlight td {
 
     // KPIs
     var kpiVault = {
-      label: "Resting Vault & DeFi Box",
-      val: "178 B / 310 B",
-      sub: "135 B 3-leaf P2MR (-3 B vs 2-leaf); PQ-Singleton-C 310 B AMM / 297 B Oracle / 298 B DAO (0 B EC, <= 384 B cap).",
+      label: "Resting Vault Box (Wave 5)",
+      val: "181 B (138 B P2MR)",
+      sub: "2-leaf P2MR stub (0 B EC at rest; Leaf 0 W_1shot-C + mandatory Leaf 1 SLH-DSA). Wave 6 3-leaf (178 B) & PQ-Singleton-C deferred.",
       cls: "kpi-good"
     };
-    if (state.P1 === "w5_only") {
+    if (state.P1 === "w6") {
       kpiVault = {
-        label: "Resting Vault Box (W5)",
-        val: "181 B (138 B P2MR)",
-        sub: "2-leaf P2MR stub (0 B EC at rest). Wave 6 3-leaf (178 B) & PQ-Singleton-C DeFi deferred.",
-        cls: ""
+        label: "Resting Vault & DeFi Box (W6)",
+        val: "178 B / 310 B",
+        sub: "135 B 3-leaf P2MR (Leaf 0 W_1shot-C, Leaf 1 FORS+C, Leaf 2 SLH-DSA); PQ-Singleton-C 310 B AMM / 297 B Oracle / 298 B DAO (<= 384 B cap).",
+        cls: "kpi-good"
       };
     } else if (state.P1 === "pure_l0") {
       kpiVault = {
@@ -1804,17 +1909,17 @@ table.data-table tr.row-highlight td {
     }
 
     var kpiFast = {
-      label: "Fast Custody & Multi-Dev",
-      val: "367/392 | 316/316",
-      sub: "W_1shot-C (367 500k / 392 0-res) + FORS+C-MultiDev-4x (316/316, q <= 5) + PQ AMM 368/393 tx/blk.",
+      label: "Fast Custody (Wave 5)",
+      val: "367 tx/blk (78.1%)",
+      sub: "Zero-Copy W_1shot-C P2MR (399 inline; 350 W_Kshot-C h=10). Staged Wave 6 FORS+C (316) deferred.",
       cls: "kpi-good"
     };
-    if (state.P1 === "w5_only") {
+    if (state.P1 === "w6") {
       kpiFast = {
-        label: "Fast Custody (W5 Only)",
-        val: "367 tx/blk (78.1%)",
-        sub: "Zero-Copy W_1shot-C P2MR (399 inline; 350 W_Kshot-C h=10). No unsync FORS+C leaf.",
-        cls: ""
+        label: "Fast Custody & Multi-Dev (W6)",
+        val: "367/392 | 316/316",
+        sub: "W_1shot-C (367 500k / 392 0-res) + Leaf 1 FORS+C-MultiDev-4x (316/316, q <= 5) + PQ AMM 368/393 tx/blk.",
+        cls: "kpi-good"
       };
     } else if (state.P1 === "pure_l0") {
       kpiFast = {
@@ -1832,47 +1937,89 @@ table.data-table tr.row-highlight td {
       };
     }
 
+    var l0slhShort = state.P1 === "w6" ? "100-101/107" : (state.P1 === "w5" ? "89-90/95-96" : (state.P1 === "pure_l0" ? "70/75" : "Deferred"));
+    var l0slhNote = state.P1 === "w6"
+      ? "L0 W6 Leaf 2 Unrolled 100 bySize / 101 byExec (107 0-res; 112/112 ACVP)."
+      : (state.P1 === "w5"
+        ? "L0 W5 Leaf 1 FIPS 205 fallback 89-90 tx/blk (95-96 0-res)."
+        : (state.P1 === "pure_l0" ? "L0 Pure SLH-DSA frozen template 70 tx/blk (75 0-res)." : "Zero-fork L0 standard deferred."));
     var kpiStateless = {};
     if (state.P3 === "opt_c" || state.P3 === "opt_c_bc") {
       kpiStateless = {
         label: "Stateless FIPS 205 (L2 / L0)",
-        val: "~156-157 | 100-101/107",
-        sub: "L2 projected 0xBA ~156 / 0xBB ~157 tx/blk (1,492 adv. 0xBA/blk; 50,008 JIT = 5,000 blk); L0 W6 100 bySize / 101 byExec (107 0-res).",
+        val: "~156-157 | " + l0slhShort,
+        sub: "L2 projected 0xBA ~156 / 0xBB ~157 tx/blk (1,492 adv. 0xBA/blk arith. upper bound pending execution; 50,008 JIT = 5,000 blk); " + l0slhNote,
         cls: "kpi-good"
       };
     } else if (state.P3 === "ba_only") {
       kpiStateless = {
         label: "Stateless FIPS 205 (0xBA Only)",
-        val: "~156 | 100-101/107",
-        sub: "0xBA projected ~156 tx/blk (1,492 adv. evals/blk); M1 tx.id malleability remains open without 0xBB.",
+        val: "~156 | " + l0slhShort,
+        sub: "0xBA projected ~156 tx/blk (1,492 adv. evals/blk arith. upper bound pending execution); M1 tx.id malleability open without 0xBB. " + l0slhNote,
         cls: "kpi-warn"
       };
+    } else if (state.P1 === "defer") {
+      kpiStateless = {
+        label: "Stateless FIPS 205",
+        val: "Deferred",
+        sub: "No stateless PQ path selected (P1 and P3 deferred).",
+        cls: "kpi-danger"
+      };
     } else {
-      var l0slh = state.P1 === "rec" ? "100-101 / 107 tx/blk" : (state.P1 === "w5_only" ? "89-90 / 95-96 tx/blk" : "70 / 75 tx/blk");
       kpiStateless = {
         label: "Stateless FIPS 205 (L0 Only)",
-        val: l0slh,
-        sub: "Zero-fork only (L2 deferred). Wave 6 Unrolled hits 100 bySize / 101 byExec at 500k (107 at 0 res); 112/112 ACVP.",
-        cls: state.P1 === "rec" ? "" : "kpi-warn"
+        val: l0slhShort + " tx/blk",
+        sub: "Zero-fork only (L2 deferred). " + l0slhNote,
+        cls: state.P1 === "w6" ? "" : "kpi-warn"
       };
     }
 
-    var kpiBatch = {
-      label: "Batch Sweep & Mode J3",
-      val: (state.P3 !== "defer" ? "63 tx (2,520 UTXO)" : "2,520-2,808 UTXO"),
-      sub: (state.P3 !== "defer"
-        ? "L2 40-in batch 63/68 tx/blk (2,520/2,720 UTXOs) + W_v2-C 2,520-3,000 UTXOs/blk. "
-        : "Zero-fork W_v2-C 2,520-2,808 UTXOs/blk (3,000 at 0 res vs 2,360 classical). ") +
-        (state.P5 === "decouple" ? "Mode J3: 960-1,000/blk (1,056 0-res, k<=125)." : "Mode J3 not endorsed."),
-      cls: (state.P1 !== "defer" && state.P5 === "decouple") ? "kpi-good" : "kpi-warn"
-    };
+    var hasWv2 = state.P1 === "w5" || state.P1 === "w6";
+    var j3Text = state.P5 === "decouple" ? "Mode J3: 960-1,000/blk (1,056 0-res, k<=125)." : "Mode J3 not endorsed.";
+    var kpiBatch = {};
+    if (state.P3 === "opt_c" || state.P3 === "opt_c_bc") {
+      kpiBatch = {
+        label: "Batch Sweep & Mode J3",
+        val: "63-64 tx (2,520-2,560)",
+        sub: "L2 40-in batch: 0xBA 63/68 tx (2,520/2,720 UTXOs) & spec-modeled 0xBB 64/68 tx (2,560/2,720 UTXOs)" + (hasWv2 ? " + W_v2-C 2,520-3,000 UTXOs/blk. " : ". ") + j3Text,
+        cls: (state.P5 === "decouple") ? "kpi-good" : "kpi-warn"
+      };
+    } else if (state.P3 === "ba_only") {
+      kpiBatch = {
+        label: "Batch Sweep & Mode J3",
+        val: "63 tx (2,520 UTXO)",
+        sub: "L2 0xBA 40-in batch 63/68 tx/blk (2,520/2,720 UTXOs)" + (hasWv2 ? " + W_v2-C 2,520-3,000 UTXOs/blk. " : ". ") + j3Text,
+        cls: (state.P5 === "decouple") ? "kpi-good" : "kpi-warn"
+      };
+    } else if (hasWv2) {
+      kpiBatch = {
+        label: "Batch Sweep & Mode J3",
+        val: "2,520-2,808 UTXO",
+        sub: "Zero-fork W_v2-C 2,520-2,808 UTXOs/blk vs 2,360 classical at 500k reserve (3,000 vs 2,520 at 0 res). " + j3Text,
+        cls: (state.P5 === "decouple") ? "kpi-good" : "kpi-warn"
+      };
+    } else if (state.P1 === "pure_l0") {
+      kpiBatch = {
+        label: "Batch Sweep & Mode J3",
+        val: "Single-addr Mode 2",
+        sub: "64 B stub Mode 0+2 sweeps one address per SLH-DSA sig (no W_v2-C cross-address batching). " + j3Text,
+        cls: "kpi-warn"
+      };
+    } else {
+      kpiBatch = {
+        label: "Batch Sweep & Mode J3",
+        val: state.P5 === "decouple" ? "J3 Only (No Sweep)" : "Deferred",
+        sub: "No PQ batch sweep active (P1 and P3 deferred). " + j3Text,
+        cls: state.P5 === "decouple" ? "kpi-warn" : "kpi-danger"
+      };
+    }
 
     var kpiRent = {};
     if (state.P2 === "var126") {
       kpiRent = {
         label: "ergo#2251 Rent Safety",
         val: "v4 var(126) 64-bit",
-        sub: "Soft-fork 64-bit fix for v4+ boxes; Rust u64 version-gated. Legacy v3 stays safe <= 857 B pre-2^21 (PQ-Singleton-C <= 384 B: +474 B margin).",
+        sub: "Soft-fork 64-bit fix for v4-only boxes (carriage verified on the tested v4 fixture under #1002 ChangedRule([0xBA])); Rust u64 version-gated. Legacy v0..v3 boxes stay safe <= 857 B pre-2^21 / <= 858 B post-2^21 (staged PQ-Singleton-C <= 384 B leaves +473 B pre-2^21 / +474 B below the 858 B cliff).",
         cls: "kpi-good"
       };
     } else if (state.P2 === "pr2438_hf") {
@@ -1910,7 +2057,7 @@ table.data-table tr.row-highlight td {
       kpiL1 = {
         label: "L1 Registry & P6 Duty",
         val: "46/blk | <= 48.98%",
-        sub: "145,091 addrs enroll in 18.32 d (25%, 11/blk); top 9,922 in 1.25 d. C3 duty <= 239/488 (48.9754%) under per-epoch <= 767.",
+        sub: "145,091 addrs enroll in 18.32 d (25%, 11/blk); top 9,922 in 1.25 d. C3 duty <= 239/488 (48.9754%) under per-epoch <= 767; Lane 2 Permanent-only (during provisional enforcement at 615..767/1,024, eligible plain P2PK stay on Lane 4).",
         cls: "kpi-good"
       };
     } else if (state.P6 === "opt_a") {
@@ -1957,11 +2104,41 @@ table.data-table tr.row-highlight td {
       });
     }
 
-    if (p4Active && (state.P4 === "l1_first" || state.P3 === "defer")) {
+    if (state.P2 === "var126" && state.P3 === "defer") {
+      if (!p4Active) {
+        warnings.push({
+          sev: "critical",
+          title: "Coupling Hazard: P2 v4-Only var(126) Selected Without an ErgoTree v4 Activation Carrier",
+          body: "Guide Section 3.2 and Section 8 bundle the v4-only var(126) 64-bit rent rule inside the P3 ErgoTree v4 activation (carriage verified only on the tested v4 fixture under #1002 ChangedRule([0xBA])). Selecting var(126) while deferring both P3 and P4 leaves no scheduled v4 activation carrier unless a separate v4 soft fork is opened with its own v4 carriage validation, while uncovered v0..v3 boxes retain <= 857 B pre-2^21 / <= 858 B post-2^21 packing limits."
+        });
+      } else {
+        warnings.push({
+          sev: "warn",
+          title: "Sequencing Note: P2 v4-Only var(126) Without P3 (Separate Carriage Validation Required)",
+          body: "Guide Section 3.2 and Section 8 bundle var(126) with P3, and Guide Section 3.3 verifies var(126) carriage only on the tested v4 fixture under #1002 ChangedRule([0xBA]). Attaching var(126) to Layer 1 without P3 requires separate v4 carriage validation on that deployment, and uncovered v0..v3 destinations (such as TokenVaultDepositBox or ergo-slhdsa-pure-v1) retain <= 857 B pre-2^21 / <= 858 B post-2^21 packing limits."
+        });
+      }
+    }
+
+    if (state.P2 === "var126" && isTwoStageL1First) {
+      warnings.push({
+        sev: "info",
+        title: "Two-Stage Sequencing: Attach P2 var(126) to Stage 1 Layer 1 Soft Fork (5/4) With Carriage Validation",
+        body: "Because P4 selects Layer 1 before Layer 2, Rev 5 Section 2.1 requires two sequential activations: Stage 1 (BlockVersion 5 / activatedScriptVersion 4 for Layer 1, " + stage1Rule1002Note + ") followed by Stage 2 (BlockVersion 6 / activatedScriptVersion 5 admitting Layer 2 opcodes" + (state.P5 === "couple" ? " cumulatively while preserving Stage 1 0xB9 admission" : "") + "). Guide Section 3.3 verifies var(126) carriage only on the tested v4 fixture under #1002 ChangedRule([0xBA]), so attaching var(126) to Stage 1 requires separate v4 carriage validation for Stage 1 and retaining <= 857 B pre-2^21 / <= 858 B post-2^21 packing limits for uncovered v0..v3 destinations."
+      });
+    }
+
+    if (p4NeedsL2Resolution) {
       warnings.push({
         sev: "critical",
-        title: "Coupling Hazard: Layer 1 Without Layer 2 Token Destination",
-        body: "Activating Layer 1 ahead of or without Layer 2 leaves a token-destination gap: Layer 2 supplies the 37 B / 104 B PQ destination for tokens. Shipping L1 alone requires designing and auditing a new TokenVaultDepositBox plus solving ergo#2251."
+        title: "Sequencing Mismatch: P4 Requires Joint-or-After Layer 2, But P3 Is Deferred",
+        body: "P4=rev5 specifies activating Layer 1 jointly with or after Layer 2 (which supplies the 37 B / 104 B PQ token destination), while P3 defers Layer 2. Resolve this mismatch before scheduling Layer 1 activation: either select a Layer 2 option in P3, or explicitly switch P4 to Layer 1-first (with an audited TokenVaultDepositBox or ergo-slhdsa-pure-v1 destination and ergo#2251 resolution)."
+      });
+    } else if (p4Active && state.P4 === "l1_first") {
+      warnings.push({
+        sev: "critical",
+        title: "Coupling Hazard: Layer 1 Activated Ahead of Layer 2 Token Destination",
+        body: "Activating Layer 1 ahead of or without Layer 2 leaves a token-destination gap: Layer 2 supplies the 37 B / 104 B PQ destination for tokens. Shipping L1 first requires auditing a new TokenVaultDepositBox or adopting an audited ergo-slhdsa-pure-v1 destination (Rev 5 Section 2.1), plus solving ergo#2251 (retaining <= 857 B pre-2^21 / <= 858 B post-2^21 packing on uncovered v0..v3 destinations)."
       });
     }
 
@@ -1973,23 +2150,39 @@ table.data-table tr.row-highlight td {
           ? "Observed top-two block-producer totals near #1,939,760 were 623 (60.84%) and 667 (65.14%) per 1,024 blocks. Option A lets >= 513 arm permanently and >= 3,277/32,768 (> 10%) veto disarm indefinitely."
           : (state.P6 === "opt_b"
             ? "Option B's 768/1,024 (75%) arm threshold adds crisis latency during an acute quantum event and still permits >= 4,097/16,384 (> 25%) to veto disarm."
-            : "Option C1 permits 100% indefinite provisional arming; Option C2 permanently bricks re-arming and freezes H_cutoff after three false alarms.")
+            : "Option C1 permits 100% indefinite provisional arming; Option C2 permanently bricks re-arming and freezes H_cutoff after three false alarms. Because C1 and C2 have incompatible renewal and expiry rules, choose explicitly between Option C1, Option C2, or recommended Option C3 before freezing Layer 1 Rev 5 and starting its vote.")
+      });
+    }
+
+    if (p4Active && state.P6 === "c3") {
+      warnings.push({
+        sev: "info",
+        title: "Option C3 Lane 2 Permanent-Only Trade-Off (615..767 / 1,024 Band)",
+        body: "Under Option C3, Lane 2 Pin/Pin-Replace/Pin-Clear and secret sweeps (where Pin and secret sweeps disclose m/44'/429' branch material) stay closed during Dormant, Settling, Provisional, and Cooldown and open only in Permanent (768/1,024), while blinded Commit/Revoke stay available in every phase (Layer1GovernanceAndHistorySpec P6-6). This closes reversible-lease disclosure before Cooldown resets H_cutoff; the explicit trade-off is that during provisional enforcement while support sits between 60.06% and 74.90%, eligible unenrolled plain P2PK holders remain on Lane 4 and ineligible unenrolled boxes remain frozen."
       });
     }
 
     if (state.P5 === "couple") {
-      warnings.push({
-        sev: "critical",
-        title: "Schedule Coupling: Layer 3 (0xB9) Blocks Custody Activation",
-        body: "Current STARK proofs (~244-293 KiB) are unblinded public-integrity baselines without a Private-Witness ZK or QROM audit. Coupling 0xB9 forces P2/P3/P4 custody upgrades to wait on the least mature research track."
-      });
+      if (state.P3 === "defer" && !p4Active) {
+        warnings.push({
+          sev: "critical",
+          title: "Coupling Hazard: P5 Coupled Without Any Selected Layer 1/2 Soft Fork",
+          body: "P5 selects coupling Layer 3 (0xB9) into a Layer 1 or Layer 2 activation, but both P3 and P4 are currently deferred so there is no selected custody soft fork to couple to. Either select a Layer 1/2 carrier or switch P5 to decoupled (recommended); current STARK proofs (~244-293 KiB) remain unblinded public-integrity baselines without a Private-Witness ZK or QROM audit."
+        });
+      } else {
+        warnings.push({
+          sev: "critical",
+          title: "Schedule Coupling: Layer 3 (0xB9) Blocks Custody Activation",
+          body: "Current STARK proofs (~244-293 KiB) are unblinded public-integrity baselines without a Private-Witness ZK or QROM audit. Coupling 0xB9 forces selected Layer 1/2 custody upgrades to wait on the least mature research track."
+        });
+      }
     }
 
     if (state.P3 === "opt_c" || state.P3 === "opt_c_bc") {
       warnings.push({
         sev: "warn",
-        title: "Pre-PR Engineering Gates: Prototype Blockers & 0xBB Implementation",
-        body: "Local prototypes (40212134 / 13233575) verify 0xBA only; 0xBB is specification-only today and must be implemented with expression-only enforcement (SigmaProp constants throw MatchError: -69 on 6.0.8). Close blockers C1 (default false), C2 (consensus-visible signal, no thread-local, v0..v3 #1021 before #1002), I1 (Rust cost limit + no double eval), and physical Pi 4 / non-SHA-NI x86-64 / Scala.js / ARM64 Rust calibration before locking 50,008 JIT."
+        title: "Pre-PR Engineering Gates: Prototype Blockers, 0xBB Implementation & HSM Context Check",
+        body: "Local prototypes (40212134 / 13233575) verify 0xBA only; 0xBB is specification-only today and must be implemented with expression-only enforcement (SigmaProp constants throw MatchError: -69 on 6.0.8). Close blockers C1 (default false), C2 (consensus-visible signal, no thread-local, v0..v3 #1021 before #1002), I1 (Rust cost limit + no double eval), confirm PKCS#11 v3.2 (CKM_SLH_DSA / CK_SIGN_ADDITIONAL_CONTEXT) non-empty context support on target custody HSMs before freezing 0xBB, and run physical Pi 4 / non-SHA-NI x86-64 / Scala.js / ARM64 Rust calibration before locking 50,008 JIT."
       });
     }
 
@@ -2001,19 +2194,50 @@ table.data-table tr.row-highlight td {
       });
     }
 
-    if (state.P3 === "ba_only" || (state.P3 === "defer" && state.P1 !== "defer")) {
+    if (state.P3 === "ba_only" || (state.P3 === "defer" && (state.P1 !== "defer" || state.P5 === "decouple"))) {
       warnings.push({
         sev: "warn",
         title: "M1 tx.id Malleability Caveat (No 0xBB Active)",
         body: "All non-Schnorr spends carrying witnesses in ContextExtension (Layer 0, Mode J3, W_v2-C, and 0xBA-only) remain subject to M1-1..M1-3 third-party tx.id and output-box-ID malleability plus junk proofBytes (28/28 jar checks). Wallets and sequencers must not chain unconfirmed non-Schnorr tx.id or SELF.id references."
       });
+    } else if ((state.P3 === "opt_c" || state.P3 === "opt_c_bc") && (state.P1 !== "defer" || state.P5 === "decouple")) {
+      warnings.push({
+        sev: "warn",
+        title: "M1 tx.id Malleability Caveat (Non-0xBB Zero-Fork & Mode J3 Spends)",
+        body: "0xBB closes M1 only for spends that adopt 0xBB. Zero-fork Layer 0 vaults, W_v2-C, and Mode J3 carry witnesses in ContextExtension and remain subject to M1-1..M1-3 tx.id malleability plus junk proofBytes even after 0xBB activates (WALLET-INTEGRATION-SLHDSA.md). Wallets and sequencers must not chain unconfirmed non-0xBB tx.id or SELF.id references."
+      });
     }
 
     if (state.P1 === "defer") {
+      var hasCustodyTrack = state.P3 !== "defer" || p4Active;
+      var deferWindowNote = "";
+      if ((overallFork === "soft" || overallFork === "hard") && !hasCustodyTrack) {
+        deferWindowNote = "stays exposed with no PQ custody path selected (P1, P3, and P4 deferred); the selected rent-only " + (overallFork === "hard" ? "PR #2438 hard fork" : "var(126) soft fork") + " does not reduce that exposure.";
+      } else if (overallFork === "soft") {
+        deferWindowNote = p4NeedsL2Resolution
+          ? (p6Unresolved
+            ? "stays exposed until the P3/P4 sequencing mismatch and P6 governance choice (Option C1, Option C2, or recommended Option C3) are resolved and the subsequent soft-fork wait (65,536 blocks, ~91.0 expected d after release) completes."
+            : "stays exposed until the P3/P4 sequencing mismatch is resolved and the subsequent soft-fork wait (65,536 blocks, ~91.0 expected d after release) completes.")
+          : (isTwoStageL1First
+            ? "stays exposed through both sequential soft-fork waits (Stage 1 Layer 1 after 65,536 blocks / ~91.0 expected d; mandatory 1,024-block cleanup epoch to 66,560 blocks before Stage 2 voting; Stage 2 Layer 2 after a cumulative 132,096 blocks / ~183.5 expected d minimum after release)."
+            : "stays exposed through the entire soft-fork wait (65,536 blocks, ~91.0 expected d after release).");
+      } else if (overallFork === "hard") {
+        deferWindowNote = p4NeedsL2Resolution
+          ? (p6Unresolved
+            ? "stays exposed through the scheduled hard-fork coordination window, until the P3/P4 sequencing mismatch and P6 governance choice (Option C1, Option C2, or recommended Option C3) are resolved and the co-selected soft-fork wait (65,536 blocks, ~91.0 expected d after release) completes."
+            : "stays exposed through the scheduled hard-fork coordination window, until the P3/P4 sequencing mismatch is resolved and the co-selected soft-fork wait (65,536 blocks, ~91.0 expected d after release) completes.")
+          : (isTwoStageL1First
+            ? "stays exposed through the scheduled hard-fork coordination window and both sequential co-selected soft-fork waits (Stage 1 Layer 1 after 65,536 blocks, mandatory 1,024-block cleanup epoch to 66,560 blocks, and Stage 2 Layer 2 after 132,096 cumulative blocks / ~183.5 expected d after release)."
+            : "stays exposed through the scheduled hard-fork coordination window and co-selected soft-fork wait (65,536 blocks, ~91.0 expected d after release).");
+      } else if (overallFork === "blocked") {
+        deferWindowNote = "remains without an endorsed zero-fork PQ wallet standard while P1 is deferred and the P5 carrier mismatch blocks consensus scheduling.";
+      } else {
+        deferWindowNote = "remains without an endorsed zero-fork PQ wallet standard while P1 is deferred.";
+      }
       warnings.push({
         sev: "warn",
         title: "Proactive Window Unused (P1 Deferred)",
-        body: "93.02% of non-protocol ERG (77.81M ERG across 145,091 P2PK addresses) stays exposed through the entire soft-fork wait (65,536 blocks, ~91.0 expected d after release). Top 9,922 whales (96.69%) can migrate in 7.07-33.10 h at 10% block share under P1."
+        body: "93.02% of non-protocol ERG (77.81M ERG across 145,091 P2PK addresses) " + deferWindowNote + " Top 9,922 whales (96.69%) can migrate in 7.07-33.10 h at 10% block share under P1."
       });
     }
 
@@ -2021,25 +2245,30 @@ table.data-table tr.row-highlight td {
       warnings.push({
         sev: "info",
         title: "P6 Governance Dormant While P4 Is Deferred",
-        body: "P6 emergency arm/disarm parameters ship strictly inside the Layer 1 (P4) soft fork. Current P6 selection (" + state.P6.toUpperCase() + ") is recorded as staged preference only and introduces no consensus change while P4 is deferred."
+        body: "P6 emergency arm/disarm parameters ship strictly inside the Layer 1 (P4) soft fork. Current P6 selection (" + p6Label + ") is recorded as staged preference only and introduces no consensus change while P4 is deferred."
       });
     }
 
-    if (overallFork === "soft") {
+    if (hasSoft) {
+      var sfTimelineExtra = p4NeedsL2Resolution
+        ? " Current selection is blocked until the P3/P4 sequencing mismatch" + (p6Unresolved ? " and P6 governance choice (Option C1, Option C2, or recommended Option C3) are resolved." : " is resolved.")
+        : (isTwoStageL1First
+          ? " Current two-stage Layer 1-then-Layer 2 selection requires two sequential activations separated by a mandatory 1,024-block voting-state cleanup epoch (65,536 + 1,024 + 65,536 = 132,096 blocks, ~183.5 expected days; Stage 2 voting cannot start earlier than 66,560 blocks after Stage 1 voting starts)." + (p6Unresolved ? " Selecting Option C1, Option C2, or recommended Option C3 is required before freezing Layer 1 Rev 5 and starting Stage 1's vote." : "")
+          : (p6Unresolved ? " Selecting Option C1, Option C2, or recommended Option C3 is required before freezing Layer 1 Rev 5 and starting its vote." : ""));
       warnings.push({
         sev: "info",
         title: "Activation & Parameter-Voting Timelines",
-        body: "Standard Ergo soft-fork activation requires 65,536 blocks (~91.0 expected days: 32,768 voting blocks at > 90% + 32,768 activation blocks) after node release. Separately, doubling maxBlockCost via parameter voting takes >= 70 approved epochs (71,680 blocks, ~99.6 expected days minimum)."
+        body: "Standard Ergo soft-fork activation requires 65,536 blocks (~91.0 expected days: 32,768 voting blocks at > 90% + 32,768 activation blocks) after node release." + sfTimelineExtra + " Separately, doubling maxBlockCost via parameter voting takes >= 70 approved epochs (71,680 blocks, ~99.6 expected days minimum)."
       });
     }
 
     // Triggered Execution Kits
     var kits = [
       {
-        id: "main @ 8abce8cdf10d",
-        name: "Public Reference Repo (main @ 8abce8cdf10d; consolidated Waves 1-5, PR #16 merged) + EIP-0055 (eips#112)",
-        active: state.P1 !== "defer" || p4Active || state.P5 === "decouple",
-        why: "Review/merge EIP-0055 Rule B (\"ergo-pq/v1\"), verify consolidated main @ 8abce8cdf10d (6/6 quick eval, 175/175 Scala tests), and stage Wave 6 PR after review."
+        id: "Repo (8abce8cdf10d + 2026-12-20)",
+        name: "Public Reference Repo (Waves 1-5 baseline 8abce8cdf10d + 2026-12-20 P6/P-521/wallet/HSM parity update)" + (state.P1 !== "defer" ? " + EIP-0055 (eips#112)" : ""),
+        active: state.P1 !== "defer" || state.P3 !== "defer" || p4Active || state.P5 === "decouple",
+        why: (state.P1 !== "defer" ? "Review/merge EIP-0055 Rule B (\"ergo-pq/v1\"), verify " : "Verify ") + "main (6/6 quick eval, 175/175 Scala tests incl. updated P6-6 C1/C2/C3 gate" + (state.P3 !== "defer" ? ", sbt benchSlhDsa JVM calibration" : "") + ")" + (state.P1 === "w6" ? ", and stage Wave 6 PR after review." : ".")
       },
       {
         id: "Kit 01",
@@ -2055,13 +2284,15 @@ table.data-table tr.row-highlight td {
           ? "Normative v4-only var(126) soft-fork clause, sigma-rust u64 version gate, and StorageRentClaimBuilder PQ destination update."
           : (state.P2 === "pr2438_hf"
             ? "Hard-fork rebase of PR #2438 onto v6.0.8 covering StorageRentClaimBuilder.scala:141, onPermanentlySkipped, and EIP-0048 height alignment."
-            : "Packing boundary verification (<= 857 B pre-2^21) and Theorem A evidence on ergo#2251.")
+            : (state.P2 === "pack"
+              ? "Packing boundary verification (<= 857 B pre-2^21) and Theorem A evidence on ergo#2251."
+              : "Inactive while P2 is deferred (Theorem A ergo#2251 analysis and v4-only var(126) / PR #2438 fix kit)."))
       },
       {
         id: "Kit 03",
         name: "03-wallet-and-ledger-integration-kit.md + eip0055-shrincs-wallet-vectors.json",
-        active: state.P1 !== "defer",
-        why: "Cross-language EIP-0055 Rule B vectors, Ledger Bolos Split-R* smoke test, var(7)=d10100 rule, two-cycle rent floor, and Mode J3 rules."
+        active: state.P1 !== "defer" || state.P5 === "decouple",
+        why: "Cross-language EIP-0055 Rule B vectors, Ledger Bolos Split-R* smoke test, var(7)=d10100 rule, W_v2 Mode 10 s_C signing-only custody + fresh-root rollover, atomic multi-method delivery (PQ-first Mode 0), stateless SLH-DSA recovery failover on restore/snapshot ambiguity (Leaf 1 on 2-leaf Wave 5 wrappers; Leaf 2 on 3-leaf Wave 6 wrappers), two-cycle rent floor, and Mode J3 rules."
       },
       {
         id: "Kit 04",
@@ -2083,44 +2314,138 @@ table.data-table tr.row-highlight td {
           ? "Full 3-repo staged PR plan for 0xBA + Spec A 0xBB (ProveSlhDsa) + Spec B 0xBC (SigHashNoExt), M1-P1..P7 & M1-A..E suites, and hardware calibration."
           : (state.P3 === "opt_c"
             ? "Full 3-repo staged PR plan for 0xBA + Spec A 0xBB (ProveSlhDsa), M1-P1..P7 acceptance suite, and Pi 4 / non-SHA-NI cost calibration."
-            : "Staged PRs 1A-1C, 2A-2C, and Node PR for 0xBA-only path (skipping 0xBB PR 1D/2D components).")
+            : (state.P3 === "ba_only"
+              ? "Staged PRs 1A-1C and 1E, 2A-2D, and Node PR for the 0xBA-only path (omitting PR 1D and the 0xBB slices of 2B-2D)."
+              : "Inactive while P3 is deferred (3-repo staged PR blueprint for Layer 2 0xBA / 0xBB)."))
       }
     ];
 
     // Ordered Day-1 Actions
     var actions = [];
     if (state.P1 !== "defer") {
-      actions.push("Advance EIP-0055 Rule B (ergoplatform/eips#112, head df15d9f) to merge with \"ergo-pq/v1\"; commission external zero-fork audit (Leaf 1 FIPS 205, Zero-Copy WOTS+C, FORS+C, W_v2-C, Mode J3, PQ-Singleton-C, Split-R*).");
-      actions.push("Run physical Ledger Bolos \"ergo-pq/v1\" smoke test and live testnet replay of Wave 5/6 contracts (Kit 03) before any mainnet custody release.");
+      var j3AuditItem = state.P5 === "decouple" ? ", Mode J3" : "";
+      var p1AuditScope = state.P1 === "w6"
+        ? "Wave 5 Leaf 1 FIPS 205 + W_Kshot-C, Wave 6 Leaf 2 Unrolled FIPS 205 + Leaf 1 FORS+C, Zero-Copy WOTS+C, W_v2-C" + j3AuditItem + ", PQ-Singleton-C, Split-R*"
+        : (state.P1 === "w5"
+          ? "Leaf 1 FIPS 205, Zero-Copy WOTS+C, W_Kshot-C, W_v2-C" + j3AuditItem + ", Split-R*"
+          : "Layer 0 Pure FIPS 205 SLH-DSA-SHA2-128s" + j3AuditItem);
+      var p1TestnetScope = state.P1 === "w6" ? "Wave 5/6 contracts" : (state.P1 === "w5" ? "Wave 5 contracts" : "Layer 0 Pure SLH-DSA contracts");
+      actions.push("Advance EIP-0055 Rule B (ergoplatform/eips#112, head df15d9f) to merge with \"ergo-pq/v1\"; commission and close external zero-fork audit (" + p1AuditScope + ").");
+      actions.push("Run physical Ledger Bolos \"ergo-pq/v1\" smoke test and live testnet replay of " + p1TestnetScope + " (optional small mainnet micro-PoC; Kit 03) before any mainnet custody release.");
     }
     if (state.P2 === "var126") {
-      actions.push("Post Theorem A evidence on ergo#2251 (crediting PR #2438's block-v5 gate and EIP-0048), add normative v4-only var(126) clause to the Layer 2 EIP, and version-gate sigma-rust storage_rent.rs (Kit 02).");
+      var var126Clause = isTwoStageL1First
+        ? "attach the normative v4-only var(126) clause to the Stage 1 Layer 1 Rev 5 v4 soft-fork EIP (with separate v4 carriage validation outside the tested Layer 2 #1002 [0xBA] fixture, while retaining <= 857 B pre-2^21 / <= 858 B post-2^21 packing for uncovered v0..v3 destinations)"
+        : (state.P3 !== "defer"
+          ? "add normative v4-only var(126) clause to the Layer 2 EIP"
+          : (p4NeedsL2Resolution
+            ? "attach the normative v4-only var(126) clause to the resolved Layer 1/2 v4 soft-fork EIP (with separate v4 carriage validation if Layer 2 is omitted, while retaining <= 857 B pre-2^21 / <= 858 B post-2^21 packing for uncovered v0..v3 destinations)"
+            : (p4Active
+              ? "attach the normative v4-only var(126) clause to the Layer 1 Rev 5 v4 soft-fork EIP (with separate v4 carriage validation outside the tested Layer 2 #1002 [0xBA] fixture, while retaining <= 857 B pre-2^21 / <= 858 B post-2^21 packing for uncovered v0..v3 destinations)"
+              : "decide and open a dedicated ErgoTree v4 soft-fork carrier EIP for the normative var(126) clause (with separate v4 carriage validation outside the tested Layer 2 #1002 [0xBA] fixture, while retaining <= 857 B pre-2^21 / <= 858 B post-2^21 packing for uncovered v0..v3 boxes)")));
+      actions.push("Post Theorem A evidence on ergo#2251 (crediting PR #2438's block-v5 gate and EIP-0048), " + var126Clause + ", and version-gate sigma-rust storage_rent.rs (Kit 02).");
     } else if (state.P2 === "pr2438_hf") {
       actions.push("Align PR #2438's block-v5 gate with EIP-0048's fixed hard-fork height and rebase onto v6.0.8 covering StorageRentClaimBuilder.scala:141 and CandidateGenerator.scala:719-732 (Kit 02).");
     } else if (state.P2 === "pack") {
       actions.push("Enforce <= 857 B pre-2^21 (<= 858 B post-2^21) size budgets on durable boxes and document sigma-rust u64 divergence on ergo#2251 (Kit 02).");
     }
     if (state.P3 !== "defer") {
-      actions.push("Close Kit 01 prototype blockers C1, C2, I1-I9 on sigmastate@40212134 and sigma-rust@13233575, open the v6.0.x partial-parse framing design issue, and split into staged PRs 1A-1E / 2A-2D (Kit 06).");
+      var prKitSuffix = state.P3 === "ba_only" ? "PRs 1A-1C, 1E / 2A-2D (omitting PR 1D and the 0xBB slices of 2B-2D; Kit 06)" : "PRs 1A-1E / 2A-2D (Kit 06)";
+      actions.push("Close Kit 01 prototype blockers C1, C2, I1-I9 on sigmastate@40212134 and sigma-rust@13233575, open the v6.0.x partial-parse framing design issue, and split into staged " + prKitSuffix + ".");
       if (state.P3 === "opt_c" || state.P3 === "opt_c_bc") {
-        actions.push("Implement normative expression-only 0xBB ProveSlhDsa (plus M1-P1..P7 and SigmaProp constant ban" + (state.P3 === "opt_c_bc" ? ", alongside companion 0xBC SigHashNoExt M1-A..E" : "") + ") and run sbt benchSlhDsa on Pi 4, non-SHA-NI x86-64, Scala.js, and ARM64 Rust before locking 50,008 JIT.");
+        actions.push("Implement normative expression-only 0xBB ProveSlhDsa (plus M1-P1..P7 and SigmaProp constant ban" + (state.P3 === "opt_c_bc" ? ", alongside companion 0xBC SigHashNoExt M1-A..E" : "") + "), verify PKCS#11 v3.2 CKM_SLH_DSA non-empty context support on target HSMs, and run JVM calibration (sbt benchSlhDsa on Pi 4, non-SHA-NI x86-64) plus separate Scala.js and ARM64 sigma-rust benchmarks before locking 50,008 JIT.");
       } else {
-        actions.push("Run sbt benchSlhDsa on Pi 4, non-SHA-NI x86-64, Scala.js, and ARM64 Rust before locking 50,008 JIT; publish explicit M1 tx.id malleability warnings for 0xBA-only wallets.");
+        actions.push("Run JVM calibration (sbt benchSlhDsa on Pi 4, non-SHA-NI x86-64) plus separate Scala.js and ARM64 sigma-rust benchmarks before locking 50,008 JIT; publish explicit M1 tx.id malleability warnings for 0xBA-only wallets.");
       }
     }
-    if (p4Active) {
-      actions.push("Amend Layer 1 Rev 5 with 46 writes/blk planning, exact per-block proof-byte measurement, disjoint opcodes 0xB9/0xBA/0xBB, pathTag=2, and P6 " + state.P6.toUpperCase() + " state machine (15/15 fixtures).");
-      actions.push("Run multi-node DevNet with 145,091-entry reg01 + cumulative #1002 + P2 var(126), complete external consensus audit, then start 32,768-block vote + 32,768-block activation.");
+    if (state.P5 === "couple") {
+      if (!p5MissingCarrier) {
+        actions.push("Complete coupled Layer 3 (0xB9) EIP-0045 Part II prerequisites before freezing or voting on the coupled consensus deployment: Private-Witness ZK profile, independent QROM audit, and <= 8 GB consumer-laptop proving benchmarks.");
+      } else {
+        actions.push("Resolve P5 coupling mismatch: either select a Layer 1/2 carrier (and complete EIP-0045 Part II Private-Witness ZK + QROM + <= 8 GB proving prerequisites before voting) or switch P5 to decoupled (recommended).");
+      }
+    }
+    var l2Opcodes = state.P3 === "opt_c_bc" ? "0xBA, 0xBB, tentative 0xBC" : (state.P3 === "opt_c" ? "0xBA, 0xBB" : "0xBA");
+    var stage2Opcodes = state.P5 === "couple" ? "0xB9, " + l2Opcodes : l2Opcodes;
+    var stage1Header = state.P2 === "pr2438_hf"
+      ? "Layer 1 first; specify per Rev 5 Sec 2.1 whether Stage 1 rides PR #2438's BlockVersion 5 boundary or increments BlockVersion next; " + stage1Rule1002Note
+      : "Layer 1 first at BlockVersion 5 / activatedScriptVersion 4, " + stage1Rule1002Note;
+    var stage2Header = state.P2 === "pr2438_hf"
+      ? "Layer 2 second at the next BlockVersion / activatedScriptVersion increment after Stage 1 per Rev 5 Sec 2.1"
+      : "Layer 2 second at BlockVersion 6 / activatedScriptVersion 5";
+    var stage1Items = ["145,091-entry reg01"];
+    if (state.P2 === "var126") {
+      stage1Items.push("P2 v4-only var(126) 64-bit rent rule (after separate Stage 1 v4 carriage validation; retain <= 857 B pre-2^21 / <= 858 B post-2^21 packing on uncovered v0..v3 destinations)");
+    }
+    if (state.P5 === "couple") {
+      stage1Items.push("coupled 0xB9 STARK (after EIP-0045 Part II gate)");
+    }
+    var stage1Tail = state.P2 === "pr2438_hf"
+      ? ", coordinating rent widening with the separate PR #2438 hard fork"
+      : (state.P2 !== "var126" ? ", enforcing <= 857 B pre-2^21 / <= 858 B post-2^21 packing under unfixed ergo#2251" : "");
+    var p4Rev5AmendBase = p6Unresolved
+      ? "Resolve P6 governance (choose explicitly between Option C1, Option C2, or recommended Option C3, since C1 and C2 have incompatible renewal and expiry rules) before freezing Layer 1 Rev 5; then amend Rev 5 with 46 writes/blk planning, exact per-block proof-byte measurement, disjoint opcodes 0xB9/0xBA/0xBB, pathTag=2, full-(tx.id, witnessHash) negative relay cache + first-valid-wins per tx.id + per-peer variant rate limits, and the chosen P6 state machine (15/15 fixtures)"
+      : "Amend Layer 1 Rev 5 with 46 writes/blk planning, exact per-block proof-byte measurement, disjoint opcodes 0xB9/0xBA/0xBB, pathTag=2, full-(tx.id, witnessHash) negative relay cache + first-valid-wins per tx.id + per-peer variant rate limits, and P6 " + p6Label + " state machine (15/15 fixtures" + (state.P6 === "c3" ? ", incl. Permanent-only Lane 2 gate" : "") + ")";
+    if (isTwoStageL1First) {
+      actions.push(p4Rev5AmendBase + "; audit a TokenVaultDepositBox or ergo-slhdsa-pure-v1 token destination for Stage 1.");
+      actions.push("Stage 1 deployment (" + stage1Header + "): " + (p6Unresolved ? "resolve P6 (select Option C1, Option C2, or recommended Option C3) before freezing Rev 5, then " : "") + "run multi-node DevNet with " + stage1Items.join(" + ") + stage1Tail + ", complete external consensus audit, EIP finalization, and node release, then start Stage 1 32,768-block vote + 32,768-block activation.");
+      actions.push("Stage 2 deployment (" + stage2Header + "): run multi-node DevNet under cumulative #1002 (" + stage2Opcodes + (state.P5 === "couple" ? "; preserving Stage 1 0xB9 admission" : "") + "), complete external consensus audit, EIP finalization, and node release, then after Stage 1's mandatory 1,024-block voting-state cleanup epoch (earliest start 66,560 blocks after Stage 1 voting starts), start Stage 2 32,768-block vote + 32,768-block activation (132,096 cumulative blocks / ~183.5 expected d from Stage 1 voting start).");
+    } else if (p4NeedsL2Resolution) {
+      actions.push(p4Rev5AmendBase + ".");
+      actions.push("Resolve P3/P4 sequencing mismatch" + (p6Unresolved ? " and P6 governance (select Option C1, Option C2, or recommended Option C3)" : "") + " before scheduling Layer 1 activation: P4=rev5 requires activating jointly with or after Layer 2 while P3 is deferred. Either select a Layer 2 option in P3 or explicitly switch P4 to Layer 1-first (with an audited TokenVaultDepositBox or ergo-slhdsa-pure-v1 destination and ergo#2251 resolution), then run multi-node DevNet, external consensus audit, EIP finalization, and node release before any 32,768-block vote + 32,768-block activation.");
+    } else if (p4Active) {
+      var devnetExtras = [];
+      if (state.P3 !== "defer") devnetExtras.push("cumulative #1002 (" + stage2Opcodes + ")");
+      if (state.P2 === "var126") {
+        devnetExtras.push(state.P3 !== "defer"
+          ? "P2 v4-only var(126) 64-bit rent rule"
+          : "P2 v4-only var(126) 64-bit rent rule (after separate v4 carriage validation; retain <= 857 B pre-2^21 / <= 858 B post-2^21 packing on uncovered v0..v3 destinations)");
+      }
+      if (state.P5 === "couple") {
+        devnetExtras.push(state.P3 !== "defer"
+          ? "coupled 0xB9 STARK (after EIP-0045 Part II gate)"
+          : "coupled 0xB9 STARK via cumulative #1002 (after EIP-0045 Part II gate)");
+      }
+      var p4Tail = state.P2 === "pr2438_hf"
+        ? ", coordinating with the separate PR #2438 hard fork to decide per Rev 5 Sec 2.1 whether " + (state.P3 !== "defer" ? "the joint Layer 1/2 soft fork" : "Layer 1") + " rides PR #2438's BlockVersion 5 boundary or increments BlockVersion next"
+        : (state.P2 !== "var126" ? ", enforcing <= 857 B pre-2^21 / <= 858 B post-2^21 packing under unfixed ergo#2251" : "");
+      actions.push(p4Rev5AmendBase + (state.P3 === "defer" ? "; audit a TokenVaultDepositBox or ergo-slhdsa-pure-v1 token destination before activating Layer 1 without Layer 2." : "."));
+      actions.push((p6Unresolved ? "After resolving P6 (select Option C1, Option C2, or recommended Option C3) and freezing Layer 1 Rev 5, run " : "Run ") + "multi-node DevNet with 145,091-entry reg01" + (devnetExtras.length ? " + " + devnetExtras.join(" + ") : "") + p4Tail + ", complete external consensus audit, EIP finalization, and node release, then start 32,768-block vote + 32,768-block activation.");
+    } else if (state.P3 !== "defer") {
+      var l2DevnetParts = ["cumulative #1002 (" + stage2Opcodes + ")"];
+      if (state.P2 === "var126") l2DevnetParts.push("P2 v4-only var(126) 64-bit rent rule");
+      if (state.P5 === "couple") l2DevnetParts.push("coupled 0xB9 STARK (after EIP-0045 Part II gate)");
+      var l2Tail = state.P2 === "pr2438_hf"
+        ? ", coordinating with the separate PR #2438 hard fork to decide per Rev 5 Sec 2.1 whether Layer 2 rides PR #2438's BlockVersion 5 boundary or increments BlockVersion next"
+        : (state.P2 !== "var126" ? ", enforcing <= 857 B pre-2^21 / <= 858 B post-2^21 packing under unfixed ergo#2251" : "");
+      actions.push("Run multi-node Layer 2 DevNet under " + l2DevnetParts.join(" + ") + l2Tail + ", complete external consensus audit, EIP finalization, and node release, then start 32,768-block vote + 32,768-block activation.");
+    } else if (state.P2 === "var126") {
+      actions.push("Run multi-node DevNet for the dedicated ErgoTree v4 var(126) 64-bit rent soft fork (including separate v4 carriage validation outside the tested Layer 2 #1002 [0xBA] fixture, while retaining <= 857 B pre-2^21 / <= 858 B post-2^21 packing on uncovered v0..v3 boxes), complete external consensus audit, EIP finalization, and node release, then start 32,768-block vote + 32,768-block activation.");
+    }
+    if (state.P2 === "pr2438_hf") {
+      actions.push("Run multi-node DevNet for the PR #2438 64-bit storage-rent hard fork aligned with EIP-0048" + (hasSoft ? " (separate deployment from the co-selected soft-fork track" + (isTwoStageL1First ? "s" : "") + ")" : "") + ", complete external consensus audit, EIP finalization, and node release, then coordinate the fixed-height network upgrade.");
     }
     if (state.P5 === "decouple") {
-      actions.push("Freeze Layer 3 boundary (privacy/amortization only; empty Gen-1 registry; EIP-0045 Part II Private-Witness ZK + QROM gate for Lane 3) and expose opt-in Mode J3 in wallets.");
+      var j3M1Note = " (enforcing M1 non-Schnorr tx.id guidance for zero-fork Mode J3, which carries ContextExtension witnesses even after 0xBB activates)";
+      actions.push("Freeze Layer 3 boundary (privacy/amortization only; empty Gen-1 registry; EIP-0045 Part II Private-Witness ZK + QROM gate for Lane 3)" + (state.P1 === "defer" ? ", commission a standalone external audit of Mode J3, and expose opt-in Mode J3 in wallets once audited" + j3M1Note + "." : " and expose opt-in Mode J3 in wallets once audited" + j3M1Note + "."));
     }
     actions.push("Publish Kit 04 deterministic evidence bundle (7 packs, 20 Table 15 rows, Kit 05 Stage 3/4 replay verification) to GitHub Releases & Zenodo.");
 
     // Build Decision Records (Markdown & JSON)
+    var p2ExportLabel = state.P2 === "var126"
+      ? (isTwoStageL1First
+        ? "Ship v4-Only var(126) 64-Bit Soft Fork (Attach to Stage 1 Layer 1 Rev 5 v4 Soft Fork)"
+        : (state.P3 !== "defer"
+          ? "Ship v4-Only var(126) 64-Bit Soft Fork (Bundled with P3)"
+          : (p4NeedsL2Resolution
+            ? "Ship v4-Only var(126) 64-Bit Soft Fork (Attach to Resolved Layer 1/2 v4 Soft Fork)"
+            : (p4Active
+              ? "Ship v4-Only var(126) 64-Bit Soft Fork (Attach to Layer 1 Rev 5 v4 Soft Fork)"
+              : "Ship v4-Only var(126) 64-Bit Soft Fork (Requires Separate ErgoTree v4 Carrier)"))))
+      : p2.shortLabel;
     var recLines = [
       "P1: " + p1.shortLabel,
-      "P2: " + p2.shortLabel,
+      "P2: " + p2ExportLabel,
       "P3: " + p3.shortLabel,
       "P4: " + p4.shortLabel,
       "P5: " + p5.shortLabel,
@@ -2129,7 +2454,7 @@ table.data-table tr.row-highlight td {
 
     var activeKitsList = [];
     for (var k = 0; k < kits.length; k++) {
-      if (kits[k].active) activeKitsList.push(kits[k].id + " (" + kits[k].name + ")");
+      if (kits[k].active) activeKitsList.push("**" + kits[k].id + "** (" + kits[k].name + "): " + kits[k].why);
     }
 
     var md = [];
@@ -2139,7 +2464,7 @@ table.data-table tr.row-highlight td {
     if (state.reviewer.trim()) md.push("- **Reviewer:** " + state.reviewer.trim());
     if (state.notes.trim()) md.push("- **Notes:** " + state.notes.trim());
     md.push("- **Consensus Impact:** " + impactTitle);
-    md.push("- **Pinned Baseline:** `ergo-6.0.8.jar` (`ergo@c1a69f65`, `sigma-state 6.0.7`, epoch `#1,934,336`), `sigma-rust@e8689340`, NIST ACVP `c719d09b` (`112/112`), `a-shannon/ergo-quantum-vault` `main @ 8abce8cdf10d` (consolidated Waves 1-5; PR `#16` merged), Lean `4.24.0` (`250` audited entries).");
+    md.push("- **Pinned Baseline:** `ergo-6.0.8.jar` (`ergo@c1a69f65`, `sigma-state 6.0.7`, epoch `#1,934,336`), `sigma-rust@e8689340`, NIST ACVP `c719d09b` (`112/112`), `a-shannon/ergo-quantum-vault` Waves 1-5 baseline `8abce8cdf10d` (+ 2026-12-20 P6/P-521/wallet/HSM parity update), Lean `4.24.0` (`250` audited entries: `202` baseline + `48` staged Wave 6).");
     md.push("");
     md.push("## Six-Line Maintainer Reply");
     md.push("");
@@ -2152,18 +2477,18 @@ table.data-table tr.row-highlight td {
     md.push("| ID | Selected Option | Fork Class | One-Way? |");
     md.push("| :---: | :--- | :--- | :---: |");
     var picks = [
-      { id: "P1", opt: p1, active: true },
-      { id: "P2", opt: p2, active: true },
-      { id: "P3", opt: p3, active: true },
-      { id: "P4", opt: p4, active: true },
-      { id: "P5", opt: p5, active: true },
-      { id: "P6", opt: p6, active: p4Active }
+      { id: "P1", opt: p1, label: p1.shortLabel, active: true },
+      { id: "P2", opt: p2, label: p2ExportLabel, active: true },
+      { id: "P3", opt: p3, label: p3.shortLabel, active: true },
+      { id: "P4", opt: p4, label: p4.shortLabel, active: true },
+      { id: "P5", opt: p5, label: p5.shortLabel, active: true },
+      { id: "P6", opt: p6, label: p6.shortLabel, active: p4Active }
     ];
     for (var i = 0; i < picks.length; i++) {
       var pk = picks[i];
       var fcText = !pk.active ? "Dormant (P4 deferred)" : (pk.opt.forkClass === "zero" ? "Zero fork" : (pk.opt.forkClass === "soft" ? "Soft fork" : (pk.opt.forkClass === "hard" ? "Hard fork" : "None / Deferred")));
       var owText = !pk.active ? "N/A" : (pk.opt.reversible ? "No" : "Yes");
-      md.push("| **" + pk.id + "** | " + pk.opt.shortLabel + " | " + fcText + " | " + owText + " |");
+      md.push("| **" + pk.id + "** | " + pk.label + " | " + fcText + " | " + owText + " |");
     }
     md.push("");
     md.push("## Key Coupled Warnings & Gates");
@@ -2199,12 +2524,12 @@ table.data-table tr.row-highlight td {
         epoch: 1934336,
         sigmaRustOracle: "e8689340",
         nistAcvpCommit: "c719d09b",
-        referenceRepoPin: "main @ 8abce8cdf10d (consolidated Waves 1-5; PR #16 merged; full SHA 8abce8cdf10df52f8a4b43f1589aae29ff8853c1)",
+        referenceRepoPin: "Waves 1-5 baseline 8abce8cdf10d (8abce8cdf10df52f8a4b43f1589aae29ff8853c1) + 2026-12-20 P6/P-521/wallet/HSM parity update",
         lean4AuditedEntries: { total: 250, main: 202, wave6: 48 }
       },
       decisions: {
         P1: { optionId: state.P1, label: p1.shortLabel, forkClass: p1.forkClass, recommended: p1.recommended },
-        P2: { optionId: state.P2, label: p2.shortLabel, forkClass: p2.forkClass, recommended: p2.recommended },
+        P2: { optionId: state.P2, label: p2ExportLabel, forkClass: p2.forkClass, recommended: p2.recommended },
         P3: { optionId: state.P3, label: p3.shortLabel, forkClass: p3.forkClass, recommended: p3.recommended },
         P4: { optionId: state.P4, label: p4.shortLabel, forkClass: p4.forkClass, recommended: p4.recommended },
         P5: { optionId: state.P5, label: p5.shortLabel, forkClass: p5.forkClass, recommended: p5.recommended },
@@ -2356,7 +2681,7 @@ table.data-table tr.row-highlight td {
 
     // Impact Banner
     var banner = document.getElementById("impact-banner");
-    banner.className = "impact-banner" + (res.overallFork === "soft" ? " impact-soft" : (res.overallFork === "hard" ? " impact-hard" : ""));
+    banner.className = "impact-banner" + (res.overallFork === "soft" ? " impact-soft" : ((res.overallFork === "hard" || res.overallFork === "blocked") ? " impact-hard" : (res.overallFork === "none" ? " impact-none" : "")));
     banner.innerHTML = '<div class="impact-label">' + escHtml(res.impactTitle) + '</div><div class="impact-desc">' + escHtml(res.impactDesc) + '</div>';
 
     // Timelines
@@ -2424,10 +2749,20 @@ table.data-table tr.row-highlight td {
   function renderRentCalculatorOutput() {
     var out = document.getElementById("rent-calc-out");
     if (!out) return;
-    var s0 = parseInt(state.calcSize, 10);
-    if (isNaN(s0) || s0 < 40) s0 = 40;
-    if (s0 > 4096) s0 = 4096;
-    var F = parseInt(state.calcFactor, 10);
+    var rawSize = String(state.calcSize == null ? "" : state.calcSize).trim();
+    var validSizeInt = /^\d+$/.test(rawSize);
+    var s0 = validSizeInt ? Number(rawSize) : NaN;
+    var F = Number(state.calcFactor);
+    if (!validSizeInt || !Number.isSafeInteger(s0) || s0 < 40 || s0 > 4096) {
+      out.innerHTML =
+        '<div><span class="badge badge-hard">INVALID INPUT</span> Enter a whole integer box size between <code>40</code> and <code>4,096 B</code> (received: <code>' + escHtml(rawSize || "(empty)") + '</code>). No safety verdict computed.</div>';
+      return;
+    }
+    if (F !== 1250000 && F !== 2500000) {
+      out.innerHTML =
+        '<div><span class="badge badge-hard">INVALID FACTOR</span> Unsupported storageFeeFactor. No safety verdict computed.</div>';
+      return;
+    }
     var m = 360;
     var s1 = state.calcEra === "pre" ? s0 + 1 : s0;
     var s2 = s1;
@@ -2448,7 +2783,9 @@ table.data-table tr.row-highlight td {
     var safe2 = fee2Exact <= maxInt32;
 
     var statusHtml = "";
-    if (safe1 && safe2) {
+    if (s1 > 4096) {
+      statusHtml = '<span class="badge badge-hard">EXCEEDS 4,096 B MaxBoxSize (Fixed-Width Model)!</span> Under unchanged value and output-index VLQ widths, pre-2^21 recreation adds +1 B VLQ height (<code>' + fmtInt(s0) + ' B -> ' + fmtInt(s1) + ' B</code>), exceeding Ergo\'s 4,096 B consensus <code>MaxBoxSize</code> limit; re-serialize if a smaller successor value or output index offsets that byte.';
+    } else if (safe1 && safe2) {
       statusHtml = '<span class="badge badge-zero">SAFE BOTH CYCLES</span> Margin vs ' + fmtInt(cliff) + ' B cliff after VLQ recreation: <strong>+' + fmtInt(cliff - s1) + ' B</strong>.';
     } else if (safe1 && !safe2) {
       statusHtml = '<span class="badge badge-hard">CROSSES CLIFF AT 2^21!</span> Cycle 1 (' + fmtInt(s0) + ' B) is exact, but VLQ +1 B recreation (' + fmtInt(s1) + ' B) wraps Int32 to <code>' + fmtInt(w2) + '</code> nERG on unfixed 6.0.8!';
@@ -2456,14 +2793,17 @@ table.data-table tr.row-highlight td {
       statusHtml = '<span class="badge badge-hard">OVERFLOWS INT32 ON 6.0.8</span> Exact Cycle 1 fee <code>' + fmtInt(fee1Exact) + '</code> wraps to <code>' + fmtInt(w1) + '</code> nERG (Cycle 2 at ' + fmtInt(s1) + ' B wraps to <code>' + fmtInt(w2) + '</code>). Requires P2 v4-only <code>var(126)</code> or PR #2438 HF.';
     }
 
-    var ergStr = (twoCycleFloor / 1000000000).toFixed(6);
+    var ergStr = (twoCycleFloor / 1000000000).toFixed(9);
+    var floorLine = s1 > 4096
+      ? '<strong>Sizes (fixed-width model):</strong> <code>s0=' + fmtInt(s0) + ' B</code> -> <code>s1=' + fmtInt(s1) + ' B</code> (<strong>exceeds 4,096 B MaxBoxSize under unchanged value/index widths</strong>) | <strong>Two-Cycle Preservation Floor:</strong> N/A under unchanged value/index widths (keep <code>&lt;= 4,095 B</code> or re-serialize if a shorter successor value/index offsets +1 B).'
+      : '<strong>Sizes:</strong> <code>s0=' + fmtInt(s0) + ' B</code> -> <code>s1=' + fmtInt(s1) + ' B</code> -> <code>s2=' + fmtInt(s2) + ' B</code> | <strong>Inclusive Two-Cycle Floor (<code>F*s0 + F*s1 + m*s2</code>, m=360):</strong> <code>' + fmtInt(twoCycleFloor) + '</code> nERG (<strong>' + ergStr + ' ERG</strong>).';
+    var detailLine = s1 > 4096
+      ? 'Assuming unchanged value and output-index VLQ widths, recreating a 4,096 B pre-2^21 box across 2^21 reaches 4,097 B (above Ergo\'s 4,096 B MaxBoxSize); re-serialize each successor if a shorter value or output-index VLQ width offsets that byte (Guide Appendix).'
+      : 'Exact Cycle 1 fee: ' + fmtInt(fee1Exact) + ' nERG; Cycle 2 fee: ' + fmtInt(fee2Exact) + ' nERG; final dust: ' + fmtInt(m * s2) + ' nERG. Re-serialize each successor if value or output index crosses VLQ width boundaries (16,384; 2,097,152; 268,435,456 nERG; index 127->128).';
     out.innerHTML =
       '<div>' + statusHtml + '</div>' +
-      '<div style="margin-top:5px;">' +
-      '<strong>Sizes:</strong> <code>s0=' + fmtInt(s0) + ' B</code> -> <code>s1=' + fmtInt(s1) + ' B</code> -> <code>s2=' + fmtInt(s2) + ' B</code> | ' +
-      '<strong>Inclusive Two-Cycle Floor (<code>F*s0 + F*s1 + m*s2</code>, m=360):</strong> <code>' + fmtInt(twoCycleFloor) + '</code> nERG (<strong>' + ergStr + ' ERG</strong>).' +
-      '</div>' +
-      '<div style="margin-top:3px;color:var(--muted);font-size:11.2px;">Exact Cycle 1 fee: ' + fmtInt(fee1Exact) + ' nERG; Cycle 2 fee: ' + fmtInt(fee2Exact) + ' nERG; final dust: ' + fmtInt(m * s2) + ' nERG. Re-serialize each successor if value or output index crosses VLQ width boundaries (16,384; 2,097,152; 268,435,456 nERG; index 127->128).</div>';
+      '<div style="margin-top:5px;">' + floorLine + '</div>' +
+      '<div style="margin-top:3px;color:var(--muted);font-size:11.2px;">' + detailLine + '</div>';
   }
 
   function renderReferenceTab() {
@@ -2475,7 +2815,7 @@ table.data-table tr.row-highlight td {
     }
 
     if (state.refTab === "capacity") {
-      var h = '<p style="margin:0 0 8px;font-size:12px;color:var(--slate);">Real <code>CandidateGenerator</code> block assembly on unmodified <code>ergo-6.0.8.jar</code> (epoch <code>#1,934,336</code>: <code>maxBlockCost = 8,001,091</code>, <code>maxBlockSize = 1,271,009 B</code>, <code>collectEmission = 14,059</code>, <code>collectFees = 10,298 + 2,496 * N</code>). *Paired 16-msg mean for SLH-DSA; Layer 2 rows are projected / spec-modeled per Kit 06.</p>';
+      var h = '<p style="margin:0 0 8px;font-size:12px;color:var(--slate);">Real <code>CandidateGenerator</code> block assembly on unmodified <code>ergo-6.0.8.jar</code> (epoch <code>#1,934,336</code>: <code>maxBlockCost = 8,001,091</code>, <code>maxBlockSize = 1,271,009 B</code>, <code>collectEmission = 14,059</code>, <code>collectFees = 10,298 + 2,496 * N</code>). *Paired 16-msg mean for 2-leaf SLH-DSA; **125-tx CandGen pool median for 3-leaf L2 (2-leaf pool median is 71,990; 3-leaf packed bySize mean is 72,006); Layer 2 rows are projected / spec-modeled per Kit 06.</p>';
       h += '<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Profile</th><th>Track</th><th class="num">Wire</th><th class="num">Tx Cost</th><th class="num">500k Res</th><th class="num">0 Res</th><th>Share vs 470 P2PK &amp; Binding Limit</th></tr></thead><tbody>';
       for (var r = 0; r < CAPACITY_ROWS.length; r++) {
         var row = CAPACITY_ROWS[r];
@@ -2497,7 +2837,7 @@ table.data-table tr.row-highlight td {
       hr += '<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Box / Threshold Profile</th><th class="num">Bytes</th><th class="num">EC at Rest</th><th>Position vs 1,718 B Scale &amp; Margin Note</th></tr></thead><tbody>';
       for (var b = 0; b < BOX_RULER_ROWS.length; b++) {
         var br = BOX_RULER_ROWS[b];
-        var wPct = Math.min(100, Math.round((br.bytes / 1800) * 1000) / 10);
+        var wPct = Math.min(100, Math.round((br.bytes / 1718) * 1000) / 10);
         hr += '<tr>';
         hr += '<td>' + escHtml(br.name) + '</td>';
         hr += '<td class="num"><strong>' + fmtInt(br.bytes) + ' B</strong></td>';
@@ -2510,7 +2850,7 @@ table.data-table tr.row-highlight td {
       hr += '<div class="calc-box">';
       hr += '<div style="font-size:12px;font-weight:700;color:var(--navy);">Interactive Two-Cycle Storage-Rent Floor &amp; 2^21 VLQ Cliff Checker</div>';
       hr += '<div class="calc-grid">';
-      hr += '  <div><label for="calc-size" style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px;">Initial Serialized Box Size s0 (40..4,096 B)</label><input type="number" id="calc-size" min="40" max="4096" value="' + state.calcSize + '"></div>';
+      hr += '  <div><label for="calc-size" style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px;">Initial Serialized Box Size s0 (40..4,096 B)</label><input type="number" id="calc-size" min="40" max="4096" step="1" value="' + escHtml(String(state.calcSize)) + '"></div>';
       hr += '  <div><label for="calc-era" style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px;">Creation Height vs 2^21 (2,097,152)</label><select id="calc-era"><option value="pre"' + (state.calcEra === "pre" ? " selected" : "") + '>Below 2^21 (+1 B VLQ on Cycle 1)</option><option value="post"' + (state.calcEra === "post" ? " selected" : "") + '>At/Above 2^21 (0 B height growth)</option></select></div>';
       hr += '  <div><label for="calc-factor" style="display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px;">storageFeeFactor (nanoERG/B)</label><select id="calc-factor"><option value="2500000"' + (state.calcFactor === 2500000 ? " selected" : "") + '>2,500,000 (Governance Ceiling)</option><option value="1250000"' + (state.calcFactor === 1250000 ? " selected" : "") + '>1,250,000 (Current Mainnet)</option></select></div>';
       hr += '</div>';
@@ -2534,10 +2874,10 @@ table.data-table tr.row-highlight td {
       hg += '<tr><td><strong>A</strong> (Rev 5)</td><td>513/1,024</td><td>Permanent</td><td>&gt;= 29,492/32,768 (&gt; 90%, 91.0 d)</td><td>Arms alone; &gt;= 3,277 withheld (&gt; 10%) vetoes disarm</td></tr>';
       hg += '<tr><td><strong>B</strong> (Sym 75%)</td><td>768/1,024</td><td>Permanent</td><td>12,288/16,384 (75%, 22.76 d)</td><td>Crisis latency; &gt;= 4,097 withheld (&gt; 25%) vetoes disarm</td></tr>';
       hg += '<tr><td><strong>C1 / C2</strong></td><td>615/1,024</td><td>C1: uncapped; C2: 3-cap no reset</td><td>Expiry / Cap</td><td>C1: 100% indefinite duty; C2: permanent brick after 3 false alarms</td></tr>';
-      hg += '<tr class="row-highlight"><td><strong>C3 (Rec.)</strong></td><td><strong>615/1,024</strong></td><td><strong>&lt;= 3 x 10,240 blks + 30,720 cooldown</strong></td><td><strong>768/1,024 (75%) override; reset on cooldown</strong></td><td><strong>Provisional duty &lt;= 239/488 (48.9754% &lt; 50%) under per-epoch &lt;= 767</strong></td></tr>';
+      hg += '<tr class="row-highlight"><td><strong>C3 (Rec.)</strong></td><td><strong>615/1,024</strong></td><td><strong>&lt;= 3 x 10,240 blks + 30,720 cooldown</strong></td><td><strong>768/1,024 (75%) override; reset on cooldown; Lane 2 Permanent-only</strong></td><td><strong>Provisional duty &lt;= 239/488 (48.9754% &lt; 50%) under per-epoch &lt;= 767; during provisional enforcement at 615..767/1,024, eligible plain P2PK stay on Lane 4</strong></td></tr>';
       hg += '</tbody></table></div></div>';
 
-      hg += '<div class="fork-note" style="margin:0;"><strong>Disjoint Opcode Registry &amp; Cumulative #1002:</strong> <code>0xB9</code> (newOpCode 73, Layer 3 EIP-0045), <code>0xBA</code> (newOpCode 74, Layer 2 VerifySlhDsaSha2_128s, 50,008 JIT = 5,000 block cost), <code>0xBB</code> (newOpCode 75, Layer 2 expression-only ProveSlhDsa), optional <code>0xBC</code> (newOpCode 76, SigHashNoExt). Every #1002 ChangedRule update MUST be cumulative so later activations never revoke earlier opcodes. Doubling <code>maxBlockCost</code> (8,001,091 -> 16,056,250) requires <strong>70</strong> approved increases (&gt;= 71,680 blocks, ~99.56 d).</div>';
+      hg += '<div class="fork-note" style="margin:0;"><strong>Disjoint Opcode Registry &amp; Cumulative #1002:</strong> <code>0xB9</code> (newOpCode 73, Layer 3 EIP-0045), <code>0xBA</code> (newOpCode 74, Layer 2 VerifySlhDsaSha2_128s, 50,008 JIT = 5,000 block cost), <code>0xBB</code> (newOpCode 75, Layer 2 expression-only ProveSlhDsa), optional <code>0xBC</code> (tentative byte for SigHashNoExt; reconcile with the Layer 2 draft\'s reserved <code>0xBC+</code> SHRINCS placeholder before any <code>0xBC</code> activation, per Kit 06). Every #1002 ChangedRule update MUST be cumulative so later activations never revoke earlier opcodes. Doubling <code>maxBlockCost</code> (8,001,091 -> 16,056,250) requires <strong>70</strong> approved increases (&gt;= 71,680 blocks, ~99.56 d).</div>';
       hg += '</div>';
       box.innerHTML = hg;
     }

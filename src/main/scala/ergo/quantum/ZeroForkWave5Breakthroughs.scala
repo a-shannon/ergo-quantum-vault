@@ -982,8 +982,9 @@ object ZeroForkWave5Breakthroughs {
     * scripts execute, blocking delegated sweep bypasses, but does NOT prevent direct `var(127)`
     * storage-rent confiscation of any underfunded box (`value <= storageFeeFactor * serializedBoxBytes`)
     * once its age reaches `>= 1,051,200` blocks. Durable Master Anchor and HD boxes must carry
-    * `value > 2 * 2,500,000 * serializedBoxBytes` nanoERG (2 ceiling cycles) or be refreshed well
-    * before `1,051,200` blocks.
+    * `value >= F*s0 + F*s1 + m*s2` nanoERG (`F = 2,500,000`, `m = minValuePerByte`, on actual
+    * successor sizes `s0`, `s1`, `s2` with each intermediate output meeting `m*s1`; see the
+    * Maintainer Decision Guide Appendix) or be refreshed well before `1,051,200` blocks.
     */
   val HdDelegatedHardenedScript: String =
     """{
@@ -1095,9 +1096,10 @@ object ZeroForkWave5Breakthroughs {
     *     `(HEIGHT - INPUTS(0).creationInfo._1) < 1051200` rejects an expired `INPUTS(0)` Leader
     *     while Follower scripts execute, but does NOT prevent direct `var(127)` storage-rent
     *     confiscation of any underfunded box (`value <= storageFeeFactor * serializedBoxBytes`) at
-    *     age `>= 1,051,200` blocks. Durable boxes must carry
-    *     `value > 2 * 2,500,000 * serializedBoxBytes` nanoERG (2 ceiling cycles) or be refreshed
-    *     well before `1,051,200` blocks.
+    *     age `>= 1,051,200` blocks. Durable boxes must carry `value >= F*s0 + F*s1 + m*s2`
+    *     nanoERG (`F = 2,500,000`, `m = minValuePerByte`, on actual successor sizes `s0`, `s1`,
+    *     `s2` with each intermediate output meeting `m*s1`; see the Maintainer Decision Guide
+    *     Appendix) or be refreshed well before `1,051,200` blocks.
     *   - Both verify `W_16shot` over `msgDigest = blake2b256(zjDomain || SELF.id || H_outputs)`.
     */
   val ZeroJoinJ3Script: String =

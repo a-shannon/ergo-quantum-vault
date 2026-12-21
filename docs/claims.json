@@ -392,7 +392,7 @@
     },
     {
       "id": "wave4-zerofork-shrincs-608",
-      "value": "ZeroForkShrincsVaults.scala verified offline on unmodified ergo-6.0.8.jar (303/303 checks, 57/57 live 6.0.3 == 6.0.7 tree parity, 170 wire txs) and sigma-rust@e8689340 (45/45 MATCH): 528 B W_1shot-C on the 138 B P2MR stub at 1,365 B / 19,866 cost / 334 real CandidateGenerator tx/blk, Direct Inline P2S 729 B / 361 tx/blk, W_Kshot-C h=10 1,726 B / 321 tx/blk; baseline Variant C Leaf 1 costs 82,295 as a single fixture versus an 81,070 pool mean",
+      "value": "ZeroForkShrincsVaults.scala verified offline on unmodified ergo-6.0.8.jar (303/303 checks, 57/57 live 6.0.3 == 6.0.7 tree parity, 170 wire txs) and sigma-rust@e8689340 (45/45 MATCH): 528 B W_1shot-C on the 138 B P2MR stub at 1,365 B / 19,866 cost / 334 real CandidateGenerator tx/blk, Direct Inline P2S 729 B / 361 tx/blk, W_Kshot-C h=10 1,726 B / 321 tx/blk; baseline Variant C Leaf 1 costs 82,295 as a single fixture versus an 81,070 pool median",
       "anchorTokens": ["303/303", "57/57", "170 wire txs", "45/45", "1,365 B", "19,866", "334", "729 B", "361", "1,726 B", "321", "82,295", "81,070"],
       "tier": "offline-6.0.8",
       "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkShrincsVaults.scala",
@@ -406,12 +406,12 @@
         { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "(**`321` real CandGen**, `1,726 B`, `20,761` cost)" },
         { "file": "SECURITY_AUDIT_PACK.md", "substring": "`303/303` checks on unmodified `ergo-6.0.8.jar` (`57/57` live `6.0.3 == 6.0.7` tree parity, `170` wire txs" },
         { "file": "SECURITY_AUDIT_PACK.md", "substring": "`45/45` `MATCH` on unmodified `sigma-rust@e8689340`" },
-        { "file": "SECURITY_AUDIT_PACK.md", "substring": "costs `82,295` as a single fixture versus an `81,070` pool mean" }
+        { "file": "SECURITY_AUDIT_PACK.md", "substring": "costs `82,295` as a single fixture versus an `81,070` pool median" }
       ]
     },
     {
       "id": "wave4-per-guard-6of10-multisig-608",
-      "value": "138 B P2MR Per-Guard R4: Coll[Int] 6-of-10 singleton multisig (h=16): 873 B resting box (893 B at maximum counters), Leaf 0 fast path 7,062 B / 47,454 cost / 149 real CandidateGenerator tx/blk, Leaf 1 6-of-10 SLH-DSA recovery and rotation on the same box with the per-guard outR5/outR4 guard: 1,832 B Leaf 1 AST, 50,070 B wire, 408,209 single-fixture cost (4A P4), 406,661 bySize packed mean ((7,389,187 - 14,059 - 55,226) / 18 = 406,661.2: packed block cost minus emission and fee-collection charges over 18 tx; the pool mean is 407,291), 18 tx/blk; 33 dedicated Leaf 1 negatives",
+      "value": "138 B P2MR Per-Guard R4: Coll[Int] 6-of-10 singleton multisig (h=16): 873 B resting box (893 B at maximum counters), Leaf 0 fast path 7,062 B / 47,454 cost / 149 real CandidateGenerator tx/blk, Leaf 1 6-of-10 SLH-DSA recovery and rotation on the same box with the per-guard outR5/outR4 guard: 1,832 B Leaf 1 AST, 50,070 B wire, 408,209 single-fixture cost (4A P4), 406,661 bySize packed mean ((7,389,187 - 14,059 - 55,226) / 18 = 406,661.2: packed block cost minus emission and fee-collection charges over 18 tx; the pool median is 407,291), 18 tx/blk; 33 dedicated Leaf 1 negatives",
       "anchorTokens": ["873 B", "893 B", "7,062 B", "47,454", "149", "1,832 B", "50,070 B", "408,209", "406,661", "33"],
       "tier": "offline-6.0.8",
       "sourceArtifact": "src/main/scala/ergo/quantum/ZeroForkShrincsVaults.scala",

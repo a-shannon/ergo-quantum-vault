@@ -270,6 +270,30 @@ class StatelessSlhDsaVaultSpec extends AnyFunSuite {
     intercept[IllegalArgumentException](hybridEnv(classicalGe, hybridPrimaryKp.pkBytes, Blake2b256.hash(hybridPrimaryKp.pkBytes), mainnet = true))
     intercept[IllegalArgumentException](instantiateHybridVerifierAst(new Array[Byte](33), hybridPrimaryKp.pkBytes, hybridEscapeColdPkHash, mainnet = true))
     intercept[IllegalArgumentException](instantiateHybridVerifierAst(classicalGe.getEncoded.toArray, hybridPrimaryKp.pkBytes, Blake2b256.hash(hybridPrimaryKp.pkBytes), mainnet = true))
+
+    // EIP-0055 Section 7 Rule 2 new-funding (4..124) vs. legacy recovery (125..126) stub verifierVarId boundary
+    val pMainAstHash = Blake2b256.hash(pMainAst)
+    for (v <- Seq(4, 124)) {
+      val (_, stubBytes, _) = buildStubTreeForAst(pMainAst, verifierVarId = v)
+      val (_, compiledStub) = compileV6(stubHashPinnedVaultScript(verifierVarId = v), stubHashPinnedEnv(pMainAstHash))
+      assert(stubBytes.length == 64 && Arrays.equals(stubBytes, compiledStub), s"Stub parity failed for new-funding varId=$v")
+    }
+    for (bad <- Seq(3, 125, 126, 127)) {
+      intercept[IllegalArgumentException](stubHashPinnedVaultScript(verifierVarId = bad))
+      intercept[IllegalArgumentException](buildStubTreeForAst(pMainAst, verifierVarId = bad))
+    }
+    for (legacy <- Seq(125, 126)) {
+      val (_, stubBytes, _) = buildStubTreeForAst(pMainAst, verifierVarId = legacy, allowLegacyVerifierVarId = true)
+      val (_, compiledStub) = compileV6(
+        stubHashPinnedVaultScript(verifierVarId = legacy, allowLegacyVerifierVarId = true),
+        stubHashPinnedEnv(pMainAstHash)
+      )
+      assert(stubBytes.length == 64 && Arrays.equals(stubBytes, compiledStub), s"Stub parity failed for legacy recovery varId=$legacy")
+    }
+    for (alwaysBad <- Seq(3, 127)) {
+      intercept[IllegalArgumentException](stubHashPinnedVaultScript(verifierVarId = alwaysBad, allowLegacyVerifierVarId = true))
+      intercept[IllegalArgumentException](buildStubTreeForAst(pMainAst, verifierVarId = alwaysBad, allowLegacyVerifierVarId = true))
+    }
   }
 
   test("2. StatelessSlhDsaPureVault (EIP-0055 Scheme 2): stub/inline spend, 10-UTXO batch, R4-locked refresh & adversarial rejects") {

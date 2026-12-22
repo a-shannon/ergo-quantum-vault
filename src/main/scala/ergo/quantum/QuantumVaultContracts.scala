@@ -1746,12 +1746,17 @@ object QuantumVaultContracts {
   //
   // Operational prerequisite: the serialized verifier AST bytes are NOT on chain before the first
   // spend. Owners and watchtowers MUST back up and hash-verify the exact standalone verifier AST
-  // bytes alongside the vault descriptor before funding; losing them freezes the box.
+  // bytes alongside the vault descriptor before funding; recovery requires the exact AST or
+  // sufficient authenticated information to reconstruct it.
   // =================================================================================================
-  def stubHashPinnedVaultScript(verifierVarId: Int = 7): String = {
+  def stubHashPinnedVaultScript(verifierVarId: Int = 7, allowLegacyVerifierVarId: Boolean = false): String = {
+    val maxVarId = if (allowLegacyVerifierVarId) 126 else 124
     require(
-      verifierVarId >= 4 && verifierVarId < 127,
-      s"verifierVarId must be in 4..126 (reserves 0..3 for vault witnesses and 127 for Ergo storage rent), got $verifierVarId"
+      verifierVarId >= 4 && verifierVarId <= maxVarId,
+      if (allowLegacyVerifierVarId)
+        s"verifierVarId must be in 4..126 for legacy stub reconstruction (reserves 0..3 for vault witnesses and 127 for Ergo storage rent), got $verifierVarId"
+      else
+        s"verifierVarId must be in 4..124 for new funding (reserves 0..3 for vault witnesses, 125..126 for Pay2SHAddress.scriptId (126) and any future v4 64-bit storage-rent slot (125 or 126), and 127 for legacy storage rent; pass allowLegacyVerifierVarId = true only to reconstruct legacy 125..126 descriptors), got $verifierVarId"
     )
     s"""{
        |  val verifierOpt = getVar[Coll[Byte]]($verifierVarId)

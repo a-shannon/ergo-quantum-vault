@@ -104,7 +104,11 @@ export interface DescriptorImportResult {
   ok: boolean;
   /** True ONLY when `scope === "section-5-full-authenticated"`. */
   authenticated: boolean;
-  /** True ONLY when the wallet may safely display `p2sAddress` as a verified receiving address. */
+  /**
+   * True ONLY when the wallet may safely display `p2sAddress` as a verified receiving address
+   * for new funding (`authenticated === true` and, for stub-wrapped descriptors, `verifierVarId <= 124`).
+   * Authenticated legacy `125..126` stub descriptors return `authenticated: true` with `displayAddressAllowed: false`.
+   */
   displayAddressAllowed: boolean;
   scope:
     | "section-5-full-authenticated"
@@ -126,7 +130,15 @@ export function isValidCompressedSecp256k1Hex(hex: unknown): boolean;
 export function fromHexStrict(hex: string, label?: string): Uint8Array;
 export function toHex(bytes: Uint8Array): string;
 export function encodeP2SAddress(ergoTreeHex: string, network?: "mainnet" | "testnet"): string;
-export function buildStubErgoTreeHex(verifierAstHashHex: string, verifierVarId?: number): string;
+export interface BuildStubErgoTreeOptions {
+  /** Allow reconstructing legacy `verifierVarId` `125..126` stubs issued before the `4..124` new-funding restriction during import/recovery only (never for new funding). */
+  allowLegacyVerifierVarId?: boolean;
+}
+export function buildStubErgoTreeHex(
+  verifierAstHashHex: string,
+  verifierVarId?: number,
+  options?: BuildStubErgoTreeOptions
+): string;
 export function buildStatelessSlhDsaPureAstHex(
   primaryPqPkHex: string,
   network?: "mainnet" | "testnet"

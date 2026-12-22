@@ -8,7 +8,7 @@
  *
  * Modes:
  *   --quick   (default) Pure Node.js checks (~40-70s, requires only Node 22+):
- *             Rule B SDK (111 negatives, 9/9 classical dialects, Scheme 101 recovery),
+ *             Rule B SDK (126 negatives, 9/9 classical Ergo derivation vectors, Scheme 101 recovery),
  *             10-address HD parity, Pure-JS SLH-DSA SDK (4/4 ACVP, 8/8 spend vectors,
  *             31 builder guards, FIPS 205 `mod 15` workload oracle (10/10 fixtures),
  *             live quickstart snippet, OpenSSL 3.5+ diff if available),
@@ -162,10 +162,10 @@ function stripAnsi(s) {
 
 console.log(`=== Ergo PQ Migration Architecture Evaluator (mode=${mode}, node=${process.version}) ===`);
 
-// 1. Rule B SDK & 111 negative cases
+// 1. Rule B SDK & 126 negative cases
 const ruleBRes = runStep(
   "rule-b-sdk",
-  "EIP-0055 Rule B SDK, authenticated descriptor import & Scheme 101 recovery (111 negatives)",
+  "EIP-0055 Rule B SDK, authenticated descriptor import & Scheme 101 recovery (126 negatives)",
   process.execPath,
   ["scripts/test-rule-b-sdk.mjs"]
 );

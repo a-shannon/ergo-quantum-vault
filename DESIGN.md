@@ -184,7 +184,7 @@ Scoped strictly to `Single-Device Hash Vault` (inline or stub-wrapped, ERG-only 
 
 ### 3.3 Zero-Fork Hash-Pinned Stub-Tree (`stubHashPinnedVaultScript`, `64 B`)
 
-Wraps a standalone serialized verifier AST (`ValueSerializer.serialize(tree.toProposition(replaceConstants = true))`, `1,214 B` for `L5-256` depth-10) in a `64 B` stub that verifies `blake2b256(getVar[Coll[Byte]](7)) == verifierScriptHash` before running `executeFromVar[SigmaProp](7)` (`verifierVarId` restricted to `4..126`, reserving `0..3` for vault witnesses and `127` for Ergo storage rent). This shrinks the resting `L5-256` `ErgoBox` from `1,577 B` to `177 B` (`94`-char mainnet P2S address, `-88.78%` 4-year rent exposure). **Prerequisite:** the verifier AST bytes are not on chain before the first spend and must be backed up and hash-verified with the vault descriptor prior to funding.
+Wraps a standalone serialized verifier AST (`ValueSerializer.serialize(tree.toProposition(replaceConstants = true))`, `1,214 B` for `L5-256` depth-10) in a `64 B` stub that verifies `blake2b256(getVar[Coll[Byte]](7)) == verifierScriptHash` before running `executeFromVar[SigmaProp](7)` (`verifierVarId` restricted to `4..124` for new funding, reserving `0..3` for vault witnesses, `125..126` for `Pay2SHAddress.scriptId` (`126`) and any future `v4` 64-bit storage-rent slot (`125` or `126`), and `127` for legacy Ergo storage rent; `125..126` remain reconstructible only for legacy descriptor recovery). This shrinks the resting `L5-256` `ErgoBox` from `1,577 B` to `177 B` (`94`-char mainnet P2S address, `-88.78%` 4-year rent exposure). **Prerequisite:** the verifier AST bytes are not on chain before the first spend and must be backed up and hash-verified with the vault descriptor prior to funding.
 
 ---
 

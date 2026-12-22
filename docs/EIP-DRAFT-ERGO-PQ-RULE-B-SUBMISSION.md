@@ -31,7 +31,7 @@
 
 ## Motivation
 
-Post-quantum custody on Ergo spans multiple hash-based signature families: zero-fork stateful WOTS+/XMSS vaults operable on Sigma v6 today, stateless NIST FIPS 205 `SLH-DSA-SHA2-128s` keys proposed for a future `ErgoTree v4` soft fork, rotating one-time schedules, and composite schemes such as `SHRINCS`. Requiring users to manage an independent mnemonic per signature scheme fragments wallet backups and creates severe loss risk.
+Post-quantum custody on Ergo spans multiple hash-based signature families: zero-fork stateful WOTS+/XMSS vaults operable on Sigma v6 today, stateless NIST FIPS 205 `SLH-DSA-SHA2-128s` keys (operable today via zero-fork `64 B` `ErgoTree v3` stubs and reusable without seed migration on a future native `ErgoTree v4` soft fork), rotating one-time schedules, and composite schemes such as `SHRINCS`. Requiring users to manage an independent mnemonic per signature scheme fragments wallet backups and creates severe loss risk.
 
 EIP-3 defines deterministic `secp256k1` derivation under `m/44'/429'/account'/0/index`. Hardware signers and companion wallets commonly export depth-3 `m/44'/429'/account'` extended public keys (`xpub`). Deriving post-quantum secrets beneath the `secp256k1` BIP32 tree would entangle post-quantum custody with classical elliptic-curve derivation nodes and exposed `xpub` surfaces.
 
@@ -127,13 +127,13 @@ Any future scheme requiring more than 64 bytes MUST define a separately versione
 | `schemeId` Range | Allocation |
 | :--- | :--- |
 | `0` | Reserved (invalid; MUST be rejected). |
-| `1` | Reference sign-once WOTS+ flag-vault (`#5385`): `use = 0` secret, `use = 1` public seed. |
-| `2` | Stateless NIST FIPS 205 `SLH-DSA-SHA2-128s`: `expand(leaf(a, 2, 0, i), "slh-dsa-sha2-128s", 48)` -> `SK.seed[0..15] \|\| SK.prf[16..31] \|\| PK.seed[32..47]`. |
-| `3` | Rotating 8-leaf key schedule (`#5372` / `#5385`): `pkSeed = leaf(a, 3, 1, 0)`, 8 leaves `leaf(a, 3, 0, 0..7)`. |
-| `4` | Reserved candidate slot for `SHRINCS` (SHA-256 reference composite `48 B` PK once upstream specification freezes). |
+| `1` | Reference sign-once WOTS+ flag-vault ([ErgoForum #5385](https://www.ergoforum.org/t/5385)): `use = 0` secret, `use = 1` public seed. |
+| `2` | Stateless NIST FIPS 205 `SLH-DSA-SHA2-128s`: `expand(leaf(a, 2, 0, i), "slh-dsa-sha2-128s", 48)` -> `SK.seed[0..15] \|\| SK.prf[16..31] \|\| PK.seed[32..47]`. The same 32-byte public key maps to distinct addresses across Layer 0 (`v3` `64 B` stub `ergo-slhdsa-pure-v1`) and future Layer 2 (`v4` native `ergo-slhdsa-native-v1`), disambiguated via Section 7 descriptors. |
+| `3` | Rotating 8-leaf key schedule ([ErgoForum #5372](https://www.ergoforum.org/t/5372) / [#5385](https://www.ergoforum.org/t/5385)): `pkSeed = leaf(a, 3, 1, 0)`, 8 leaves `leaf(a, 3, 0, 0..7)`. |
+| `4` | Reserved candidate slot for `SHRINCS` (SHA-256 reference composite `48 B` PK once upstream specification freezes; BIP 363, intentionally unfrozen while SL-only key format and specification PRs remain open). |
 | `5..15` | Reserved for future standardized core Ergo PQ schemes (require EIP assignment). |
 | `16..99` | Reserved for future standardized protocol/application schemes (require EIP assignment). |
-| `100..255` | Experimental / pre-standard application range (no cross-wallet compatibility implied without explicit authenticated `schemeParams`). |
+| `100..255` | Experimental / pre-standard application range (no cross-wallet compatibility implied without explicit authenticated `schemeParams`; experimental schemes MAY specialize `use'` semantics when documented in their scheme spec, e.g., experimental Scheme `101` separate-cold-seed Hybrid `SLH-DSA-SHA2-128s` uses `use = 0` on the hot seed and `use = 1` on an independent offline cold-escape seed). |
 
 Every standardized `schemeId` MUST freeze its hash function, byte width `n`, Winternitz parameter `w`, tree depth, tweak encoding, and signed message digest format. Altering any cryptographic parameter requires allocating a new `schemeId`.
 
@@ -164,10 +164,10 @@ referenceWotsCommit(secret, pkSeed, prefix):
 
 ### 7. Canonical Wallet Descriptor Envelope (`ergo-pq-descriptor/v1`)
 
-Seed-only recovery cannot reconstruct two pieces of non-secret vault state:
+Seed-only recovery may require additional non-secret vault information:
 
 1. Stateful vaults whose Merkle root is domain-separated by an on-chain `vaultNftId` cannot be scanned from `S` alone without knowing `vaultNftId`.
-2. Zero-fork `64 B` stub-tree vaults (`executeFromVar[SigmaProp](verifierVarId)`) do not publish their standalone verifier AST bytes on chain before first spend; losing those bytes freezes funds permanently.
+2. Zero-fork `64 B` stub-tree vaults (`executeFromVar[SigmaProp](verifierVarId)`) do not publish their standalone verifier AST bytes on chain before first spend; recovery requires the exact verifier AST or sufficient authenticated information to reconstruct it (Scheme `101` cold-only recovery requires authenticated public material beyond the cold mnemonic, such as a retained descriptor, a verified Public Recovery Card, or a previously disclosed, authenticated on-chain AST).
 
 Conforming wallets SHOULD export and import the following non-secret JSON envelope:
 
@@ -205,20 +205,23 @@ Conforming wallets SHOULD export and import the following non-secret JSON envelo
    - Enforce `highWaterLeafIndex` consistency with `stateful`: when `stateful = true`, `highWaterLeafIndex` MUST be an integer in `0 .. 2^31 - 1`; when `stateful = false`, `highWaterLeafIndex` MUST be `null`.
    - Enforce mutual exclusion across key-material fields: exactly one of `expectedMerkleRootHex`, `expectedCommitmentHex`, or `expectedPublicKeyHex` MUST be non-null (omitted unused key-material fields MAY be treated as `null` for v1 compatibility), together with exact per-scheme schema constraints:
      - Scheme `1`: `stateful = true`, 64-hex `expectedCommitmentHex`.
-     - Scheme `2`: `stateful = false`, `vaultNftId = null`, `highWaterLeafIndex = null`, 64-hex `expectedPublicKeyHex`.
+     - Scheme `2`: `stateful = false`, `vaultNftId = null`, `highWaterLeafIndex = null`, 64-hex `expectedPublicKeyHex`. When targeting Layer 0 zero-fork `64 B` stubs (`isStubWrapped = true`, `verifierVarId = 7`), descriptors SHOULD set `schemeParams.templateId = "ergo-slhdsa-pure-v1"`; future native Layer 2 (`ErgoTree v4`) inline descriptors (`isStubWrapped = false`) SHOULD set `schemeParams.templateId = "ergo-slhdsa-native-v1"`.
      - Scheme `3`: `stateful = true`, `index = 0`, `highWaterLeafIndex <= 8`, 64-hex `expectedMerkleRootHex`.
      - Experimental Scheme `100`: `stateful = true`, non-null 64-hex `vaultNftId`, non-empty plain `schemeParams` with string `vaultType` in `{"single-device-hash", "hybrid-escape", "multi-device-avl", "fixed-dao", "dynamic-dao", "bridge-guard", "inheritance", "eltoo"}`, string `tier` in `{"L1-128", "L3-192", "L5-256"}` with matching `32`/`48`/`64`-hex `expectedMerkleRootHex`, integer `treeDepth` in `1..16`, and `highWaterLeafIndex <= 2^treeDepth`.
      - Experimental Schemes `101..255`: non-empty plain `schemeParams`, plus key material matching either a `32`/`48`/`64`-hex `expectedMerkleRootHex`, a `64`-hex `expectedCommitmentHex`, or a `64`-hex `expectedPublicKeyHex`.
-   - For stub-wrapped descriptors (`isStubWrapped = true`), schema validation MUST verify integer `verifierVarId` in `0..126` (tightened to `4..126` by Rule 2 below), non-empty even-length hex `verifierAstBytesHex`, 64-hex `verifierAstHashHex`, and `blake2b256(verifierAstBytes) == verifierAstHashHex`. For non-stub descriptors (`isStubWrapped = false`), `verifierVarId`, `verifierAstBytesHex`, and `verifierAstHashHex` MUST all be explicitly `null`.
+   - For stub-wrapped descriptors (`isStubWrapped = true`), schema validation MUST verify integer `verifierVarId` in `0..126` (tightened to `4..126` for import/recovery and `4..124` for new funding by Rule 2 below), non-empty even-length hex `verifierAstBytesHex`, 64-hex `verifierAstHashHex`, and `blake2b256(verifierAstBytes) == verifierAstHashHex`. For non-stub descriptors (`isStubWrapped = false`), `verifierVarId`, `verifierAstBytesHex`, and `verifierAstHashHex` MUST all be explicitly `null`.
 2. **Independent Script-Hash and Stub Reconstruction (Mandatory Section 7 Authentication):**
    - Schema validation alone NEVER authorizes funding or import.
    - Before funding or importing an **inline** descriptor, the wallet MUST independently derive the fully parameterized `ErgoTree` for the intended scheme, parameters, and network, and verify `blake2b256(ergoTree) == expectedErgoTreeHashHex`.
-   - Before funding or importing a **stub-wrapped** descriptor (`isStubWrapped = true`), the wallet MUST require `verifierVarId` in `4..126` (reserving slots `0..3` for vault witnesses and `127` for statutory storage rent), verify `blake2b256(verifierAstBytes) == verifierAstHashHex`, deterministically reconstruct the `64 B` Sigma v6 (`treeVersion = 3`) stub ErgoTree (where `hex2(verifierVarId)` is the zero-padded 2-character lowercase hex byte, e.g., `07` for `7`):
+   - Wallets **MUST NOT** wrap Rule B PQ vaults in Ergo's 24-byte `Pay2SHAddress` (`ErgoAddress.scala` slices `blake2b256(getVar[Coll[Byte]](126).get)` to 192 bits, providing only `~2^64` BHT quantum collision security); wallets MUST use full `P2S` addresses (inline or 256-bit `64 B` stub).
+   - Before funding or importing a **stub-wrapped** descriptor (`isStubWrapped = true`), the wallet MUST require `verifierVarId` in `4..124` for **new funding** (default `7`; reserving `0..3` for vault witnesses, `125..126` for `Pay2SHAddress.scriptId` (`126`) and any future `v4` 64-bit storage-rent slot (`125` or `126`), and `127` for legacy statutory storage rent) while preserving `4..126` reconstruction for backwards-compatible **import/recovery** of already-issued descriptors (authenticated legacy `125..126` imports MUST withhold receiving-address display for new funding, reported by the reference library as `authenticated = true` with `displayAddressAllowed = false`), verify `blake2b256(verifierAstBytes) == verifierAstHashHex`, deterministically reconstruct the `64 B` Sigma v6 (`treeVersion = 3`) stub ErgoTree (where `hex2(verifierVarId)` is the zero-padded 2-character lowercase hex byte, e.g., `07` for `7`):
      ```text
      1b3e020e20 || verifierAstHashHex || 0100d801d601e3 || hex2(verifierVarId) || 0e95ede6720193cbe472017300d408 || hex2(verifierVarId) || d17301
      ```
      verify `blake2b256(stubErgoTree) == expectedErgoTreeHashHex`, and independently authenticate `verifierAstBytes` against the wallet's expected parameterized contract template.
    - When importing into a wallet holding `S`, the wallet SHOULD also re-derive the expected key material from `(S, account, index)` and reject any mismatch.
+   - **Pre-Activation `ErgoTree v4+` Gate and Scheme `2` Dual-Template Scanning:** Before displaying or funding any inline descriptor, wallets MUST reject any `ErgoTree` whose header version nibble (`treeBytes[0] & 0x07`) is `>= 4` (unactivated soft-fork version), any descriptor carrying a pre-activation native template label (`"ergo-slhdsa-native-v1"`, case-insensitive) across all schemes, and any hash-only inline Scheme `2` import whose `ErgoTree` header bytes cannot be inspected, until the corresponding soft fork is actually active on the selected network. When recovering a Scheme `2` account from mnemonic after a future Layer 2 activation, wallets SHOULD scan both Layer 0 (`ergo-slhdsa-pure-v1`) and Layer 2 (`ergo-slhdsa-native-v1`) templates for each derived public key so funds are not missed across the upgrade.
+   - **Non-Secret Output Hygiene:** Descriptors, public address-batch outputs, and wallet logs MUST NEVER expose secret derivation fields (`bip39SeedHex`, `leafHex`, `leafHexes`, `leaf`, `secretHex`, `vaultSeedHex`, `seed48Hex`, `skSeedHex`, `skPrfHex`).
    - For any singleton-anchored vault, deposit, or guard template, the wallet MUST verify total on-chain issuance supply of exactly `1` for `vaultNftId` from mint-transaction evidence, and require durable backup confirmation before displaying the receive address.
 3. **STOP-on-Rollback and Authenticated Signing Journal for Stateful Schemes:**
    - A backup descriptor plus on-chain counter cannot detect an unconfirmed signature previously released off-chain.
@@ -248,18 +251,22 @@ Rule B is 100% additive at the wallet/application layer. Existing EIP-3 (`m/44'/
 3. **Hardware wallet verification boundary:** While `ledger-secure-sdk` (`include/os_seed.h`) exposes `os_perso_derive_node_with_seed_key` / `os_derive_bip32_with_seed_no_throw` accepting `HDW_ED25519_SLIP10` with a custom seed key, physical on-device verification remains required to confirm Bolos app-manifest path-whitelisting policy for `429'` under `"ergo-pq/v1"`.
 4. **Mnemonic entropy boundary:** A 12-word mnemonic without an additional secret passphrase supplies 128 bits of entropy (idealized single-target Grover work on the order of `2^64`). High-value post-quantum migrations SHOULD consider a fresh 24-word (256-bit) mnemonic rather than reusing a weak or historically exposed 12-word seed.
 5. **Cross-network one-time key reuse hazard:** The Rule B path `pq/429'/account'/scheme'/use'/index'` is network-agnostic, and `"network"` in `ergo-pq-descriptor/v1` is metadata only. Schemes without on-chain `vaultNftId` or `networkPrefix` domain separation (such as Schemes `1` and `3`) derive identical one-time keys on Testnet and Mainnet. Wallets and users **MUST NOT** reuse a Mainnet mnemonic on Testnet for any stateful/one-time Rule B scheme.
+6. **Experimental Scheme `101` custody and cold-recovery boundary:** In the default Scheme `101` (`ergo-slhdsa-hybrid-v1`) layout, custody is "either seed" rather than 2-of-2: with the required public recovery material, either seed can authorize its respective spend mode (`S_hot` via Mode `0`, unless `classicalPk` is held on independent classical hardware that must also sign Mode `0`, and `S_cold` immediately via Mode `1` because v1 has no timelock). Because the `1,799 B` Hybrid AST commits public keys derived from `S_hot` and the escape key hash from `S_cold`, neither mnemonic alone can reconstruct the AST without the counterparty's public commitment; cold-only recovery in particular requires authenticated public material beyond the cold mnemonic (such as a retained descriptor, a verified Public Recovery Card, or a previously disclosed, authenticated on-chain AST via `recoverAstFromChain`; see [WALLET-INTEGRATION-SLHDSA.md](WALLET-INTEGRATION-SLHDSA.md) and [WALLET-QUICKSTART-CHECKLIST.md](WALLET-QUICKSTART-CHECKLIST.md)).
+7. **192-bit `Pay2SHAddress` prohibition:** Wallets **MUST NOT** wrap Rule B PQ vaults in Ergo's 24-byte `Pay2SHAddress`, which truncates `blake2b256(getVar[Coll[Byte]](126).get)` to 192 bits (`~2^64` BHT quantum collision bound vs. full 256-bit / `~2^85.3` BHT in `64 B` P2S stub vaults). Always use full `P2S` addresses (inline or `64 B` stub).
 
 ---
 
 ## Reference Implementations
 
-All reference artifacts are open source in [`a-shannon/ergo-quantum-vault`](https://github.com/a-shannon/ergo-quantum-vault) (submitted upstream as [`ergoplatform/eips#112`](https://github.com/ergoplatform/eips/pull/112), verified at commit [`6c4e5ba`](https://github.com/a-shannon/ergo-quantum-vault/tree/6c4e5ba)). Note: in the pinned reference library at `6c4e5ba`, the returned verification scope labels (`section-5-full-authenticated`, `section-5-stub-binding-only`, `section-5-rejected`) and JSON schema note refer to Section 5 of the repository's original draft layout, which corresponds directly to Section 7 of this EIP.
+All reference artifacts are open source in [`a-shannon/ergo-quantum-vault`](https://github.com/a-shannon/ergo-quantum-vault) (companion reference implementation for EIP-0055 proposal [`ergoplatform/eips#112`](https://github.com/ergoplatform/eips/pull/112)). Note: the returned verification scope labels (`section-5-full-authenticated`, `section-5-stub-binding-only`, `section-5-rejected`) retain Section 5 naming from the repository's original draft layout, which corresponds directly to Section 7 of this EIP, alongside explicit `authenticated`, `displayAddressAllowed`, and `coldSeedVerified` booleans.
 
-- **Scala / JVM:** `src/main/scala/ergo/quantum/RuleBKeyDerivation.scala` (`sbt --error "run export-rule-b-vectors"`)
-- **Zero-Dependency ESM + TypeScript Library (Rule B + Full Section 7 Import Verifier):** `scripts/ergo-pq-rule-b.mjs` and `scripts/ergo-pq-rule-b.d.ts`
-- **SDK Verification Test Suite:** `scripts/test-rule-b-sdk.mjs`
-- **Cross-Language CI Verifier:** `scripts/verify-rule-b-vectors.mjs`
-- **Machine-Readable Vector Pack:** `docs/rule-b-test-vectors.json`
+- **Master Architecture, Wallet Integration & Quickstart:** `docs/PQ-MIGRATION-ARCHITECTURE.md`, `docs/WALLET-INTEGRATION-SLHDSA.md`, and `docs/WALLET-QUICKSTART-CHECKLIST.md`
+- **Scala / JVM:** `src/main/scala/ergo/quantum/RuleBKeyDerivation.scala` (`sbt --error "run export-rule-b-vectors"`) and `src/main/scala/ergo/quantum/SlhDsaSpendVectors.scala`
+- **Zero-Dependency ESM + TypeScript Library (Rule B + Full Section 7 Import Verifier & Scheme 101 Recovery Helpers):** `scripts/ergo-pq-rule-b.mjs`, `scripts/ergo-pq-rule-b.d.ts`, and `scripts/ergo-pq-rule-b.d.mts`
+- **Zero-Dependency Pure-JS `SLH-DSA-SHA2-128s` Wallet Signer & Tx Builder SDK:** `scripts/ergo-pq-slhdsa-wallet.mjs`, `scripts/ergo-pq-slhdsa-wallet.d.ts`, `scripts/ergo-pq-slhdsa-wallet.d.mts`, and `scripts/verify-slhdsa-wallet-sdk.mjs`
+- **Browser Pure-JS HD Engine & CLI Demo:** `docs/ergo-pq-rule-b-hd.js` and `scripts/demo-rule-b-hd-slhdsa.mjs`
+- **SDK Verification Test Suites:** `scripts/test-rule-b-sdk.mjs` (`126` automated negative checks across Schemes `1, 2, 3, 100, 101`, `9/9` classical Ergo derivation vectors, `10/10` browser HD parity, and Scheme `101` public recovery-card / chain-recovery helpers) and `scripts/verify-rule-b-vectors.mjs`
+- **Machine-Readable Vector Packs:** `docs/rule-b-test-vectors.json` and `docs/slhdsa-spend-vectors-v1.json`
 
 ---
 

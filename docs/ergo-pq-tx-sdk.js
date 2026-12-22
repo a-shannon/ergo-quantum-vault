@@ -260,7 +260,7 @@
 
   /**
    * Derive a 64 B Hash-Pinned `executeFromVar[SigmaProp](7)` Stub-Tree vault + backup descriptor JSON.
-   * Owners MUST back up and hash-verify `verifierAstHex` before funding; losing it freezes the box.
+   * Owners MUST back up and hash-verify `verifierAstHex` before funding; recovery requires the exact AST or sufficient authenticated information to reconstruct it.
    */
   function deriveStubVault(templateId, vaultNftHex) {
     const pq = getPq();
@@ -276,7 +276,7 @@
     const stubErgoTreeHashHex = pq.toHex(pq.blake2b256(pq.fromHex(stubErgoTreeHex)));
     return {
       format: "ergo-pq-stub-descriptor-v1",
-      warning: "MANDATORY BACKUP: The 64 B Stub-Tree commits only to Blake2b256(verifierAstHex). Back up and verify this descriptor before funding; losing verifierAstHex freezes the box.",
+      warning: "MANDATORY BACKUP: The 64 B Stub-Tree commits only to Blake2b256(verifierAstHex). Back up and verify this descriptor before funding; recovery requires the exact AST or sufficient authenticated information to reconstruct it.",
       templateVersion: TEMPLATE_VERSION,
       templateId: tpl.id,
       tierName: tpl.tierName,

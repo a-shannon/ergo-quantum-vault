@@ -44,12 +44,14 @@ import java.util.Arrays
   *         Once Mode `1` reveals `escapePqPk` on chain, sweep all remaining UTXOs at that address.
   *       * **H3 Threat Model (either-seed spend authority):** the dual signature of Mode `0` is a
   *         single-primitive CRYPTOGRAPHIC defense (a break of ECDLP alone, or of SLH-DSA alone, does not
-  *         authorize Mode `0`). It is NOT a two-device PHYSICAL defense by itself: a thief holding
+  *         authorize Mode `0`). It is NOT a two-device PHYSICAL defense by itself: with the required
+  *         public recovery material (the counterparty's public commitment / AST), a thief holding
   *         `S_hot` (which derives both `classicalPk` and `primaryPqPk` in the default layout) can spend
-  *         through Mode `0`, and a thief holding `S_cold` alone can spend immediately through Mode `1`
-  *         (no timelock). Spend authority is therefore "either seed". Wallets SHOULD keep `classicalPk`
-  *         on separate hardware (for example a Ledger EIP-3 key that never shares a device with the
-  *         `primaryPqPk` signer) and protect `S_cold` with a BIP39 passphrase or SLIP-39 shares.
+  *         through Mode `0` (unless `classicalPk` is held on separate hardware), and a thief holding
+  *         `S_cold` can spend immediately through Mode `1` (no timelock). Spend authority is therefore
+  *         "either seed". Wallets SHOULD keep `classicalPk` on separate hardware (for example a Ledger
+  *         EIP-3 key that never shares a device with the `primaryPqPk` signer) and protect `S_cold` with
+  *         a BIP39 passphrase or SLIP-39 shares.
   *         A future v2 template may add a timelocked or announce-then-cancel escape (Mode `1` usable only
   *         after a public delay during which a Mode `0` spend cancels it); this v1 template has none.
   *       * **Recovery dependency:** the cold mnemonic alone cannot rebuild this AST (it also commits
@@ -475,9 +477,22 @@ object StatelessSlhDsaVaults {
   /**
     * Zero-compiler deterministic reconstruction of the exact 64 B EIP-0055 Section 7 Rule 2
     * stub ErgoTree (`treeVersion = 3`) wrapping a standalone verifier AST.
+    * Enforces `verifierVarId` in `4..124` for new funding; pass `allowLegacyVerifierVarId = true`
+    * only when reconstructing legacy `125..126` descriptors during import/recovery.
     */
-  def buildStubTreeForAst(verifierAstBytes: Array[Byte], verifierVarId: Int = VerifierVarId.toInt): (ErgoTree, Array[Byte], Array[Byte]) = {
-    require(verifierVarId >= 4 && verifierVarId <= 126, s"verifierVarId must be in 4..126, got $verifierVarId")
+  def buildStubTreeForAst(
+      verifierAstBytes: Array[Byte],
+      verifierVarId: Int = VerifierVarId.toInt,
+      allowLegacyVerifierVarId: Boolean = false
+  ): (ErgoTree, Array[Byte], Array[Byte]) = {
+    val maxVarId = if (allowLegacyVerifierVarId) 126 else 124
+    require(
+      verifierVarId >= 4 && verifierVarId <= maxVarId,
+      if (allowLegacyVerifierVarId)
+        s"verifierVarId must be in 4..126 for legacy stub reconstruction, got $verifierVarId"
+      else
+        s"verifierVarId must be in 4..124 for new funding (pass allowLegacyVerifierVarId = true for legacy 125..126 recovery), got $verifierVarId"
+    )
     val astHash = Blake2b256.hash(verifierAstBytes)
     val varByte = verifierVarId.toByte
     val stubBytes = new Array[Byte](64)

@@ -1241,7 +1241,7 @@
           element("div", "", "", element("strong", "", "", `Derived ${prof.label}:`), ` XMSS Root (${regLabel}): `, element("code", "", "color:var(--green);", `${rootHex}`), ` (${prof.maxLeaves} keys | nextLeafIndex=${leafIdx})`),
           element("div", "", "margin-top:4px;", "Testnet 94-char P2S: ", element("code", "", "color:var(--blue);", `${stub.testnetP2s}`), ` (${stub.testnetP2s.length} chars)`),
           element("div", "", "margin-top:4px;", "Mainnet 94-char P2S: ", element("code", "", "color:var(--green);", `${stub.mainnetP2s}`), " | AST Hash (var 7): ", element("code", "", "color:var(--muted);", `${stub.verifierHashHex.slice(0, 24)}...`), ` (${stub.verifierAstByteLength} B)`),
-          element("div", "", "margin-top:4px;color:var(--amber);", element("b", "", "", "Mandatory Backup Rule:"), ` Click "Export & Verify 64 B Stub Descriptor JSON" before funding; losing the ${stub.verifierAstByteLength} B verifier AST freezes the box.`)
+          element("div", "", "margin-top:4px;color:var(--amber);", element("b", "", "", "Mandatory Backup Rule:"), ` Click "Export & Verify 64 B Stub Descriptor JSON" before funding; recovery requires the exact ${stub.verifierAstByteLength} B verifier AST or sufficient authenticated information to reconstruct it.`)
         );
         } else {
           el.replaceChildren(

@@ -70,7 +70,8 @@ const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvw
 
 // Sigma v6 (`treeVersion = 3`, size bit + constant segregation) 64-byte
 // `stubHashPinnedVaultScript(verifierVarId)` template bytes around the 32-byte
-// `verifierScriptHash` constant and the two 1-byte `verifierVarId` operands (`4..126`).
+// `verifierScriptHash` constant and the two 1-byte `verifierVarId` operands
+// (`4..124` for new funding; `125..126` accepted only for legacy descriptor recovery).
 const STUB_V6_PREFIX_HEX = "1b3e020e20";
 const STUB_V6_MID_A_HEX = "0100d801d601e3";
 const STUB_V6_MID_B_HEX = "0e95ede6720193cbe472017300d408";
@@ -203,15 +204,37 @@ export function encodeP2SAddress(ergoTreeHex, network = "mainnet") {
 
 /**
  * Deterministically reconstruct the exact 64-byte Sigma v6 (`treeVersion = 3`)
- * `stubHashPinnedVaultScript(verifierVarId)` ErgoTree bytes for any `verifierVarId`
- * in `4..126` and 32-byte `verifierAstHashHex`.
+ * `stubHashPinnedVaultScript(verifierVarId)` ErgoTree bytes for a 32-byte `verifierAstHashHex`.
+ * Enforces `verifierVarId` in `4..124` for new funding (reserving `0..3` for vault witnesses,
+ * `125..126` for `Pay2SHAddress.scriptId` (`126`) and any future `v4` 64-bit storage-rent slot
+ * (`125` or `126`), and `127` for legacy statutory storage rent). Pass `{ allowLegacyVerifierVarId: true }` only
+ * when reconstructing legacy `125..126` descriptors issued before the `4..124` new-funding
+ * restriction during import/recovery.
  */
-export function buildStubErgoTreeHex(verifierAstHashHex, verifierVarId = 7) {
+export function buildStubErgoTreeHex(verifierAstHashHex, verifierVarId = 7, options = {}) {
   if (!isHexOfLengths(verifierAstHashHex, [64])) {
     throw new Error("verifierAstHashHex must be 64-char hex (32 bytes)");
   }
-  if (!Number.isInteger(verifierVarId) || verifierVarId < 4 || verifierVarId > 126) {
-    throw new Error(`verifierVarId must be an integer in 4..126, got ${verifierVarId}`);
+  if (!isPlainObject(options) || hasUnsafeKeys(options)) {
+    throw new Error("options must be a plain object without unsafe keys");
+  }
+  for (const key of Object.keys(options)) {
+    if (key !== "allowLegacyVerifierVarId") {
+      throw new Error(`Unrecognized buildStubErgoTreeHex option key: ${key}`);
+    }
+  }
+  const hasAllowLegacy = Object.hasOwn(options, "allowLegacyVerifierVarId");
+  if (hasAllowLegacy && typeof options.allowLegacyVerifierVarId !== "boolean") {
+    throw new Error("options.allowLegacyVerifierVarId must be a boolean");
+  }
+  const allowLegacy = hasAllowLegacy && options.allowLegacyVerifierVarId === true;
+  const maxVarId = allowLegacy ? 126 : 124;
+  if (!Number.isInteger(verifierVarId) || verifierVarId < 4 || verifierVarId > maxVarId) {
+    throw new Error(
+      allowLegacy
+        ? `verifierVarId must be an integer in 4..126 for legacy stub reconstruction, got ${verifierVarId}`
+        : `verifierVarId must be an integer in 4..124 for new funding (pass { allowLegacyVerifierVarId: true } to reconstruct legacy 125..126 descriptors), got ${verifierVarId}`
+    );
   }
   const varHex = verifierVarId.toString(16).padStart(2, "0");
   return (
@@ -898,7 +921,11 @@ export function validateDescriptorSchemaV1(d) {
  *        with `ergo-slhdsa-hybrid-v1` and `verifierVarId === 7`.
  *      - If `options.expectedNetwork` is provided, rejects any network mismatch.
  *   2. For stub-wrapped vaults (`isStubWrapped === true`):
- *        - Requires `verifierVarId` in `4..126` (canonical stub-tree range reserving 0..3 & 127).
+ *        - Requires `verifierVarId` in `4..126` for import/recovery (reserving `0..3` for vault
+ *          witnesses and `127` for statutory storage rent); legacy `125..126` stubs authenticate
+ *          for recovery (`authenticated = true`) with `displayAddressAllowed = false` because
+ *          new funding is restricted to `4..124` (reserving `125..126` for `Pay2SHAddress.scriptId`
+ *          (`126`) and any future `v4` 64-bit storage-rent slot (`125` or `126`)).
  *        - Recomputes `blake2b256(verifierAstBytes)` == `verifierAstHashHex`, verifies exact
  *          frozen-template AST reconstruction for Scheme 2 (`ergo-slhdsa-pure-v1`) and
  *          Scheme 101 (`ergo-slhdsa-hybrid-v1`), reconstructs the 64-byte Sigma v6 stub
@@ -1077,7 +1104,9 @@ export function verifyDescriptorImportV1(d, options = {}) {
       callerAuthenticated = true;
     }
 
-    stubErgoTreeHex = buildStubErgoTreeHex(actualAstHash, d.verifierVarId);
+    stubErgoTreeHex = buildStubErgoTreeHex(actualAstHash, d.verifierVarId, {
+      allowLegacyVerifierVarId: true,
+    });
     const stubTreeHash = pq.toHex(pq.blake2b256(fromHexStrict(stubErgoTreeHex, "stubErgoTreeHex")));
     if (stubTreeHash !== expectedTreeHashLower) {
       return fail(`Reconstructed 64 B stub ErgoTree hash ${stubTreeHash} != expectedErgoTreeHashHex ${expectedTreeHashLower}`);
@@ -1261,11 +1290,12 @@ export function verifyDescriptorImportV1(d, options = {}) {
     }
   }
 
+  const legacyStubSlot = d.isStubWrapped === true && d.verifierVarId > 124;
   const authenticated = scope === "section-5-full-authenticated";
   return {
     ok: true,
     authenticated,
-    displayAddressAllowed: authenticated,
+    displayAddressAllowed: authenticated && !legacyStubSlot,
     scope,
     network: d.network,
     schemeId: d.schemeId,

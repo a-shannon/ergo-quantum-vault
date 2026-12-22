@@ -554,8 +554,11 @@
   }
 
   function buildStubErgoTreeHex(verifierAstHashHex, verifierVarId = 7) {
-    if (!Number.isInteger(verifierVarId) || verifierVarId < 4 || verifierVarId > 126) {
-      throw new Error(`Invalid verifierVarId: ${verifierVarId}`);
+    if (typeof verifierAstHashHex !== "string" || !/^[0-9a-fA-F]{64}$/.test(verifierAstHashHex)) {
+      throw new Error("verifierAstHashHex must be 64 hex characters (32 bytes)");
+    }
+    if (!Number.isInteger(verifierVarId) || verifierVarId < 4 || verifierVarId > 124) {
+      throw new Error(`Invalid verifierVarId (must be 4..124 for new funding): ${verifierVarId}`);
     }
     const varHex = verifierVarId.toString(16).padStart(2, "0");
     return (

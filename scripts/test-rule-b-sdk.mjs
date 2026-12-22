@@ -109,12 +109,21 @@ async function main() {
   assert.equal(reconstructedP2s, stubDerived.mainnetP2s, "94-char Mainnet P2S address mismatch");
   assert.equal(encodeP2SAddress(reconstructedStubHex, "testnet"), stubDerived.testnetP2s, "Testnet P2S address mismatch");
 
-  // Also verify buildStubErgoTreeHex produces valid 64 B trees for varId = 4, 42, 126
-  for (const varId of [4, 7, 42, 126]) {
+  // Also verify buildStubErgoTreeHex produces valid 64 B trees for new-funding varId = 4, 7, 42, 124
+  // and reconstructs legacy varId = 125, 126 ONLY when { allowLegacyVerifierVarId: true } is explicitly passed
+  for (const varId of [4, 7, 42, 124]) {
     const h = buildStubErgoTreeHex(stubDerived.verifierHashHex, varId);
     assert.equal(h.length, 128);
     assert.equal(h.slice(0, 10), "1b3e020e20");
     const vHex = varId.toString(16).padStart(2, "0");
+    assert.equal(h.slice(88, 90), vHex);
+    assert.equal(h.slice(120, 122), vHex);
+  }
+  for (const legacyVarId of [125, 126]) {
+    const h = buildStubErgoTreeHex(stubDerived.verifierHashHex, legacyVarId, { allowLegacyVerifierVarId: true });
+    assert.equal(h.length, 128);
+    assert.equal(h.slice(0, 10), "1b3e020e20");
+    const vHex = legacyVarId.toString(16).padStart(2, "0");
     assert.equal(h.slice(88, 90), vHex);
     assert.equal(h.slice(120, 122), vHex);
   }
@@ -576,6 +585,82 @@ async function main() {
   expectThrows(() => browserHd.expand(brRoot.key, "", 32), "browserHd expand empty label");
   expectThrows(() => browserHd.expand(brRoot.key, "bad\nlabel", 32), "browserHd expand control char");
   expectThrows(() => browserHd.buildStatelessSlhDsaPureAstHex("aa".repeat(16), "mainnet"), "browserHd short primaryPqPkHex");
+  // EIP-0055 Section 7 Rule 2 new-funding (4..124) vs legacy-recovery (125..126) stub verifierVarId boundary
+  assert.equal(
+    browserHd.buildStubErgoTreeHex(stubDerived.verifierHashHex, 124),
+    buildStubErgoTreeHex(stubDerived.verifierHashHex, 124)
+  );
+  expectThrows(() => buildStubErgoTreeHex(stubDerived.verifierHashHex, 125), "default new-funding stub rejects verifierVarId=125");
+  expectThrows(() => buildStubErgoTreeHex(stubDerived.verifierHashHex, 126), "default new-funding stub rejects verifierVarId=126");
+  expectThrows(() => buildStubErgoTreeHex(stubDerived.verifierHashHex, 3, { allowLegacyVerifierVarId: true }), "legacy stub recovery still rejects witness slot 3");
+  expectThrows(() => buildStubErgoTreeHex(stubDerived.verifierHashHex, 127, { allowLegacyVerifierVarId: true }), "legacy stub recovery still rejects rent slot 127");
+  expectThrows(() => buildStubErgoTreeHex(stubDerived.verifierHashHex, 7, []), "buildStubErgoTreeHex rejects non-plain options");
+  expectThrows(() => buildStubErgoTreeHex(stubDerived.verifierHashHex, 7, { unknownOpt: true }), "buildStubErgoTreeHex rejects unknown option key");
+  expectThrows(() => buildStubErgoTreeHex(stubDerived.verifierHashHex, 7, { allowLegacyVerifierVarId: "yes" }), "buildStubErgoTreeHex rejects non-boolean allowLegacyVerifierVarId");
+  Object.defineProperty(Object.prototype, "allowLegacyVerifierVarId", {
+    value: true,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    expectThrows(
+      () => buildStubErgoTreeHex(stubDerived.verifierHashHex, 125, {}),
+      "buildStubErgoTreeHex ignores inherited Object.prototype.allowLegacyVerifierVarId"
+    );
+  } finally {
+    delete Object.prototype.allowLegacyVerifierVarId;
+  }
+  expectThrows(() => browserHd.buildStubErgoTreeHex(stubDerived.verifierHashHex, 125), "browserHd rejects new-funding verifierVarId=125");
+  expectThrows(() => browserHd.buildStubErgoTreeHex(stubDerived.verifierHashHex, 126), "browserHd rejects new-funding verifierVarId=126");
+  expectThrows(() => browserHd.buildStubErgoTreeHex(stubDerived.verifierHashHex, 127), "browserHd rejects storage-rent verifierVarId=127");
+  expectThrows(() => browserHd.buildStubErgoTreeHex(stubDerived.verifierHashHex, 3), "browserHd rejects witness verifierVarId=3");
+  expectThrows(() => browserHd.buildStubErgoTreeHex("aa".repeat(31), 124), "browserHd rejects 31-byte verifierAstHashHex");
+  expectThrows(() => browserHd.buildStubErgoTreeHex("aa".repeat(33), 124), "browserHd rejects 33-byte verifierAstHashHex");
+  expectThrows(() => browserHd.buildStubErgoTreeHex("zz".repeat(32), 124), "browserHd rejects non-hex verifierAstHashHex");
+
+  // Funding-vs.-recovery descriptor import parity at verifierVarId = 124 (funding allowed) vs. 125/126 (recovery-only)
+  const stub124Hex = buildStubErgoTreeHex(stubDerived.verifierHashHex, 124);
+  const stub124Desc = {
+    ...stubDesc,
+    verifierVarId: 124,
+    expectedErgoTreeHashHex: pq.toHex(pq.blake2b256(fromHexStrict(stub124Hex))),
+  };
+  const stub124Auth = verifyDescriptorImportV1(stub124Desc, {
+    expectedVerifierAstBytesHex: stubDerived.verifierAstHex,
+    seed64: seed1,
+  });
+  assert.equal(stub124Auth.ok, true, stub124Auth.reason);
+  assert.equal(stub124Auth.authenticated, true);
+  assert.equal(stub124Auth.displayAddressAllowed, true);
+  assert.equal(stub124Auth.p2sAddress, encodeP2SAddress(stub124Hex, "mainnet"));
+
+  for (const legacyVarId of [125, 126]) {
+    const legacyStubHex = buildStubErgoTreeHex(stubDerived.verifierHashHex, legacyVarId, {
+      allowLegacyVerifierVarId: true,
+    });
+    const legacyDesc = {
+      ...stubDesc,
+      verifierVarId: legacyVarId,
+      expectedErgoTreeHashHex: pq.toHex(pq.blake2b256(fromHexStrict(legacyStubHex))),
+    };
+    assert.equal(validateDescriptorSchemaV1(legacyDesc).ok, true, `Rule 1 schema must retain legacy varId=${legacyVarId}`);
+    const legacyAuth = verifyDescriptorImportV1(legacyDesc, {
+      expectedVerifierAstBytesHex: stubDerived.verifierAstHex,
+      seed64: seed1,
+    });
+    assert.equal(legacyAuth.ok, true, legacyAuth.reason);
+    assert.equal(legacyAuth.scope, "section-5-full-authenticated");
+    assert.equal(legacyAuth.authenticated, true, `Legacy varId=${legacyVarId} must authenticate for recovery`);
+    assert.equal(legacyAuth.displayAddressAllowed, false, `Legacy varId=${legacyVarId} must forbid display for new funding`);
+    assert.equal(legacyAuth.p2sAddress, encodeP2SAddress(legacyStubHex, "mainnet"));
+    assert.equal(legacyAuth.stubErgoTreeHex, legacyStubHex);
+
+    const legacyUnauth = verifyDescriptorImportV1(legacyDesc, {});
+    assert.equal(legacyUnauth.ok, true, legacyUnauth.reason);
+    assert.equal(legacyUnauth.scope, "section-5-stub-binding-only");
+    assert.equal(legacyUnauth.authenticated, false);
+    assert.equal(legacyUnauth.displayAddressAllowed, false);
+  }
   // 9c. Exact pinned ergo-6.0.8.jar Pure Scheme 2 mainnet & testnet stub/P2S parity
   const brSeed1 = browserHd.bip39Seed(set1.mnemonic, set1.passphrase);
   for (const net of ["mainnet", "testnet"]) {

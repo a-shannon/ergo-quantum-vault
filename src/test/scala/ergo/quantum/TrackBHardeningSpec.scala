@@ -53,11 +53,20 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
     }
 
   test("Compiled 64-byte wrappers preserve both context variable references") {
-    for (id <- Seq(4, 7, 42, 126)) {
+    for (id <- Seq(4, 7, 42, 124)) {
       val hex = f"$id%02x"
       val expected = "1b3e020e20" + Base16.encode(nft) + "0100d801d601e3" + hex +
         "0e95ede6720193cbe472017300d408" + hex + "d17301"
       assert(Base16.encode(compileV6(stubHashPinnedVaultScript(id), stubHashPinnedEnv(nft))._2) == expected)
+    }
+    for (legacyId <- Seq(125, 126)) {
+      intercept[IllegalArgumentException](stubHashPinnedVaultScript(legacyId))
+      val hex = f"$legacyId%02x"
+      val expected = "1b3e020e20" + Base16.encode(nft) + "0100d801d601e3" + hex +
+        "0e95ede6720193cbe472017300d408" + hex + "d17301"
+      assert(
+        Base16.encode(compileV6(stubHashPinnedVaultScript(legacyId, allowLegacyVerifierVarId = true), stubHashPinnedEnv(nft))._2) == expected
+      )
     }
   }
 

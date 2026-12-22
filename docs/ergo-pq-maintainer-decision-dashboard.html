@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Ergo Post-Quantum Migration: Interactive Maintainer Decision Dashboard (P1-P6)</title>
 <style>
 :root {
@@ -1210,7 +1211,7 @@ table.data-table tr.row-highlight td {
           <span class="preset-name">Zero-Fork Only (Deploy Today on v6.0.8)</span>
           <span class="badge badge-zero">Zero Fork</span>
         </div>
-        <div class="preset-desc">Zero consensus changes: full Layer 0 + Wave 5/6 135 B 3-leaf SHRINCS-v2 (367 W_1shot-C / 316 FORS+C / 100-101 FIPS 205), PQ-Singleton-C DeFi (310 B AMM, &lt;= 384 B cap), Mode J3 privacy, and &lt;= 857 B rent packing.</div>
+        <div class="preset-desc">Zero consensus changes: Layer 0 EIP-0055 Scheme 2 Pure SLH-DSA (64 B stub) + Wave 5 138 B 2-leaf P2MR Zero-Copy SHRINCS (367 W_1shot-C / 350 W_Kshot-C / 89-90 Leaf 1 FIPS 205), W_v2-C consolidation, Mode J3 privacy, and &lt;= 857 B rent packing.</div>
       </button>
       <button type="button" class="preset-btn" data-preset="fullhardening">
         <div class="preset-btn-top">
@@ -2330,7 +2331,7 @@ table.data-table tr.row-highlight td {
           ? "Leaf 1 FIPS 205, Zero-Copy WOTS+C, W_Kshot-C, W_v2-C" + j3AuditItem + ", Split-R*"
           : "Layer 0 Pure FIPS 205 SLH-DSA-SHA2-128s" + j3AuditItem);
       var p1TestnetScope = state.P1 === "w6" ? "Wave 5/6 contracts" : (state.P1 === "w5" ? "Wave 5 contracts" : "Layer 0 Pure SLH-DSA contracts");
-      actions.push("Advance EIP-0055 Rule B (ergoplatform/eips#112, head df15d9f) to merge with \"ergo-pq/v1\"; commission and close external zero-fork audit (" + p1AuditScope + ").");
+      actions.push("Advance EIP-0055 Rule B (ergoplatform/eips#112) to merge with \"ergo-pq/v1\"; commission and close external zero-fork audit (" + p1AuditScope + ").");
       actions.push("Run physical Ledger Bolos \"ergo-pq/v1\" smoke test and live testnet replay of " + p1TestnetScope + " (optional small mainnet micro-PoC; Kit 03) before any mainnet custody release.");
     }
     if (state.P2 === "var126") {

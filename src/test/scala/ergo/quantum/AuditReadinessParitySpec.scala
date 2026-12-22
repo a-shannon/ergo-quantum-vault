@@ -32,7 +32,7 @@ import scala.sys.process._
   *   3. Pure-JS 64-leaf (`depth = 6`) WOTS+ non-zero leaf `#37` spend verified by Scala `SigmaPropVerifier`.
   *   4. Pure-JS Hybrid Escape Vault instant PQ Emergency Veto from armed `state = 1` (`0 B` Schnorr)
   *      plus mature-box signing guard (`age >= 787,400` refused by default in both Hash and Hybrid builders).
-  *   5. WebCrypto `AES-256-GCM` + `PBKDF2-SHA256` (200,000 iterations) encrypted keystore round-trip,
+  *   5. WebCrypto `AES-256-GCM` + `PBKDF2-SHA256` (310,000 iterations) encrypted keystore round-trip,
   *      wrong-passphrase rejection, AAD/root/ErgoTree-hash tamper rejection, and strict `(tier, depth)` validation.
   *   6. Pure-JS `buildDepositMergeTx` sweeping 2 `DEPOSIT_BOX_L5` boxes (+8 ERG, canonical 0.001 ERG fee)
   *      into `HASH_L5_D4` verified end-to-end by Scala `SigmaPropVerifier`.
@@ -581,7 +581,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     info(s"[JS HYBRID TERMINAL PQ ESCAPE <-> SCALA 6.0.3] ok=true | cost=$costTerm | proof=0B")
   }
 
-  test("5. WebCrypto AES-256-GCM + PBKDF2-SHA256 (200k iter) Keystore round-trip, ErgoTree-hash AAD tamper rejection & strict (tier, depth) guards") {
+  test("5. WebCrypto AES-256-GCM + PBKDF2-SHA256 (310k iter) Keystore round-trip, ErgoTree-hash AAD tamper rejection & strict (tier, depth) guards") {
     val seedHex = Base16.encode(WotsPlus.randomBytes(32, 9101L))
     val nftHex  = Base16.encode(WotsPlus.randomBytes(32, 9102L))
     val res = runNode(s"""
@@ -605,14 +605,28 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         vaultNftHex: "$nftHex"
       }, "quantum-audit-passphrase-2026"), /No compiled browser template/i);
 
-      // Low PBKDF2 iteration count (< 100,000) MUST fail closed!
+      // Low PBKDF2 iteration count (< 310,000) MUST fail closed for newly encrypted keystores!
       await assert.rejects(() => sdk.encryptKeystoreV1({
         templateId: "HASH_L5_D6",
         tierName: "L5-256",
         treeDepth: 6,
         masterSeedHex: "$seedHex",
         vaultNftHex: "$nftHex"
-      }, "quantum-audit-passphrase-2026", { iterations: 1 }), /iterations must be >= 100,000/i);
+      }, "quantum-audit-passphrase-2026", { iterations: 1 }), /iterations must be >= 310,000/i);
+
+      await assert.rejects(() => sdk.encryptKeystoreV1({
+        templateId: "HASH_L5_D6",
+        tierName: "L5-256",
+        treeDepth: 6,
+        masterSeedHex: "$seedHex",
+        vaultNftHex: "$nftHex"
+      }, "quantum-audit-passphrase-2026", { iterations: 200000 }), /iterations must be >= 310,000/i);
+
+      // Passing a Scala CLI v2 keystore envelope to browser decryptKeystoreV1 MUST emit a clear cross-format error
+      await assert.rejects(
+        () => sdk.decryptKeystoreV1({ version: 2, cipher: "AES-256-GCM" }, "quantum-audit-passphrase-2026"),
+        /Scala CLI EncryptedXmssKeystore v2/i
+      );
 
       const env = await sdk.encryptKeystoreV1({
         templateId: "HASH_L5_D6",
@@ -625,7 +639,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
 
       assert.equal(env.format, "ergo-pq-keystore-v1");
       assert.equal(env.templateVersion, "v2-hardened");
-      assert.equal(env.kdf.iterations, 200000);
+      assert.equal(env.kdf.iterations, 310000);
       assert.equal(env.maxLeaves, 64);
       assert.equal(env.nextLeafIndex, 5);
       assert.ok(env.warning.includes("STOP and refuse to sign if on-chain R4"));
@@ -845,7 +859,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       const env = await sdk.encryptKeystoreV1({
         templateId: "STUB_HASH_L5_D4", tierName: "L5-256", treeDepth: 4,
         masterSeedHex: "$seedHex", vaultNftHex: "$nftHex", nextLeafIndex: 0
-      }, "stub-keystore-pass-2026", { iterations: 100_000 });
+      }, "stub-keystore-pass-2026", { iterations: 310_000 });
       const dec = await sdk.decryptKeystoreV1(env, "stub-keystore-pass-2026");
       assert.equal(dec.verifierAstHex, desc.verifierAstHex);
       assert.equal(dec.vaultErgoTreeHex, desc.stubErgoTreeHex);

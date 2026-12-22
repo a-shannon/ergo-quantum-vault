@@ -179,15 +179,23 @@
     return base58Encode(concatBytes(body, checksum));
   }
 
+  function requireKnownNetworkPrefix(network) {
+    if (network === "mainnet") return 0x00;
+    if (network === "testnet") return 0x10;
+    throw new Error(`Unsupported Ergo network '${String(network)}' (expected 'mainnet' or 'testnet')`);
+  }
+
   function encodeP2S(ergoTreeHex, network = "testnet") {
-    const netPrefix = network === "mainnet" ? 0x00 : 0x10;
-    return encodeAddress(netPrefix + 0x03, fromHex(ergoTreeHex));
+    const netPrefix = requireKnownNetworkPrefix(network);
+    const tree = fromHex(ergoTreeHex);
+    if (tree.length === 0) throw new Error("ergoTreeHex must be non-empty");
+    return encodeAddress(netPrefix + 0x03, tree);
   }
 
   function encodeP2PK(pubKeyHex33, network = "testnet") {
     const pk = fromHex(pubKeyHex33);
     if (pk.length !== 33) throw new Error("Compressed secp256k1 pubKey must be 33 bytes");
-    const netPrefix = network === "mainnet" ? 0x00 : 0x10;
+    const netPrefix = requireKnownNetworkPrefix(network);
     return encodeAddress(netPrefix + 0x01, pk);
   }
 

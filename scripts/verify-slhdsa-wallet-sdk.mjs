@@ -1302,7 +1302,7 @@ function main() {
     "0100", "0101", // SBoolean
     "0200", "02ff", // SByte
     "0300", "03ffff03", // SShort (ZigZag VLQ, min value)
-    "0402", "04ffffffff0f", // SInt
+    "0402", "04ffffffff07", "04feffffff07", "0480808080f8ffffffff01", "048080c994fdffffffff01", "04feffffffffffffffff01", "04ffffffffffffffffff01", // SInt (JVM Scorex sign-extended 64-bit ZigZag VLQ)
     "0504", "05ffffffffffffffffff01", // SLong (10-byte VLQ)
     "060101", "06020080", "0620" + "7f" + "ff".repeat(31), // SBigInt (minimal two's complement, <= 32 B)
     "07" + pk33, "07" + identity33, // SGroupElement
@@ -1356,6 +1356,8 @@ function main() {
     ["0480", /truncated SInt ZigZag VLQ/],
     ["0102", /non-canonical SBoolean/],
     ["048000", /non-canonical VLQ/],
+    ["04ffffffff0f", /SInt ZigZag VLQ out of range/],
+    ["048080c9940d", /SInt ZigZag VLQ out of range/],
     ["04ffffffff1f", /SInt ZigZag VLQ out of range/],
     ["03808004", /SShort ZigZag VLQ out of range/],
     ["0600", /SBigInt length 0 outside 1\.\.32/],
@@ -1621,10 +1623,74 @@ function main() {
     () => buildStatelessSlhDsaHybridEscapeTx({ escapeColdSeed48: hybEscMat.seed48Hex, classicalPkHex, primaryPqPkHex: hybPrimMat.publicKeyHex, escapeKeyCustody: "separate-cold-seed", height: H, vaultInputs: [jsHyb0], outputs: underOuts, allowExternalFunding: "true", deterministic: true }),
     /HybridMode1: allowExternalFunding must be a boolean/
   );
-  // Without the opt-in the exact-conservation rule is unchanged; with it, added value and exact value both build
+  // Without externalInputs, allowExternalFunding with outputs > vaultInputs is rejected (otherwise appending
+  // an external input after signing breaks the SLH-DSA txDigest); with explicit externalInputs bound before
+  // signing, exact conservation holds and the verifier validates the combined inputs cleanly!
   assert.throws(() => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts }), /ERG conservation mismatch/);
-  assert.equal(buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts, allowExternalFunding: true }).mode, 0);
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts, allowExternalFunding: true }),
+    /requires explicit externalInputs/
+  );
+  const extCand = { value: 2 * ERG + 2_000_000, ergoTree: payTreeHex, creationHeight: H - 10, assets: [], additionalRegisters: {} };
+  const extTxId = pq.toHex(pq.blake2b256(Buffer.from("js_ext_fund_box", "ascii")));
+  const extBox = { boxId: computeErgoBoxIdHex(extCand, extTxId, 0), transactionId: extTxId, index: 0, ...extCand };
+  const extBuilt = buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts, allowExternalFunding: true, externalInputs: [extBox] });
+  assert.equal(extBuilt.mode, 0);
+  assert.equal(extBuilt.requiresSchnorrCoSign, true);
+  assert.equal(extBuilt.tx.inputs.length, 2);
+  assert.equal(extBuilt.tx.inputs[1].boxId, extBox.boxId);
+  const extVer = verifyStatelessSlhDsaTx({ signedTx: extBuilt.tx, inputBoxes: [jsPure0, extBox], height: H, vaultKind: "pure" });
+  assert.equal(extVer.ok, true, extVer.reason);
+  assert.equal(extVer.requiresSchnorrCoSign, true);
   assert.equal(buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], allowExternalFunding: true }).mode, 0);
+  guardCount += 1;
+
+  // G32: Unknown option key, pre-sign amountFormat, dust floor, register normalization, and verifier warnings/proofBytes
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, netwrok: "testnet", outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut] }),
+    /unrecognized option key 'netwrok'/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, amountFormat: "hex", outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut] }),
+    /Invalid amountFormat/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: [{ value: 1, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, { value: 10 * ERG - 2_000_001, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut] }),
+    /dust floor/
+  );
+  const spacedRegTx = buildStatelessSlhDsaPureSpendTx({
+    ...fundArgs,
+    outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: { R4: "  048080C994FDFFFFFFFF01  " } }, feeOut],
+  });
+  assert.equal(spacedRegTx.tx.outputs[0].additionalRegisters.R4, "048080c994fdffffffff01");
+  const spacedRegVer = verifyStatelessSlhDsaTx({ signedTx: spacedRegTx.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  assert.equal(spacedRegVer.ok, true, spacedRegVer.reason);
+  mustFail(
+    verifyStatelessSlhDsaTx({ signedTx: { ...spacedRegTx.tx, id: "not-hex" }, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }),
+    /signedTx\.id must be a 64-character hex string/,
+    "malformed signedTx.id rejected"
+  );
+  mustFail(
+    verifyStatelessSlhDsaTx({
+      signedTx: { ...spacedRegTx.tx, inputs: [{ ...spacedRegTx.tx.inputs[0], spendingProof: { ...spacedRegTx.tx.inputs[0].spendingProof, proofBytes: "aa" } }] },
+      inputBoxes: [jsPure0],
+      height: H,
+      vaultKind: "pure",
+    }),
+    /requires empty proofBytes/,
+    "stray proofBytes on Pure Mode 0 rejected"
+  );
+  const highFeeTx = buildStatelessSlhDsaPureSpendTx({
+    ...fundArgs,
+    allowHighFee: true,
+    outputs: [
+      { value: 1 * ERG, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} },
+      { value: 9 * ERG, ergoTree: MINER_FEE_ERGO_TREE_HEX, creationHeight: H, assets: [], additionalRegisters: {} },
+    ],
+  });
+  const highFeeVer = verifyStatelessSlhDsaTx({ signedTx: highFeeTx.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  assert.equal(highFeeVer.ok, true, highFeeVer.reason);
+  assert.ok(highFeeVer.warnings.some((w) => /high miner fee/i.test(w)), "verifier must warn on high miner fee");
   guardCount += 1;
 
   // Mode 3 strips third-party R4..R9 on the incoming box into an empty-register successor (no bricking)

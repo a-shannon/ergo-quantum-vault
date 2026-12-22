@@ -103,7 +103,15 @@ object ZeroForkBurnAndZeroJoin {
   val MaxFeeA: Long      = 10000000L // 0.01 ERG cap on the Phase 2 miner fee output and on the Phase 3 haircut
   val SecretBytes: Int   = 32
 
-  /** Leaf 0 of `V_unarmed`: permissionless arm into the exact `V_armed` proposition, bonded, non-backdatable. */
+  /**
+    * Leaf 0 of `V_unarmed`: permissionless arm into the exact `V_armed` proposition, bonded, non-backdatable.
+    *
+    * SECURITY INVARIANT (SINGLE-DEPOSIT ADDRESS ONLY): Once Phase 2 reveals secret `s` on chain, anyone observing
+    * `s` can arm and claim any subsequent deposit sent to the same `V_unarmed` address. Wallets MUST treat every
+    * Burn-On-Expire vault address as strictly single-deposit (never reuse after reveal). If an accidental second
+    * deposit ever arrives at a revealed address, the owner MUST immediately sweep it via Leaf 1 (`SLH-DSA`) before
+    * `armH + kMature` (30 blocks) elapses.
+    */
   val ArmLeafScript: String =
     """{
       |  val out       = OUTPUTS(0)
@@ -198,7 +206,9 @@ object ZeroForkBurnAndZeroJoin {
 
   /**
     * Builds the three Construction A propositions for one vault.
-    * @param s            32 B secret (fresh uniform randomness in production).
+    * Strictly single-deposit per address: never reuse a `V_unarmed` address after `s` is revealed in Phase 2;
+    * any accidental later deposit MUST be swept via Leaf 1 (`SLH-DSA`) within the 30-block `kMature` window.
+    * @param s            32 B secret (fresh uniform randomness in production; unique per vault).
     * @param slhLeafAst   standalone Variant C SLH-DSA leaf AST (`ZeroForkShrincsVaults.slhFallbackAst`).
     * @param feePropBytes canonical miner fee proposition bytes.
     */

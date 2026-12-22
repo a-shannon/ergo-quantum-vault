@@ -34,6 +34,9 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
     new BatchAVLProver[Digest32, Blake2b256.type](keyLength = 32, valueLengthOpt = Some(valueLen))
 
   private var members = Map.empty[Long, (Array[Byte], Long)]
+  private var retiredRootsByGuardian = Map.empty[Long, Set[String]]
+
+  private def rootKey(root: Array[Byte]): String = scorex.util.encode.Base16.encode(root).toLowerCase(java.util.Locale.ROOT)
 
   def memberCount: Int = synchronized(members.size)
 
@@ -64,12 +67,14 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
   private def atomic[A](body: => A): A = synchronized {
     val original = prover
     val originalMembers = members
+    val originalRetired = retiredRootsByGuardian
     prover = AvlNullifierProver.copyProver(original, valueLen)
     try body
     catch {
       case scala.util.control.NonFatal(err) =>
         prover = original
         members = originalMembers
+        retiredRootsByGuardian = originalRetired
         throw err
     }
   }
@@ -83,6 +88,7 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
       val v = ADValue @@ encodeEntry(root, 0L)
       prover.performOneOperation(Insert(k, v)).get
       members = members.updated(gId, (root.clone(), 0L))
+      retiredRootsByGuardian = retiredRootsByGuardian.updated(gId, retiredRootsByGuardian.getOrElse(gId, Set.empty) + rootKey(root))
     }
     val _ = prover.generateProof()
     currentTreeData
@@ -169,6 +175,9 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
   def proveAddGuardian(gA: Long, gB: Long, newGuardianId: Long, newRoot: Array[Byte]): Try[GovernanceProofBundle] = Try(atomic {
     require(!members.contains(newGuardianId) && newRoot.length == tier.hashLen)
     require(gA != gB && newGuardianId >= 0L, "Invalid guardian ids")
+    val newRootHex = rootKey(newRoot)
+    require(!retiredRootsByGuardian.getOrElse(newGuardianId, Set.empty).contains(newRootHex),
+      "Guardian root was previously used by this guardian; reusing an old XMSS root risks one-time leaf replay")
     val (rootA, idxA) = members(gA)
     val (rootB, idxB) = members(gB)
     require(idxA + 1 < maxLeaves && idxB + 1 < maxLeaves, "Final guardian leaf requires closure or rotation")
@@ -191,6 +200,10 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
       .updated(gA, (rootA, idxA + 1L))
       .updated(gB, (rootB, idxB + 1L))
       .updated(newGuardianId, (newRoot.clone(), 0L))
+    retiredRootsByGuardian = retiredRootsByGuardian.updated(
+      newGuardianId,
+      retiredRootsByGuardian.getOrElse(newGuardianId, Set.empty) + newRootHex
+    )
 
     GovernanceProofBundle(
       nextTreeData = currentTreeData,
@@ -249,6 +262,9 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
     require(targetG >= 0L && members.contains(targetG) && newRoot.length == tier.hashLen)
     val (oldTargetRoot, _)  = members(targetG)
     require(!java.util.Arrays.equals(oldTargetRoot, newRoot), "Rotated root must differ from previous root")
+    val newRootHex          = rootKey(newRoot)
+    require(!retiredRootsByGuardian.getOrElse(targetG, Set.empty).contains(newRootHex),
+      "Rotated root was previously used by this guardian; reusing an old XMSS root risks one-time leaf replay")
 
     require(idxA < maxLeaves && idxB < maxLeaves, "Guardian leaf range exhausted")
     require((targetG == gA || idxA + 1 < maxLeaves) && (targetG == gB || idxB + 1 < maxLeaves),
@@ -276,6 +292,10 @@ class AvlCommitteeProver(val vaultNftId: Array[Byte], val tier: WotsPlus.Securit
       .updated(gA, (rootA, idxA + 1L))
       .updated(gB, (rootB, idxB + 1L))
       .updated(targetG, (newRoot.clone(), 0L))
+    retiredRootsByGuardian = retiredRootsByGuardian.updated(
+      targetG,
+      retiredRootsByGuardian.getOrElse(targetG, Set.empty) + newRootHex
+    )
 
     GovernanceProofBundle(
       nextTreeData = currentTreeData,

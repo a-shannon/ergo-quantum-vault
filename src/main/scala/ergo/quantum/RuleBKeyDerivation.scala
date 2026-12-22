@@ -89,6 +89,7 @@ object RuleBKeyDerivation {
 
   /** Full Rule B path `pq/429'/account'/scheme'/use'/index'`, returning 32 bytes of leaf material. */
   def deriveLeaf(seed: Array[Byte], account: Int, scheme: Int, use: Int, index: Int): Array[Byte] = {
+    require(scheme >= 1 && scheme <= 255, s"Rule B scheme must be in 1..255, got $scheme")
     val k0 = deriveRoot(seed)
     val k1 = deriveHardenedChild(k0, ErgoCoinType)
     val k2 = deriveHardenedChild(k1, account)

@@ -13,7 +13,7 @@ Six decisions unblock the roadmap. One costs nothing at consensus level and can 
 
 | ID | Decision | Recommendation | Fork Class | One-Way? | Gates |
 | :---: | :--- | :--- | :--- | :---: | :--- |
-| **P1** | Zero-fork wallet standard | EIP-0055 Rule B `"ergo-pq/v1"` + Wave 5 Zero-Copy SHRINCS + `W_v2-C`, mandatory Leaf 1 FIPS 205 fallback (Mode J3 per P5) | Zero fork | No | External audit, Ledger smoke test and live testnet replay before production custody |
+| **P1** | Zero-fork wallet standard | EIP-0055 Rule B `"ergo-pq/v1"` (`64 B` stateless Scheme `2` Pure SLH-DSA default today) + optional Wave 5 Zero-Copy SHRINCS / `W_v2-C` once assigned an EIP-0055 scheme ID, with mandatory Leaf 1 FIPS 205 fallback (Mode J3 per P5) | Zero fork | No | External audit, Ledger smoke test, EIP-0055 scheme assignment for stateful fast-leaf vaults, and live testnet replay before production custody |
 | **P2** | `ergo#2251` rent overflow fix | v4-only `var(126)` 64-bit soft fork; PR `#2438`'s block-version-gated widening stays a hard-fork item | Soft fork | Yes | Bundled with P3 activation |
 | **P3** | Native Layer 2 opcodes | Option C `0xBA` + `0xBB` (`0xBB` specification-only today), SLH-DSA-SHA2-128s, cumulative `#1002`, default off with activation from a consensus-visible signal (not a node-local flag), `50,008` JIT units per one-chunk call | Soft fork | Yes | Upstream PR blockers (activation gating, Rust cost limit) closed; slow-tail hardware calibration before cost lock |
 | **P4** | Layer 1 dormant break-glass registry | Rev 5 `reg01`/`regPin`/`regMiner`, planned at `46` writes/blk, jointly with or after Layer 2 | Soft fork (dormant) | Yes | P6 fixed first |
@@ -61,7 +61,7 @@ Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fo
 
 ### 2.2 Recommended Choice
 
-**Approve.** Advance EIP-0055 Rule B (`ergoplatform/eips#112`, SLIP-0010 hardened, Scheme `2` = SLH-DSA-SHA2-128s at `pq/429'/account'/2'/0'/index'`). Endorse the `138 B` P2MR vault: Zero-Copy `W_1shot-C` or `W_Kshot-C` fast leaf plus **mandatory** stateless Leaf 1 SLH-DSA fallback, `W_v2-C` for consolidation, and Mode J3 for privacy (governed by P5). Wallet integration, testnet replay and the external audit start the day this is signed. Mainnet production custody ships once audit closure, hardware smoke testing and live testnet replay complete. Inline one-shot vaults without Leaf 1 ship only on firmware that commits atomically (Theorem 5).
+**Approve.** Advance EIP-0055 Rule B (`ergoplatform/eips#112`, SLIP-0010 hardened, Scheme `2` = SLH-DSA-SHA2-128s at `pq/429'/account'/2'/0'/index'`), keeping the `64 B` stateless Scheme `2` Pure SLH-DSA stub as the seed-recoverable EIP-0055 default today, and endorse the Wave 5 `138 B` P2MR vault (Zero-Copy `W_1shot-C` or `W_Kshot-C` fast leaf plus **mandatory** stateless Leaf 1 SLH-DSA fallback, `W_v2-C` for consolidation, and Mode J3 for privacy governed by P5) as the high-throughput opt-in track once its fast-key derivation and descriptor receive an explicit EIP-0055 scheme ID (today those stateful fast leaves are pre-standard and not yet seed-recoverable through EIP-0055 alone). Wallet integration, testnet replay and the external audit start the day this is signed. Mainnet production custody ships once audit closure, hardware smoke testing and live testnet replay complete. Inline one-shot vaults without Leaf 1 ship only on firmware that commits atomically (Theorem 5).
 
 ### 2.3 Why This Wins
 
@@ -110,7 +110,7 @@ Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fo
 | P1 | `[ ]` Approve | `[ ]` Approve with Modification: __________ | `[ ]` Defer |
 | :--- | :---: | :---: | :---: |
 
-1. Advance EIP-0055 Rule B (`eips#112`, head `df15d9f`) to merge with `"ergo-pq/v1"`.
+1. Advance EIP-0055 Rule B (`eips#112`) to merge with `"ergo-pq/v1"` (stateless Scheme `2` `64 B` stub as the seed-recoverable default) and allocate an EIP-0055 scheme ID for Wave 5 stateful fast-leaf vaults before wallet rollout.
 2. Commission the external audit: FIPS 205 to ErgoScript mapping (Leaf 1 Variant C), Zero-Copy `WOTS+C`, `W_Kshot-C` counter discipline, `W_v2-C`, Mode J3 liveness (if endorsed under P5), Split-R\* and crash atomicity.
 3. Run the physical Ledger Bolos smoke test: `os_derive_bip32_with_seed_no_throw(HDW_ED25519_SLIP10, "ergo-pq/v1", 429'/...)`.
 4. Publish the wallet operational rules: supply the `var(7) = d10100` (`0e03d10100`) filler only when an input script contains an unused `DeserializeContext(7)` branch (J3 inputs carry only `var(0)`); never chain unconfirmed non-Schnorr `tx.id`s (and note Hybrid Mode 0 remains `M1`-malleable if `classicalPk` is compromised); enforce the rent floor above; keep `W_v2` Mode 10 salt `s_C` strictly inside the signing boundary with fresh-root rollover after any spend; deliver multi-method signatures atomically (preserving Mode 0 PQ-before-classical order); persist `(leafIdx, spendDigest, R_dev, ctr)` atomically on inline one-shot firmware and fail over to Leaf 1 on two-leaf wrappers whenever restore or snapshot state is ambiguous (`Split-R*` assumes an honest signer against an untrusted host).

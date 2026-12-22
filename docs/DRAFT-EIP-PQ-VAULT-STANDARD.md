@@ -97,7 +97,7 @@ Because a sequential XMSS vault (Section 3.1) holds a single singleton NFT (`vau
 
 ## 4. Off-Chain Wallet & Watchtower Security Requirements
 
-1. **Encrypted Keystore:** Offline XMSS seeds MUST be encrypted at rest (minimum AES-256-GCM + PBKDF2-HMAC-SHA256 with `>= 310,000` iterations, or Argon2id) with public vault metadata bound as GCM AAD.
+1. **Encrypted Keystore:** Offline XMSS seeds MUST be encrypted at rest (minimum AES-256-GCM + PBKDF2-HMAC-SHA256 with `>= 310,000` iterations for newly created keystores, or Argon2id) with public vault metadata bound as GCM AAD. Note that the repository's browser WebCrypto keystore (`ergo-pq-keystore-v1` in `docs/ergo-pq-tx-sdk.js`) and Scala CLI keystore (`EncryptedXmssKeystore` v2 in `VaultDemoApp`, emitting pre-EIP-0055 `ergo-pq-vault-descriptor-v1` watch-only JSON) are intentionally distinct local tool formats and are not cross-interoperable; both fail closed if given the other format, and EIP-0055 wallet descriptors use `format: "ergo-pq-descriptor/v1"`.
 2. **Unconfirmed Same-Leaf Reuse Lock:** Ordinary vault transitions track leaf use on the current lineage. Before releasing a one-time signature, a production wallet MUST durably reserve the leaf under a single writer, authenticate the signing journal, and refuse to sign on rollback, uncertain freshness, or an unresolved reservation (never signing a conflicting `outputsDigest` at the same `leafIndex`).
 3. **Hybrid Escape Watchtower:** Owners of a **Hybrid Escape Vault** SHOULD run an automated watchtower monitoring `state == 1` transitions against a local allowlist of authorized withdrawal digests, holding a pre-configured escape policy to sweep into a pure **Single-Device Hash Vault** before `HEIGHT >= R8`.
 

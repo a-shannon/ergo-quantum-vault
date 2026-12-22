@@ -7,8 +7,8 @@ export const STATELESS_SLHDSA_HYBRID_TEMPLATE_ID: "ergo-slhdsa-hybrid-v1";
 export const STATELESS_SLHDSA_NATIVE_TEMPLATE_ID: "ergo-slhdsa-native-v1";
 
 export interface Slip10Node {
-  key: Buffer;
-  chainCode: Buffer;
+  key: Uint8Array;
+  chainCode: Uint8Array;
 }
 
 export interface Scheme1FlagVaultMaterial {
@@ -98,6 +98,21 @@ export interface DescriptorImportOptions {
   maxTreeDepth?: number;
   /** Explicit activation gate required to authorize display of Layer 2 native `0xBA` (`ergo-slhdsa-native-v1`) addresses (default `false`, fail-closed pre-activation). */
   nativeSlhDsaActivated?: boolean;
+  /**
+   * Supply the ID and issuance for each non-null `vaultNftId` and each Scheme 1 `flagNftId`.
+   * For a flag-only descriptor, omit `vaultNftId` and `mintedSupply`.
+   * Read total issuance from the verified mint transaction on the selected network.
+   * Confirm a durable backup of this exact descriptor. Never copy evidence from the descriptor.
+   */
+  singletonEvidence?: {
+    network: "mainnet" | "testnet";
+    ergoTreeHashHex: string;
+    backupConfirmed: boolean;
+  } & (
+    | { vaultNftId: string; mintedSupply: number; flagNftId?: never; flagMintedSupply?: never }
+    | { flagNftId: string; flagMintedSupply: number; vaultNftId?: never; mintedSupply?: never }
+    | { vaultNftId: string; mintedSupply: number; flagNftId: string; flagMintedSupply: number }
+  );
 }
 
 export interface DescriptorImportResult {
@@ -105,8 +120,10 @@ export interface DescriptorImportResult {
   /** True ONLY when `scope === "section-5-full-authenticated"`. */
   authenticated: boolean;
   /**
-   * True ONLY when the wallet may safely display `p2sAddress` as a verified receiving address
-   * for new funding (`authenticated === true` and, for stub-wrapped descriptors, `verifierVarId <= 124`).
+   * Receive display requires authentication, non-null verified ErgoTree bytes, and for stubs `verifierVarId <= 124`.
+   * A non-null `vaultNftId` and a Scheme 1 `flagNftId` each need matching `singletonEvidence`,
+   * issuance of exactly `1`, and `backupConfirmed === true`. The wallet verifies the selected template
+   * and any additional singleton roles before offering a deposit.
    * Authenticated legacy `125..126` stub descriptors return `authenticated: true` with `displayAddressAllowed: false`.
    */
   displayAddressAllowed: boolean;
@@ -116,6 +133,7 @@ export interface DescriptorImportResult {
     | "section-5-rejected";
   network: "mainnet" | "testnet" | null;
   schemeId: number | null;
+  /** Null for hash-only inline authentication. Supply `expectedErgoTreeHex` to obtain an address and enable display. */
   p2sAddress: string | null;
   ergoTreeHashHex: string | null;
   stubErgoTreeHex: string | null;
@@ -129,6 +147,7 @@ export function isEvenNonEmptyHex(val: unknown): boolean;
 export function isValidCompressedSecp256k1Hex(hex: unknown): boolean;
 export function fromHexStrict(hex: string, label?: string): Uint8Array;
 export function toHex(bytes: Uint8Array): string;
+/** Encode non-empty serialized ErgoTree bytes in hexadecimal. */
 export function encodeP2SAddress(ergoTreeHex: string, network?: "mainnet" | "testnet"): string;
 export interface BuildStubErgoTreeOptions {
   /** Allow reconstructing legacy `verifierVarId` `125..126` stubs issued before the `4..124` new-funding restriction during import/recovery only (never for new funding). */
@@ -167,30 +186,33 @@ export function buildStatelessSlhDsaHybridStubDescriptor(
     account?: number;
     index?: number;
     verifierVarId?: 7;
-    /** Unverified BIP-32/EIP-3 recovery hint (syntax/bounds checked, not committed inside the AST). */
+    /** Unverified BIP-32/EIP-3 recovery hint (syntax/bounds checked, including `"m"`, not committed inside the AST). */
     classicalDerivationPath?: string;
+    /** Optional unverified classical Ergo derivation dialect hint for recovery scans. */
+    classicalDerivationDialect?: ClassicalErgoDialect;
     escapeKeyCustody: "separate-cold-seed";
   }
 ): ErgoPqDescriptorV1;
-export function bip39Seed(mnemonic: string, passphrase?: string): Buffer;
+export function bip39Seed(mnemonic: string, passphrase?: string): Uint8Array;
 export function deriveRoot(seed64: Uint8Array): Slip10Node;
 export function deriveHardenedChild(parent: Slip10Node, index: number): Slip10Node;
 export function deriveHardenedPath(seed64: Uint8Array, indices: number[]): Slip10Node;
+/** Canonical Rule B leaf. `scheme` must be an integer in `1..255`. Use `deriveHardenedPath` for arbitrary indices. */
 export function deriveLeaf(
   seed64: Uint8Array,
   account: number,
   scheme: number,
   use: number,
   index: number
-): Buffer;
-export function expand(leaf32: Uint8Array, labelAscii: string, lengthBytes: number): Buffer;
+): Uint8Array;
+export function expand(leaf32: Uint8Array, labelAscii: string, lengthBytes: number): Uint8Array;
 /** Secret-returning key-derivation APIs: keep leafHex/seed48Hex/skSeedHex/skPrfHex/secretHex strictly inside signer memory and never serialize or log them. */
 export function deriveScheme1FlagVault(
   seed64: Uint8Array,
   account?: number,
   vaultIdx?: number
 ): Scheme1FlagVaultMaterial;
-export function deriveSlhDsaSha2_128sPkFromSeed48(seed48: Uint8Array): Buffer;
+export function deriveSlhDsaSha2_128sPkFromSeed48(seed48: Uint8Array): Uint8Array;
 /** Secret-returning key-derivation API (returns leafHex/seed48Hex/skSeedHex/skPrfHex). Never log or export. */
 export function deriveScheme2SlhDsaSha2_128s(
   seed64: Uint8Array,
@@ -236,6 +258,7 @@ export interface ClassicalDerivationOptions {
 
 /** Public-only classical key derivation (returns the 66-hex compressed SEC1 public key, never a scalar). */
 export function deriveClassicalErgoPublicKeyHex(seed64: Uint8Array, options?: ClassicalDerivationOptions): string;
+/** Returns `"m"` for `pre-eip3-legacy` index zero. Preserve it when rebuilding a descriptor. */
 export function classicalDerivationPathFor(options?: ClassicalDerivationOptions): string;
 
 export interface StatelessSlhDsaVerifierAstInfo {
@@ -318,6 +341,7 @@ export interface Scheme101RecoveryCardV1 {
   primaryPqPkHex: string;
   escapePqPkHashHex: string;
   classicalDerivationPath: string | null;
+  classicalDerivationDialect?: ClassicalErgoDialect | null;
 }
 export function buildScheme101RecoveryCard(descriptor: ErgoPqDescriptorV1): Scheme101RecoveryCardV1;
 export function verifyScheme101RecoveryCard(

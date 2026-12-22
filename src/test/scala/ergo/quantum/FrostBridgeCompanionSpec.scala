@@ -142,7 +142,7 @@ class FrostBridgeCompanionSpec extends AnyFlatSpec with Matchers {
       val lockChange = new ErgoBoxCandidate(49_500L * OneErg, lockTree, h0 + 1)
       val payoutOut  = new ErgoBoxCandidate(500L * OneErg, userTree, h0 + 1)
       val outs       = IndexedSeq(guardNext, lockChange, payoutOut)
-      val outsDig    = WotsPlus.outputsDigest(outs)
+      val outsDig    = WotsPlus.inputsAndOutputsDigest(IndexedSeq(guardBox, lockBox), outs)
 
       // Guards 0, 2, 4 (corresponding to FROST guards #1, #3, #5) sign Ergo Vault E
       val guardExt = ContextExtension(

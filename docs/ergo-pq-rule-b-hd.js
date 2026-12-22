@@ -394,7 +394,20 @@
     };
   }
 
+  // A Uint8Array from another window/realm has a different constructor.
+  function isNodeBytes(value) {
+    return (
+      ArrayBuffer.isView(value) &&
+      value.byteLength === 32 &&
+      value.length === 32 &&
+      Object.prototype.toString.call(value) === "[object Uint8Array]"
+    );
+  }
+
   function deriveHardenedChild(parent, index) {
+    if (!parent || !isNodeBytes(parent.key) || !isNodeBytes(parent.chainCode)) {
+      throw new Error("Expected parent node with 32-byte key and 32-byte chainCode");
+    }
     if (!Number.isInteger(index) || index < 0 || index >= HARDENED_BIT) {
       throw new Error(`Invalid hardened child index: ${index}`);
     }
@@ -410,6 +423,9 @@
   }
 
   function deriveHardenedPath(seed64, indices) {
+    if (!Array.isArray(indices) && !(ArrayBuffer.isView(indices) && Number.isInteger(indices.length))) {
+      throw new Error("indices must be an array or typed array");
+    }
     let node = deriveRoot(seed64);
     for (let i = 0; i < indices.length; i++) {
       node = deriveHardenedChild(node, indices[i]);
@@ -418,6 +434,9 @@
   }
 
   function deriveLeaf(seed64, account, scheme, use, index) {
+    if (!Number.isInteger(scheme) || scheme < 1 || scheme > 255) {
+      throw new Error("Rule B scheme must be an integer in 1..255");
+    }
     return deriveHardenedPath(seed64, [ERGO_COIN_TYPE, account, scheme, use, index]).key;
   }
 
@@ -576,6 +595,9 @@
     if (network !== "mainnet" && network !== "testnet") {
       throw new Error(`Invalid Ergo network: ${network}`);
     }
+    if (typeof ergoTreeHex !== "string" || ergoTreeHex.length === 0 || ergoTreeHex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(ergoTreeHex)) {
+      throw new Error("ergoTreeHex must be a non-empty even-length hex string");
+    }
     const pq = resolveBlake2b();
     const prefixByte = network === "testnet" ? 0x13 : 0x03;
     const payload = fromHex(ergoTreeHex);
@@ -614,8 +636,15 @@
     };
   }
 
-  function deriveScheme2SlhDsaBatch(mnemonic = PUBLIC_TEST_MNEMONIC, options = {}) {
-    const count = options.count ?? 10;
+  function deriveScheme2SlhDsaBatch(mnemonic, options = {}) {
+    if (typeof mnemonic !== "string" || mnemonic.trim().length === 0) {
+      throw new Error("deriveScheme2SlhDsaBatch requires an explicit non-empty mnemonic (no public default fallback)");
+    }
+    const { count = 10 } = options;
+    // The last index (count - 1) must fit 31 bits before hardening.
+    if (!Number.isInteger(count) || count < 0 || count > HARDENED_BIT) {
+      throw new Error("count must be an integer in 0..2^31");
+    }
     const passphrase = options.passphrase ?? "";
     const account = options.account ?? 0;
     const network = options.network ?? "mainnet";
@@ -636,16 +665,17 @@
   }
 
   function verifyRestoreEquivalence(generatedItems, restoredItems) {
-    const expectedCount = Array.isArray(generatedItems) ? generatedItems.length : 0;
-    const distinctPublicKeys = new Set((restoredItems || []).map(x => x.publicKeyHex)).size;
-    const distinctAddresses = new Set((restoredItems || []).map(x => x.address)).size;
+    const genOk = Array.isArray(generatedItems) && generatedItems.every(x => x && typeof x === "object");
+    const rstOk = Array.isArray(restoredItems) && restoredItems.every(x => x && typeof x === "object");
+    const expectedCount = genOk ? generatedItems.length : 0;
+    const distinctPublicKeys = rstOk ? new Set(restoredItems.map(x => x.publicKeyHex).filter(Boolean)).size : 0;
+    const distinctAddresses = rstOk ? new Set(restoredItems.map(x => x.address).filter(Boolean)).size : 0;
     let matchedCount = 0;
-    if (Array.isArray(generatedItems) && Array.isArray(restoredItems) && generatedItems.length === restoredItems.length) {
+    if (genOk && rstOk && generatedItems.length === restoredItems.length) {
       for (let i = 0; i < expectedCount; i++) {
         const a = generatedItems[i];
         const b = restoredItems[i];
         if (
-          a && b &&
           a.index === b.index &&
           a.path === b.path &&
           a.publicKeyHex === b.publicKeyHex &&

@@ -5,7 +5,14 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parent
-project, jar, epoch, cache, work = map(lambda value: Path(value).resolve(), sys.argv[1:])
+SPEC_SHA256 = 'a4d63b72c190a8ddd97289a78771435f5b8ab485c74f4a415c1ff59f6e027b3f'
+dry_run_export = None
+argv = sys.argv[1:]
+if len(argv) >= 2 and argv[0] == '--check-export':
+    project = Path(argv[1]).resolve()
+    dry_run_export = Path(argv[2]).resolve() if len(argv) >= 3 else None
+else:
+    project, jar, epoch, cache, work = map(lambda value: Path(value).resolve(), argv)
 spec = project / 'src/test/scala/ergo/quantum/StatelessSlhDsaVaultSpec.scala'
 
 def checked(path, expected):
@@ -14,17 +21,24 @@ def checked(path, expected):
         raise ValueError(path)
     return data
 
-checked(jar, 'e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346')
-params = checked(epoch, '4a8f43c26e8d2aade4b22ca3625032a8f1199ab7e92793d38b0970c486753a53')
-lines = checked(spec, 'e8880e3c3efd3b05b844d407f7c71df73e6a228ff74b2029740f74d6da36531d').decode().splitlines()
-work.mkdir(exist_ok=False)
-(work / 'wire').mkdir()
-(work / 'epoch-extension.txt').write_bytes(params)
+lines = checked(spec, SPEC_SHA256).decode('utf8').splitlines()
 
-def extract(first, last):
-    return '\n'.join(lines[first-1:last]) + '\n'
+def find_index(needle, start=0):
+    matches = [idx for idx in range(start, len(lines)) if needle in lines[idx]]
+    if not matches:
+        raise ValueError(f'Missing anchor in StatelessSlhDsaVaultSpec.scala: {needle}')
+    return matches[0]
 
-source = extract(1,187).replace('class StatelessSlhDsaVaultSpec extends AnyFunSuite {', '''object VaultExport {
+def extract_between(start_needle, end_needle, start=0):
+    i = find_index(start_needle, start)
+    j = find_index(end_needle, i)
+    return '\n'.join(lines[i:j + 1]) + '\n'
+
+def extract_line(needle, start=0):
+    i = find_index(needle, start)
+    return lines[i] + '\n'
+
+source = extract_between('package ergo.quantum', 'ContextExtension(Map(0.toByte -> ByteConstant(3.toByte), VerifierVarId -> ByteArrayConstant(ast)))').replace('class StatelessSlhDsaVaultSpec extends AnyFunSuite {', '''object VaultExport {
   private var label = ""
   private def select(name: String, program: Array[Byte]): Unit = {
     label = name
@@ -77,16 +91,30 @@ source = source.replace('        val res = Try(verifier.verify', '''        impo
           java.nio.file.StandardOpenOption.APPEND)
         println("MATCH " + label + " " + i + " " + kernel.hash)
         val res = Try(verifier.verify''')
+pure_start = find_index('test("2. StatelessSlhDsaPureVault')
+hyb_start = find_index('test("3. StatelessSlhDsaHybridVault')
 source += '  def main(args: Array[String]): Unit = { pureCases(); hybridCases() }\n'
-source += '  def pureCases(): Unit = {\n' + extract(275,285)
-source += '    select("pure", ast)\n' + extract(287,288)
-source += '    select("pureBatch", ast)\n' + extract(299,305)
-source += '    select("pureRenew", ast)\n' + extract(353,356) + '  }\n'
-source += '  def hybridCases(): Unit = {\n' + extract(410,414)
-source += '    select("dual", ast)\n' + extract(416,418)
-source += '    select("escape", ast)\n' + extract(427,430)
-source += '    select("hybridBatch", ast)\n' + extract(452,457)
-source += '    select("hybridRenew", ast)\n' + extract(467,468) + extract(473,473) + '  }\n}\n'
+source += '  def pureCases(): Unit = {\n' + extract_between('val (stubTree, _, ast, _) = buildPureStubVault(primaryKp.pkBytes, mainnet = true)', 'val sig1    = NativePqBenchmarks.SlhDsaSha2_128s.signDeterministic(primaryKp, dig1)', pure_start)
+source += '    select("pure", ast)\n' + extract_between('// Positive: stub spend (0 B Schnorr)', 'val (okStub, costStub, _) = verifyTx(H, Vector(boxA), Vector.empty, outs1, Vector(extPure(sig1, ast)))', pure_start)
+source += '    select("pureBatch", ast)\n' + extract_between('// Positive: 10-UTXO batch consolidation', 'val (okB10, costB10, _) = verifyTx(H, b10Ins, Vector.empty, b10Outs, b10Exts)', pure_start)
+source += '    select("pureRenew", ast)\n' + extract_between('val old3yr   = makeBox', 'assert(verifyTx(H, Vector(old3yr), Vector.empty, Vector(refClean, feeOut), Vector(extRef(ast)))._1)', pure_start) + '  }\n'
+source += '  def hybridCases(): Unit = {\n' + extract_between('val (stubTree, _, ast, _) = buildHybridStubVault(classicalGe', 'val outs = Vector(new ErgoBoxCandidate(10 * ERG - 2000000L, payTree, H), feeOut)', hyb_start)
+source += '    select("dual", ast)\n' + extract_between('val d0 = computeTxDigest(HybridDomainMainnet, 0.toByte, boxA', 'assert(verifyTx(H, Vector(boxA), Vector.empty, outs, Vector(extHyb(s0, ast)), Map(0 -> classicalKey))._1)', hyb_start)
+source += '    select("escape", ast)\n' + extract_between('val d1 = computeTxDigest(HybridDomainMainnet, 1.toByte, boxA', 'val (okEsc, _, baseTxId) = verifyTx(H, Vector(boxA), Vector.empty, outs, Vector(extEsc(s1, hybridEscapeColdKp.pkBytes, ast)), Map.empty)', hyb_start)
+source += '    select("hybridBatch", ast)\n' + extract_between('val hBatchIns = (0 until 5)', 'assert(verifyTx(H, hBatchIns, Vector.empty, bOuts, bExts)._1)', hyb_start)
+source += '    select("hybridRenew", ast)\n' + extract_between('val hybVlqOld   = makeBox', 'val hybRefOk    = new ErgoBoxCandidate', hyb_start) + extract_line('assert(verifyTx(H, Vector(hybVlqOld), Vector.empty, Vector(hybRefOk, feeOut), Vector(extRef(ast)))._1)', hyb_start) + '  }\n}\n'
+
+if len(argv) >= 2 and argv[0] == '--check-export':
+    if dry_run_export is not None:
+        dry_run_export.write_text(source, encoding='utf8')
+    print(f'SLH_REPLAY_EXPORT_CHECK=PASS (specSha256={SPEC_SHA256[:12]} lines={len(source.splitlines())})')
+    sys.exit(0)
+
+checked(jar, 'e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346')
+params = checked(epoch, '4a8f43c26e8d2aade4b22ca3625032a8f1199ab7e92793d38b0970c486753a53')
+work.mkdir(exist_ok=False)
+(work / 'wire').mkdir()
+(work / 'epoch-extension.txt').write_bytes(params)
 exporter = work / 'VaultExport.scala'
 exporter.write_text(source, encoding='utf8')
 

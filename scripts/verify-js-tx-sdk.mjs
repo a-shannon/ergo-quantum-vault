@@ -174,6 +174,15 @@ const template = sdk.deriveStubVault("STUB_HASH_L5_D4", fixture.vaultNftHex);
 assert.equal(sdk.verifyStubDescriptor(template).ok, true);
 assert.throws(() => sdk.verifyStubDescriptor({ ...template, vaultNftHex: "bb".repeat(32) }));
 const ks = await sdk.encryptKeystoreV1({ ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256" }, "fixture-passphrase");
+assert.equal(ks.kdf.iterations, 310000, "default browser keystore PBKDF2 iterations must match 310,000");
+await assert.rejects(
+  sdk.encryptKeystoreV1({ ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256", nextLeafIndex: 999 }, "fixture-passphrase"),
+  /exceeds maxLeaves/
+);
+for (const badNet of ["devnet", "regtest", "invalid"]) {
+  assert.throws(() => sdk.encodeP2SAddress("00", badNet), /Unsupported Ergo network/);
+  assert.throws(() => kit.encodeP2S("00", badNet), /Unsupported Ergo network/);
+}
 for (const kdf of [{ ...ks.kdf, iterations: 99999 }, { ...ks.kdf, iterations: 2000001 }, { ...ks.kdf, saltHex: "00" }])
   await assert.rejects(sdk.decryptKeystoreV1({ ...ks, kdf }, "fixture-passphrase"));
 await assert.rejects(sdk.decryptKeystoreV1({ ...ks, cipher: { ...ks.cipher, ivHex: "00" } }, "fixture-passphrase"));
@@ -181,13 +190,22 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-reservations-"));
 process.env.ERGO_XMSS_RESERVATIONS = dir;
 try {
   assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, inputBoxIdHex: "00" }));
+  for (const badLeaf of ["", "   ", "0x3", "1.5", "-1", "01"]) {
+    assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: badLeaf }), /non-negative (?:decimal )?integer/);
+  }
   const built = sdk.buildAndSignHashVaultTx(params);
+  const leaf0Files = fs.readdirSync(dir).filter((f) => f.startsWith("xmss-") && !f.startsWith("xmss-hwm-"));
+  assert.equal(leaf0Files.length, 1, "expected exactly one leaf-0 reservation file");
   const retry = sdk.buildAndSignHashVaultTx(params);
   assert.deepEqual(retry.tx, built.tx);
   assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, height: params.height + 1 }), /reserved/);
   const extraTokens = [{ tokenId: "ee".repeat(32), amount: 7 }];
   const preserved = sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 1, extraTokens });
   assert.deepEqual(preserved.tx.outputs[0].assets.slice(1), extraTokens);
+  // STOP-on-rollback: leaf 1 raised the durable high-water mark to 2, so an unreserved leaf 0 MUST fail closed
+  // even if leaf 0's individual reservation file is cleared.
+  fs.unlinkSync(path.join(dir, leaf0Files[0]));
+  assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 0, height: params.height + 2 }), /STOP-on-rollback/);
   const refresh = { ...params, kind: "hash", merkleRootHex: fixture.merkleRootHex,
     height: params.inputCreationHeight + 800000, storageRentRefreshAge: 800000,
     topUpAmount: 0, feeAmount: 0, extraTokens };

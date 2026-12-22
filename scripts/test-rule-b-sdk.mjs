@@ -18,6 +18,7 @@ import { createRequire } from "node:module";
 
 import {
   CLASSICAL_ERGO_DIALECTS,
+  STATELESS_SLHDSA_PURE_TEMPLATE_ID,
   bip39Seed,
   buildScheme101RecoveryCard,
   buildStatelessSlhDsaHybridAstHex,
@@ -108,6 +109,14 @@ async function main() {
   const reconstructedP2s = encodeP2SAddress(reconstructedStubHex, "mainnet");
   assert.equal(reconstructedP2s, stubDerived.mainnetP2s, "94-char Mainnet P2S address mismatch");
   assert.equal(encodeP2SAddress(reconstructedStubHex, "testnet"), stubDerived.testnetP2s, "Testnet P2S address mismatch");
+  const testnetKit = require(path.join(repoRoot, "docs/ergo-testnet-kit.js"));
+  const hdEncoder = require(path.join(repoRoot, "docs/ergo-pq-rule-b-hd.js")).encodeP2SAddress;
+  for (const encode of [encodeP2SAddress, hdEncoder, txSdk.encodeP2SAddress, testnetKit.encodeP2S]) {
+    assert.throws(() => encode("", "mainnet"), /non-empty/);
+    assert.equal(encode(reconstructedStubHex, "mainnet"), reconstructedP2s);
+    assert.equal(encode(reconstructedStubHex, "testnet"), stubDerived.testnetP2s);
+  }
+  assert.throws(() => testnetKit.encodeP2S("0x"), /non-empty/);
 
   // Also verify buildStubErgoTreeHex produces valid 64 B trees for new-funding varId = 4, 7, 42, 124
   // and reconstructs legacy varId = 125, 126 ONLY when { allowLegacyVerifierVarId: true } is explicitly passed
@@ -163,12 +172,48 @@ async function main() {
   });
   assert.equal(stubFullRes.ok, true, stubFullRes.reason || "");
   assert.equal(stubFullRes.authenticated, true);
-  assert.equal(stubFullRes.displayAddressAllowed, true);
+  assert.equal(stubFullRes.displayAddressAllowed, false, "XMSS and script checks alone cannot authorize a deposit");
   assert.equal(stubFullRes.scope, "section-5-full-authenticated");
   assert.equal(stubFullRes.seedVerified, true);
   assert.equal(stubFullRes.coldSeedVerified, false);
   assert.equal(stubFullRes.p2sAddress, stubDerived.mainnetP2s);
   assert.equal(stubFullRes.stubErgoTreeHex, reconstructedStubHex);
+
+  const singletonEvidence = {
+    network: "mainnet",
+    vaultNftId: vaultNftHex,
+    ergoTreeHashHex: stubTreeHashHex,
+    mintedSupply: 1,
+    backupConfirmed: true,
+  };
+  const receive = (evidence) =>
+    verifyDescriptorImportV1(stubDesc, {
+      expectedVerifierAstBytesHex: stubDerived.verifierAstHex,
+      singletonEvidence: evidence,
+    });
+  assert.equal(receive(singletonEvidence).displayAddressAllowed, true);
+  for (const change of [
+    { mintedSupply: 0 },
+    { mintedSupply: 2 },
+    { mintedSupply: "1" },
+    { backupConfirmed: false },
+    { backupConfirmed: "true" },
+    { network: "testnet" },
+    { vaultNftId: "aa".repeat(32) },
+    { ergoTreeHashHex: "bb".repeat(32) },
+  ]) {
+    const r = receive({ ...singletonEvidence, ...change });
+    assert.equal(r.authenticated, true);
+    assert.equal(r.displayAddressAllowed, false);
+    assert.equal(r.p2sAddress, stubDerived.mainnetP2s);
+  }
+  const selfAttestedDesc = verifyDescriptorImportV1(
+    { ...stubDesc, singletonEvidence },
+    { expectedVerifierAstBytesHex: stubDerived.verifierAstHex }
+  );
+  assert.equal(selfAttestedDesc.ok, false, "unknown top-level singletonEvidence key on descriptor must fail schema");
+  assert.equal(selfAttestedDesc.displayAddressAllowed, false, "descriptor cannot attest its own mint or backup");
+  assert.equal(verifyDescriptorImportV1(stubDesc, { singletonEvidence }).displayAddressAllowed, false);
 
   const stubBindOnly = verifyDescriptorImportV1(stubDesc, { seed64: seed1 });
   assert.equal(stubBindOnly.ok, true);
@@ -181,6 +226,8 @@ async function main() {
   const dummyInlineTreeHex = "10010100d17300";
   const dummyInlineHashHex = pq.toHex(pq.blake2b256(fromHexStrict(dummyInlineTreeHex)));
 
+  const s2InlineTreeHex = "00080e20" + s2.publicKeyHex;
+  const s2InlineHashHex = pq.toHex(pq.blake2b256(fromHexStrict(s2InlineTreeHex)));
   const s2Desc = {
     format: "ergo-pq-descriptor/v1",
     ruleVersion: "ergo-pq/v1",
@@ -193,7 +240,7 @@ async function main() {
     expectedMerkleRootHex: null,
     expectedCommitmentHex: null,
     expectedPublicKeyHex: s2.publicKeyHex,
-    expectedErgoTreeHashHex: dummyInlineHashHex,
+    expectedErgoTreeHashHex: s2InlineHashHex,
     isStubWrapped: false,
     verifierVarId: null,
     verifierAstBytesHex: null,
@@ -201,43 +248,106 @@ async function main() {
     highWaterLeafIndex: null,
   };
   const s2Res = verifyDescriptorImportV1(s2Desc, {
-    expectedErgoTreeHex: dummyInlineTreeHex,
+    expectedErgoTreeHex: s2InlineTreeHex,
     seed64: seed1,
   });
   assert.equal(s2Res.ok, true);
   assert.equal(s2Res.scope, "section-5-full-authenticated");
   assert.equal(s2Res.seedVerified, true);
-  assert.equal(s2Res.p2sAddress, encodeP2SAddress(dummyInlineTreeHex, "mainnet"));
+  assert.equal(s2Res.p2sAddress, encodeP2SAddress(s2InlineTreeHex, "mainnet"));
 
+  const s1InlineTreeHex = "00080e20" + s1.commitmentHex;
+  const s1InlineHashHex = pq.toHex(pq.blake2b256(fromHexStrict(s1InlineTreeHex)));
   const s1Desc = {
     ...s2Desc,
     schemeId: 1,
     stateful: true,
     expectedPublicKeyHex: null,
     expectedCommitmentHex: s1.commitmentHex,
+    expectedErgoTreeHashHex: s1InlineHashHex,
     highWaterLeafIndex: 0,
   };
   const s1Res = verifyDescriptorImportV1(s1Desc, {
-    expectedErgoTreeHashHex: dummyInlineHashHex,
+    expectedErgoTreeHex: s1InlineTreeHex,
     seed64: seed1,
   });
   assert.equal(s1Res.ok, true);
   assert.equal(s1Res.seedVerified, true);
+  assert.equal(s1Res.authenticated, true);
+  assert.equal(s1Res.p2sAddress, encodeP2SAddress(s1InlineTreeHex, "mainnet"));
+  assert.equal(s1Res.displayAddressAllowed, true);
+  // Post-activation hash-only inline auth cannot derive p2sAddress and must keep displayAddressAllowed=false
+  const s1HashOnlyPostAct = verifyDescriptorImportV1(s1Desc, {
+    expectedErgoTreeHashHex: s1InlineHashHex,
+    nativeSlhDsaActivated: true,
+    seed64: seed1,
+  });
+  assert.equal(s1HashOnlyPostAct.ok, true);
+  assert.equal(s1HashOnlyPostAct.authenticated, true);
+  assert.equal(s1HashOnlyPostAct.p2sAddress, null);
+  assert.equal(s1HashOnlyPostAct.displayAddressAllowed, false);
 
+  const s3InlineTreeHex = "00080e20" + s3.scheduleRootHex;
+  const s3InlineHashHex = pq.toHex(pq.blake2b256(fromHexStrict(s3InlineTreeHex)));
   const s3Desc = {
     ...s2Desc,
     schemeId: 3,
     stateful: true,
     expectedPublicKeyHex: null,
     expectedMerkleRootHex: s3.scheduleRootHex,
+    expectedErgoTreeHashHex: s3InlineHashHex,
     highWaterLeafIndex: 0,
   };
   const s3Res = verifyDescriptorImportV1(s3Desc, {
-    expectedErgoTreeHashHex: dummyInlineHashHex,
+    expectedErgoTreeHex: s3InlineTreeHex,
     seed64: seed1,
   });
   assert.equal(s3Res.ok, true);
   assert.equal(s3Res.seedVerified, true);
+
+  // Scheme 1 can have a flag NFT without a vault token. Exercise the display decision in isolation.
+  const flagNftId = "cc".repeat(32);
+  const flagDesc = { ...s1Desc, schemeParams: { flagNftId } };
+  const flagEvidence = {
+    network: "mainnet",
+    ergoTreeHashHex: s1InlineHashHex,
+    backupConfirmed: true,
+    flagNftId,
+    flagMintedSupply: 1,
+  };
+  const receiveFlag = (descriptor, evidence) =>
+    verifyDescriptorImportV1(descriptor, {
+      expectedErgoTreeHex: s1InlineTreeHex,
+      singletonEvidence: evidence,
+    });
+  const unrelated = { ...s2Desc, schemeParams: { flagNftId } };
+  assert.equal(
+    verifyDescriptorImportV1(unrelated, { expectedErgoTreeHex: s2InlineTreeHex }).displayAddressAllowed,
+    true,
+    "Unrelated metadata cannot define a scheme 2 token role"
+  );
+  assert.equal(receiveFlag(flagDesc, flagEvidence).displayAddressAllowed, true);
+  assert.equal(
+    verifyDescriptorImportV1(flagDesc, { expectedErgoTreeHex: s1InlineTreeHex }).displayAddressAllowed,
+    false
+  );
+  const both = { ...flagDesc, vaultNftId: vaultNftHex };
+  const bothEvidence = { ...flagEvidence, vaultNftId: vaultNftHex, mintedSupply: 1 };
+  assert.equal(receiveFlag(both, bothEvidence).displayAddressAllowed, true);
+  for (const [descriptor, evidence] of [
+    [flagDesc, { ...flagEvidence, backupConfirmed: false }],
+    [flagDesc, { ...flagEvidence, flagMintedSupply: 2 }],
+    [flagDesc, { ...flagEvidence, flagNftId: "dd".repeat(32) }],
+    [both, flagEvidence],
+    [both, { ...singletonEvidence, ergoTreeHashHex: s1InlineHashHex }],
+    [both, { ...bothEvidence, mintedSupply: 2 }],
+    [both, { ...bothEvidence, flagMintedSupply: 2 }],
+  ]) {
+    const r = receiveFlag(descriptor, evidence);
+    assert.equal(r.authenticated, true);
+    assert.equal(r.displayAddressAllowed, false);
+    assert.equal(r.p2sAddress, encodeP2SAddress(s1InlineTreeHex, "mainnet"));
+  }
 
   // 7. Section 5 NEGATIVE fail-closed tests (counted programmatically)
   let negativeCases = 0;
@@ -571,6 +681,14 @@ async function main() {
 
   // 9. Pure-JS browser HD engine (`docs/ergo-pq-rule-b-hd.js`) parity & negative tamper probes
   const browserHd = require(path.join(repoRoot, "docs/ergo-pq-rule-b-hd.js"));
+  for (const leaf of [deriveLeaf, browserHd.deriveLeaf]) {
+    for (const scheme of [0, 256, 1.5, "1"]) assert.throws(() => leaf(seed1, 0, scheme, 0, 0), /scheme/);
+    for (const scheme of [1, 255]) {
+      const expected = browserHd.deriveHardenedPath(seed1, [429, 0, scheme, 0, 0]).key;
+      assert.equal(browserHd.toHex(leaf(seed1, 0, scheme, 0, 0)), browserHd.toHex(expected));
+    }
+  }
+  assert.equal(deriveHardenedChild(root1, 256).key.length, 32);
   const hdSet2 = vectors.vectorSets.find((s) => s.id === "bip39-abandon-trezor");
   const hdSet3 = vectors.vectorSets.find((s) => s.id === "bip39-abandon-nfkd-passphrase");
   // 9a. Exact BIP-39 PBKDF2-HMAC-SHA512 + Unicode NFKD parity across all vector sets
@@ -582,6 +700,18 @@ async function main() {
   const brRoot = browserHd.deriveRoot(browserHd.bip39Seed(set1.mnemonic, set1.passphrase));
   assert.equal(browserHd.toHex(brRoot.key), set1.rootKeyHex);
   assert.equal(browserHd.toHex(brRoot.chainCode), set1.rootChainCodeHex);
+  for (const field of ["key", "chainCode"]) {
+    for (const invalid of [new Uint8Array(31), new Uint8Array(33), new Uint16Array(32), new Uint16Array(16)]) {
+      assert.throws(() => browserHd.deriveHardenedChild({ ...brRoot, [field]: invalid }, 0), /32-byte/);
+    }
+  }
+  const br429 = browserHd.deriveHardenedChild(brRoot, 429);
+  for (const field of ["key", "chainCode"]) {
+    const foreign = vm.runInNewContext("Uint8Array.from(bytes)", { bytes: brRoot[field] });
+    assert.deepEqual(browserHd.deriveHardenedChild({ ...brRoot, [field]: foreign }, 429), br429);
+  }
+  assert.equal(browserHd.toHex(br429.key), set1.path429KeyHex);
+  assert.equal(browserHd.toHex(br429.chainCode), set1.path429ChainCodeHex);
   expectThrows(() => browserHd.expand(brRoot.key, "", 32), "browserHd expand empty label");
   expectThrows(() => browserHd.expand(brRoot.key, "bad\nlabel", 32), "browserHd expand control char");
   expectThrows(() => browserHd.buildStatelessSlhDsaPureAstHex("aa".repeat(16), "mainnet"), "browserHd short primaryPqPkHex");
@@ -627,6 +757,7 @@ async function main() {
   };
   const stub124Auth = verifyDescriptorImportV1(stub124Desc, {
     expectedVerifierAstBytesHex: stubDerived.verifierAstHex,
+    singletonEvidence: { ...singletonEvidence, ergoTreeHashHex: stub124Desc.expectedErgoTreeHashHex },
     seed64: seed1,
   });
   assert.equal(stub124Auth.ok, true, stub124Auth.reason);
@@ -646,6 +777,7 @@ async function main() {
     assert.equal(validateDescriptorSchemaV1(legacyDesc).ok, true, `Rule 1 schema must retain legacy varId=${legacyVarId}`);
     const legacyAuth = verifyDescriptorImportV1(legacyDesc, {
       expectedVerifierAstBytesHex: stubDerived.verifierAstHex,
+      singletonEvidence: { ...singletonEvidence, ergoTreeHashHex: legacyDesc.expectedErgoTreeHashHex },
       seed64: seed1,
     });
     assert.equal(legacyAuth.ok, true, legacyAuth.reason);
@@ -663,6 +795,11 @@ async function main() {
   }
   // 9c. Exact pinned ergo-6.0.8.jar Pure Scheme 2 mainnet & testnet stub/P2S parity
   const brSeed1 = browserHd.bip39Seed(set1.mnemonic, set1.passphrase);
+  for (const bad of [{}, { length: 0 }, new DataView(new ArrayBuffer(4))]) {
+    assert.throws(() => browserHd.deriveHardenedPath(brSeed1, bad), /indices/);
+  }
+  assert.equal(browserHd.toHex(browserHd.deriveHardenedPath(brSeed1, []).key), set1.rootKeyHex);
+  assert.equal(browserHd.toHex(browserHd.deriveHardenedPath(brSeed1, Uint32Array.of(429)).key), set1.path429KeyHex);
   for (const net of ["mainnet", "testnet"]) {
     const br0 = browserHd.deriveScheme2SlhDsaAddressAt(brSeed1, 0, { network: net, account: 0 });
     assert.equal(br0.publicKeyHex, set1.scheme2.slhDsaSha2_128sPkHex);
@@ -672,6 +809,13 @@ async function main() {
   }
   // 9d. Full 10-address generate/restore equivalence + deterministic Blake2b-256 batch fingerprint + fail-closed tamper probes
   const genBatch = browserHd.deriveScheme2SlhDsaBatch(browserHd.PUBLIC_TEST_MNEMONIC, { count: 10, network: "mainnet" });
+  assert.equal(genBatch.count, genBatch.items.length);
+  const emptyBatch = browserHd.deriveScheme2SlhDsaBatch(set1.mnemonic, { count: 0 });
+  assert.equal(emptyBatch.count, 0);
+  assert.deepEqual(emptyBatch.items, []);
+  for (const count of [null, -1, 0.5, "1", NaN, Infinity, 2 ** 31 + 1]) {
+    assert.throws(() => browserHd.deriveScheme2SlhDsaBatch(set1.mnemonic, { count }), /count/);
+  }
   assert.equal("bip39SeedHex" in genBatch, false, "deriveScheme2SlhDsaBatch must not leak raw bip39SeedHex");
   for (const item of genBatch.items) {
     for (const secretKey of ["leafHex", "leafHexes", "leaf", "seed48Hex", "skSeedHex", "skPrfHex", "secretHex", "vaultSeedHex", "bip39SeedHex"]) {
@@ -707,7 +851,7 @@ async function main() {
 
   // Pre-activation Layer 2 native SLH-DSA (`ergo-slhdsa-native-v1` / ErgoTree v4+ `0xBA`) MUST fail closed
   // regardless of descriptor label, case, schemeId, or hash-only import, unless nativeSlhDsaActivated=true!
-  const dummyV4InlineTreeHex = "14010100d17300"; // header 0x14 => treeVersion = (0x14 & 0x07) = 4
+  const dummyV4InlineTreeHex = "14010100d173000e20" + s2.publicKeyHex; // header 0x14 => treeVersion = (0x14 & 0x07) = 4, embeds s2.publicKeyHex
   const dummyV4InlineHashHex = pq.toHex(pq.blake2b256(fromHexStrict(dummyV4InlineTreeHex)));
   const nativeV4Desc = {
     ...s2Desc,
@@ -1028,6 +1172,36 @@ async function main() {
   assert.equal(hitLegacy.length, 1);
   assert.equal(hitLegacy[0].dialect, "pre-eip3-legacy");
   assert.equal(hitLegacy[0].classicalDerivationPath, "m/2");
+  const firstLegacy = recovered.find((c) => c.dialect === "pre-eip3-legacy" && c.index === 0);
+  assert.equal(firstLegacy.classicalDerivationPath, "m");
+  const firstDesc = buildStatelessSlhDsaHybridStubDescriptor(
+    firstLegacy.classicalPkHex,
+    firstLegacy.primaryPqPkHex,
+    firstLegacy.escapePqPkHashHex,
+    { escapeKeyCustody: "separate-cold-seed", classicalDerivationPath: firstLegacy.classicalDerivationPath }
+  );
+  assert.equal(validateDescriptorSchemaV1(firstDesc).ok, true);
+  const firstImport = verifyDescriptorImportV1(firstDesc, {
+    expectedNetwork: "mainnet",
+    seed64: seed1627,
+    expectedClassicalPkHex: deriveClassicalErgoPublicKeyHex(seed1627, { dialect: "pre-eip3-legacy" }),
+    expectedEscapePqPkHashHex: firstLegacy.escapePqPkHashHex,
+  });
+  assert.equal(firstImport.authenticated, true, firstImport.reason);
+  assert.equal(firstImport.p2sAddress, firstLegacy.p2sAddress);
+  const firstCard = buildScheme101RecoveryCard(firstDesc);
+  assert.equal(firstCard.classicalDerivationPath, "m");
+  assert.equal(firstCard.stubErgoTreeHex, firstLegacy.stubErgoTreeHex);
+  assert.equal(verifyScheme101RecoveryCard(firstCard).ok, true);
+  for (const badPath of ["", "M", "m/", "m/00", "m/2147483648", "m" + "/0".repeat(11)]) {
+    assert.equal(
+      validateDescriptorSchemaV1({
+        ...firstDesc,
+        schemeParams: { ...firstDesc.schemeParams, classicalDerivationPath: badPath },
+      }).ok,
+      false
+    );
+  }
   const recoverySecretValues = [
     seed1627.toString("hex"), coldRecoverySeed.toString("hex"),
     hotPrimary1.seed48Hex, hotPrimary1.leafHex, hotPrimary2.seed48Hex, coldEsc1.seed48Hex, coldEsc1.leafHex, coldEsc2.seed48Hex,
@@ -1135,6 +1309,150 @@ async function main() {
   expectThrows(() => parseStatelessSlhDsaVerifierAst(nonCanonical, { vaultKind: "hybrid" }), "non-canonical template byte");
   expectThrows(() => parseStatelessSlhDsaVerifierAst(descPre1627.verifierAstBytesHex, { vaultKind: "hybrid", network: "testnet" }), "AST parsed under the wrong network");
   expectThrows(() => parseStatelessSlhDsaVerifierAst(descPre1627.verifierAstBytesHex, { vaultKind: "pure" }), "hybrid AST parsed as pure");
+
+  // 11. Interoperability, secret-field, Pay2SH, inline key-binding, legacy path "m", dialect & browser HD hardening
+  // 11a. Stub-wrapped Scheme 2 omitting vaultType / schemeParams infers canonical Pure template (EIP-0055 alignment)
+  const s2NoVaultType = { ...validPure, schemeParams: { templateId: STATELESS_SLHDSA_PURE_TEMPLATE_ID } };
+  assert.equal(validateDescriptorSchemaV1(s2NoVaultType).ok, true);
+  const s2NoVaultTypeRes = verifyDescriptorImportV1(s2NoVaultType, { expectedNetwork: "mainnet", seed64: seed1 });
+  assert.equal(s2NoVaultTypeRes.ok, true);
+  assert.equal(s2NoVaultTypeRes.authenticated, true);
+  assert.equal(s2NoVaultTypeRes.displayAddressAllowed, true);
+  const s2NullParams = { ...validPure, schemeParams: null };
+  assert.equal(validateDescriptorSchemaV1(s2NullParams).ok, true);
+  assert.equal(verifyDescriptorImportV1(s2NullParams, { expectedNetwork: "mainnet", seed64: seed1 }).authenticated, true);
+  const s2UndefinedParams = { ...validPure };
+  delete s2UndefinedParams.schemeParams;
+  assert.equal(validateDescriptorSchemaV1(s2UndefinedParams).ok, true);
+  assert.equal(verifyDescriptorImportV1(s2UndefinedParams, { expectedNetwork: "mainnet", seed64: seed1 }).authenticated, true);
+  expectFail(validateDescriptorSchemaV1({ ...validPure, schemeParams: { templateId: STATELESS_SLHDSA_PURE_TEMPLATE_ID, extra: 1 } }), "stub Scheme 2 unknown schemeParams key");
+
+  // 11b. Reject secret fields (top-level & nested) and unknown top-level keys in descriptors and recovery cards
+  for (const [k, v] of [
+    ["leafHex", "aa".repeat(32)],
+    ["seed48Hex", "bb".repeat(48)],
+    ["mnemonic", set1.mnemonic],
+    ["passphrase", "secret"],
+    ["seed64", "cc".repeat(64)],
+    ["unknownExtraKey", "x"],
+  ]) {
+    expectFail(validateDescriptorSchemaV1({ ...validPure, [k]: v }), `descriptor rejects field ${k}`);
+    expectFail(verifyDescriptorImportV1({ ...validPure, [k]: v }, { expectedNetwork: "mainnet", seed64: seed1 }), `import rejects field ${k}`);
+    expectFail(verifyScheme101RecoveryCard({ ...card, [k]: v }), `recovery card rejects field ${k}`);
+  }
+  expectFail(
+    validateDescriptorSchemaV1({ ...validHyb, schemeParams: { ...validHyb.schemeParams, skSeedHex: "11".repeat(16) } }),
+    "descriptor rejects nested schemeParams.skSeedHex"
+  );
+  expectThrows(
+    () => buildScheme101RecoveryCard({ ...descPre1627, mnemonic: set1.mnemonic }),
+    "buildScheme101RecoveryCard rejects secret field"
+  );
+
+  // 11c. Reject 192-bit Pay2SHAddress scripts (var 126 and var 1) and unrelated inline trees across schemes
+  const pay2shVar126 = "00ea02d193b4cbe4e37e0e040004300e18b5adb761feb9c68f55f2684251df92707540e44d8fea2c24d4087e";
+  const pay2shVar1 = pay2shVar126.replace("e4e37e0e", "e4e3010e").replace(/d4087e$/, "d40801");
+  for (const p2shTree of [pay2shVar126, pay2shVar1]) {
+    const p2shHash = pq.toHex(pq.blake2b256(fromHexStrict(p2shTree)));
+    expectFail(verifyDescriptorImportV1({ ...s1Desc, expectedErgoTreeHashHex: p2shHash }, { expectedErgoTreeHex: p2shTree, seed64: seed1 }), "Pay2SH rejected for Scheme 1");
+    expectFail(verifyDescriptorImportV1({ ...s2Desc, expectedErgoTreeHashHex: p2shHash }, { expectedErgoTreeHex: p2shTree, seed64: seed1 }), "Pay2SH rejected for Scheme 2");
+    expectFail(verifyDescriptorImportV1({ ...s3Desc, expectedErgoTreeHashHex: p2shHash }, { expectedErgoTreeHex: p2shTree, seed64: seed1 }), "Pay2SH rejected for Scheme 3");
+    expectFail(
+      verifyDescriptorImportV1(
+        { ...s2Desc, schemeId: 102, schemeParams: { note: "x" }, expectedErgoTreeHashHex: p2shHash },
+        { expectedErgoTreeHex: p2shTree }
+      ),
+      "Pay2SH rejected for Scheme 102"
+    );
+  }
+  const unrelatedP2pk = "0008cd" + generatorG;
+  const unrelatedP2pkHash = pq.toHex(pq.blake2b256(fromHexStrict(unrelatedP2pk)));
+  expectFail(verifyDescriptorImportV1({ ...s1Desc, expectedErgoTreeHashHex: unrelatedP2pkHash }, { expectedErgoTreeHex: unrelatedP2pk, seed64: seed1 }), "Scheme 1 inline rejects tree without commitment");
+  expectFail(verifyDescriptorImportV1({ ...s2Desc, expectedErgoTreeHashHex: unrelatedP2pkHash }, { expectedErgoTreeHex: unrelatedP2pk, seed64: seed1 }), "Scheme 2 inline rejects tree without pubkey");
+  expectFail(verifyDescriptorImportV1({ ...s3Desc, expectedErgoTreeHashHex: unrelatedP2pkHash }, { expectedErgoTreeHex: unrelatedP2pk, seed64: seed1 }), "Scheme 3 inline rejects tree without scheduleRoot");
+
+  // 11d. Hash-only inline import refused pre-activation for Schemes 1, 3, 102 (not just Scheme 2)
+  expectFail(verifyDescriptorImportV1(s1Desc, { expectedErgoTreeHashHex: s1InlineHashHex, seed64: seed1 }), "hash-only inline Scheme 1 refused pre-activation");
+  expectFail(verifyDescriptorImportV1(s3Desc, { expectedErgoTreeHashHex: s3InlineHashHex, seed64: seed1 }), "hash-only inline Scheme 3 refused pre-activation");
+  expectFail(
+    verifyDescriptorImportV1({ ...s2Desc, schemeId: 102, schemeParams: { note: "x" } }, { expectedErgoTreeHashHex: s2InlineHashHex }),
+    "hash-only inline Scheme 102 refused pre-activation"
+  );
+
+  // 11e. Stub-wrapped Scheme 102 with pre-activation native label refused
+  const s102NativeStub = {
+    ...validPure,
+    schemeId: 102,
+    schemeParams: { templateId: "ergo-slhdsa-native-v1" },
+  };
+  expectFail(verifyDescriptorImportV1(s102NativeStub, { expectedVerifierAstHashHex: validPure.verifierAstHashHex }), "stub Scheme 102 pre-activation native label refused");
+
+  // 11f. Scheme 1 optional schemeParams validation (flagNftId & backstopHeight)
+  assert.equal(validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { flagNftId: "ab".repeat(32), backstopHeight: 2000000 } }).ok, true);
+  expectFail(validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { flagNftId: "not-hex" } }), "Scheme 1 invalid flagNftId");
+  expectFail(validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { backstopHeight: -5 } }), "Scheme 1 negative backstopHeight");
+
+  // 11g. Legacy path "m" (pre-eip3-legacy index 0) + classicalDerivationDialect round-trip
+  const hotPrimary0 = deriveScheme101SlhDsaPrimary(seed1627, 0, 0);
+  const coldEsc0 = deriveScheme101SlhDsaColdEscape(coldRecoverySeed, 0, 0);
+  const legacyRootPk = deriveClassicalErgoPublicKeyHex(seed1627, { dialect: "pre-eip3-legacy", index: 0 });
+  const legacyRootPath = classicalDerivationPathFor({ dialect: "pre-eip3-legacy", index: 0 });
+  assert.equal(legacyRootPath, "m");
+  const descLegacyRoot = buildStatelessSlhDsaHybridStubDescriptor(
+    legacyRootPk,
+    hotPrimary0.publicKeyHex,
+    coldEsc0.publicKeyHashHex,
+    {
+      network: "mainnet",
+      account: 0,
+      index: 0,
+      classicalDerivationPath: legacyRootPath,
+      classicalDerivationDialect: "pre-eip3-legacy",
+      escapeKeyCustody: "separate-cold-seed",
+    }
+  );
+  assert.equal(validateDescriptorSchemaV1(descLegacyRoot).ok, true);
+  assert.equal(
+    verifyDescriptorImportV1(descLegacyRoot, {
+      expectedNetwork: "mainnet",
+      expectedClassicalPkHex: legacyRootPk,
+      seed64: seed1627,
+      coldSeed64: coldRecoverySeed,
+    }).authenticated,
+    true
+  );
+  const cardLegacyRoot = buildScheme101RecoveryCard(descLegacyRoot);
+  assert.equal(cardLegacyRoot.classicalDerivationPath, "m");
+  assert.equal(cardLegacyRoot.classicalDerivationDialect, "pre-eip3-legacy");
+  assert.equal(verifyScheme101RecoveryCard(cardLegacyRoot).ok, true);
+  expectThrows(
+    () =>
+      buildStatelessSlhDsaHybridStubDescriptor(legacyRootPk, hotPrimary0.publicKeyHex, coldEsc0.publicKeyHashHex, {
+        escapeKeyCustody: "separate-cold-seed",
+        classicalDerivationDialect: "bogus-dialect",
+      }),
+    "hybrid descriptor rejects unknown classicalDerivationDialect"
+  );
+  expectFail(
+    validateDescriptorSchemaV1({ ...descLegacyRoot, schemeParams: { ...descLegacyRoot.schemeParams, classicalDerivationDialect: "bogus" } }),
+    "schema rejects unknown classicalDerivationDialect"
+  );
+
+  // 11h. Recovery card validates account, index, classicalDerivationPath, classicalDerivationDialect
+  expectFail(verifyScheme101RecoveryCard({ ...card, index: -1 }), "recovery card rejects negative index");
+  expectFail(verifyScheme101RecoveryCard({ ...card, index: "zero" }), "recovery card rejects string index");
+  const cardNoAccount = { ...card };
+  delete cardNoAccount.account;
+  expectFail(verifyScheme101RecoveryCard(cardNoAccount), "recovery card rejects missing account");
+  expectFail(verifyScheme101RecoveryCard({ ...card, classicalDerivationPath: "invalid/path" }), "recovery card rejects invalid path");
+  expectFail(verifyScheme101RecoveryCard({ ...card, classicalDerivationDialect: "unknown" }), "recovery card rejects unknown dialect");
+
+  // 11i. Browser HD engine rejects missing mnemonic, empty P2S tree hex, and handles null items without TypeError
+  expectThrows(() => browserHd.deriveScheme2SlhDsaBatch(undefined), "browserHd rejects undefined mnemonic");
+  expectThrows(() => browserHd.deriveScheme2SlhDsaBatch(""), "browserHd rejects empty mnemonic");
+  expectThrows(() => browserHd.encodeP2SAddress("", "mainnet"), "browserHd encodeP2SAddress rejects empty hex");
+  expectThrows(() => browserHd.encodeP2SAddress("abc", "mainnet"), "browserHd encodeP2SAddress rejects odd hex");
+  assert.equal(browserHd.verifyRestoreEquivalence([null], [null]).ok, false);
 
   console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8DigestAndHashRouteWiring=PASS pinnedVectors=6/6 classicalDialectVectors=${classicalDialectVectors}/9 scheme101Recovery=PASS secretLeakCheck=CLEAN negativeCases=${negativeCases})`);
 }

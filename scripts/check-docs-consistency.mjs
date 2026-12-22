@@ -187,15 +187,22 @@ for (const filePath of trackedTextFiles) {
   const relPath = rel(filePath);
   const text = fs.readFileSync(filePath, "utf8");
   const lines = text.split(/\r?\n/);
+  let inSanitizerFixtureBlock = false;
   lines.forEach((line, idx) => {
     const lineNo = idx + 1;
-    // Allow explicit path-sanitizer unit test fixtures in SlhDsaNodeBenchmarkSpec.scala (lines 505-526)
-    if (
-      relPath === "src/test/scala/ergo/quantum/SlhDsaNodeBenchmarkSpec.scala" &&
-      lineNo >= 505 &&
-      lineNo <= 526
-    ) {
-      return;
+    // Allow explicit path-sanitizer unit test fixtures in SlhDsaNodeBenchmarkSpec.scala via explicit markers
+    if (relPath === "src/test/scala/ergo/quantum/SlhDsaNodeBenchmarkSpec.scala") {
+      if (line.includes("PATH-SANITIZER-FIXTURE-BEGIN")) {
+        inSanitizerFixtureBlock = true;
+        return;
+      }
+      if (line.includes("PATH-SANITIZER-FIXTURE-END")) {
+        inSanitizerFixtureBlock = false;
+        return;
+      }
+      if (inSanitizerFixtureBlock) {
+        return;
+      }
     }
     for (const pat of forbiddenPatterns) {
       if (pat.re.test(line)) {

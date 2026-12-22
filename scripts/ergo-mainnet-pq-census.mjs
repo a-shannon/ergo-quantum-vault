@@ -308,7 +308,7 @@ async function main() {
     top10ContractsDetailed
   };
 
-  const outPath = process.argv[2] || path.join(__dirname, "..", "docs", "MAINNET-PQ-CENSUS-2026-SNAPSHOT.json");
+  const outPath = process.argv[2] || path.join(__dirname, "..", "docs", "MAINNET-PQ-CENSUS-2026-SNAPSHOT.local.json");
   fs.writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
 
   console.log("\n=== 2026 ERGO MAINNET QUANTUM EXPOSURE CENSUS SUMMARY ===");

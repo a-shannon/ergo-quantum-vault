@@ -98,7 +98,7 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
 - **Cooperating 2-input composition:**
   - `INPUTS(0)` = `BridgeGuardQuorum3of5Script` carrying `guardNftId`, `R4 = [root_0..root_4]`, `R5 = [idx_0..idx_4]`, `ContextExtension` vars `0..2` (3 guardian witnesses) + var `3` (`Coll(gA, gB, gC, isTerminal)`).
   - `INPUTS(1)` is the treasury lock. `NftGatedTreasuryLockScript` requires an input `b` with `(guardNftId, 1L)` in its first token slot and `HEIGHT - b.creationInfo._1 < 1051200`. An input eligible for four-year storage rent cannot authorize the treasury. The pinned variant also requires `blake2b256(b.propositionBytes) == guardScriptHash`.
-- All three guardians sign the digest of the guard successor, treasury change and recipient payout. The NFT-only lock can follow a rotated guard that retains the NFT. A script-pinned lock also requires the configured guard proposition.
+- All three guardians sign `WotsPlus.inputsAndOutputsDigest(INPUTS, OUTPUTS)`, binding both every input box ID (`INPUTS.fold(..., b.id)`) and every output (`guard successor`, `treasury change`, `recipient payout`) so a quorum signature cannot be replayed against a different treasury lock box holding extra tokens. The NFT-only lock can follow a rotated guard that retains the NFT. A script-pinned lock also requires the configured guard proposition.
 
 ### 2.6 Multi-Device Hash Vault (AVL+ Out-of-Order XMSS)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
@@ -118,7 +118,7 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
 - **ContextExtension (2 vars):** `0 -> R || sigFlat`, `1 -> swapPreimage` (`32 B` for Claim, `0 B` for Refund).
 - **Resolving the `SELF.id` chicken-and-egg dependency:** Because `R5` and `R6` are hashed inside `SELF.id`, key derivation (`seedPrefix = swapHash ++ Coll(roleSlot) ++ be64(0)`) anchors to `swapHash` (known pre-funding), while the spend-time message digest additionally binds `SELF.id`:
   $$M = H_n(\text{"ERGO\_PQ\_WOTS\_V2"} \parallel R \parallel \text{SELF.id} \parallel \text{seedPrefix} \parallel \text{outsDigest})$$
-  This guarantees cross-HTLC replay is impossible even when two HTLC boxes share the same `swapHash`.
+  This guarantees cross-HTLC replay is impossible when two HTLC boxes carry different `SELF.id`s. **Mandatory one-time key discipline:** each HTLC box MUST still use a strictly unique one-time key (fresh `secretSeed` or unique per-HTLC `swapAnchor`); signing two distinct HTLC boxes that share the same `(secretSeed, swapAnchor, roleSlot)` exposes overlapping WOTS+ chains and leaks forgery preimages (enforced off-chain by `WotsPlus.OneTimeLeafGuard`).
 
 ### 2.8 Dynamic Unlimited DAO (`AvlTree 0x07`)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`
@@ -132,7 +132,7 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
   - `Action 0` (Treasury Spend): `getMany(keyA, keyB)` + `update` incrementing both counters (or terminal sweep when `isTerminal == 1`).
   - `Action 1` (Add Guardian): `insert(targetKey -> newRoot || 0)` (rejects duplicate IDs), preserves treasury value & tokens, increments `R5 = memberCount + 1`.
   - `Action 2` (Revoke Compromised Guardian): requires `memberCount > 2 && targetG != gA && targetG != gB`, executes `remove(targetKey)`, preserves value & tokens, decrements `R5 = memberCount - 1`.
-  - `Action 3` (Rotate Guardian Root): looks up `(keyA, keyB, targetKey)`, enforces `newRoot != oldTargetRoot` (a fresh root is required), executes `update(targetKey -> newRoot || 0)`. A signer using its final leaf must either close or rotate its own root.
+  - `Action 3` (Rotate Guardian Root): looks up `(keyA, keyB, targetKey)`, enforces `newRoot != oldTargetRoot` on chain (immediate previous root; historical `C -> D -> C` reuse across multiple rotations is blocked off-chain by `AvlCommitteeProver` tracking retired roots per guardian), and executes `update(targetKey -> newRoot || 0)`. A signer using its final leaf must either close or rotate its own root.
 
 ### 2.9 Eltoo Payment Channel (Post-Quantum Bidirectional L2)
 - **Channel input.** `SELF.tokens.size == 1` and `SELF.tokens(0) == (channelNftId, 1L)`. The channel holds ERG and its singleton.

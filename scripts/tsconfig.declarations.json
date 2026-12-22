@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "strict": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": []
+  },
+  "files": [
+    "ergo-pq-rule-b.d.ts",
+    "ergo-pq-rule-b.d.mts",
+    "ergo-pq-slhdsa-wallet.d.ts",
+    "ergo-pq-slhdsa-wallet.d.mts"
+  ]
+}

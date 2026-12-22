@@ -23,7 +23,8 @@
  *       * `buildSoloRentRefreshTx`      - Permissionless SOLO 3-year storage-rent refresh (`INPUTS.size == 1`, canonical miner fee <= 0.002 ERG, 0 B proof, ZERO leaf burned)
  *       * `buildAndSignHybridEscapeTx`  - Instant PQ WOTS+ emergency veto from state=0 or armed state=1 (0 B Schnorr) with mature-box race guard
  *   - WebCrypto Keystore (`encryptKeystoreV1` / `decryptKeystoreV1`):
- *       * AES-256-GCM + PBKDF2-SHA256 (200,000 iterations) with template-version & ErgoTree-hash AAD binding, strict (tier, depth) checks, and OTS reuse warning
+ *       * AES-256-GCM + PBKDF2-SHA256 (310,000 iterations default & minimum for new keystores; 100,000 legacy read floor) with template-version & ErgoTree-hash AAD binding, strict (tier, depth) checks, and OTS reuse warning.
+ *       * Distinct from Scala CLI `EncryptedXmssKeystore` v2 (`VaultDemoApp`); cross-format envelopes fail closed with an explicit format message.
  *
  * MIT License - Copyright (c) 2026 A. Shannon
  */
@@ -240,11 +241,21 @@
     return base58Encode(concatBytes(headAndBody, checksum));
   }
 
+  function requireKnownNetwork(network) {
+    const net = (network === undefined || network === null || network === "" ? "mainnet" : String(network)).toLowerCase();
+    if (net !== "mainnet" && net !== "testnet") {
+      throw new Error(`Unsupported Ergo network '${String(network)}' (expected 'mainnet' or 'testnet').`);
+    }
+    return net;
+  }
+
   function encodeP2SAddress(ergoTreeHex, network) {
     const pq = getPq();
-    const net = (network || "mainnet").toLowerCase();
+    const net = requireKnownNetwork(network);
     const prefix = net === "testnet" ? 0x13 : 0x03;
-    return encodeErgoAddress(prefix, pq.fromHex(ergoTreeHex));
+    const tree = pq.fromHex(ergoTreeHex);
+    if (tree.length === 0) throw new Error("ergoTreeHex must be non-empty");
+    return encodeErgoAddress(prefix, tree);
   }
 
   function encodeP2PKAddress(compressedPkHex, network) {
@@ -253,7 +264,7 @@
     if (pkBytes.length !== 33 || (pkBytes[0] !== 0x02 && pkBytes[0] !== 0x03)) {
       throw new Error("Compressed secp256k1 pubkey must be 33 bytes (0x02/0x03 prefix).");
     }
-    const net = (network || "mainnet").toLowerCase();
+    const net = requireKnownNetwork(network);
     const prefix = net === "testnet" ? 0x11 : 0x01;
     return encodeErgoAddress(prefix, pkBytes);
   }
@@ -457,14 +468,24 @@
   }
 
   function parseNonNegInt(val, name) {
-    if (typeof val !== "number" && typeof val !== "string") {
-      throw new Error(`${name} must be a non-negative integer.`);
+    if (typeof val === "number") {
+      if (!Number.isSafeInteger(val) || val < 0) {
+        throw new Error(`${name} must be a non-negative safe integer, got: ${val}`);
+      }
+      return val;
     }
-    const n = Number(val);
-    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
-      throw new Error(`${name} must be a finite non-negative integer, got: ${val}`);
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (!/^(?:0|[1-9]\d*)$/.test(trimmed)) {
+        throw new Error(`${name} must be a non-negative decimal integer string, got: ${JSON.stringify(val)}`);
+      }
+      const n = Number(trimmed);
+      if (!Number.isSafeInteger(n) || n < 0) {
+        throw new Error(`${name} exceeds safe integer range, got: ${val}`);
+      }
+      return n;
     }
-    return n;
+    throw new Error(`${name} must be a non-negative integer.`);
   }
 
   function parseNonNegBigInt(val, name) {
@@ -669,6 +690,7 @@
   function withReservedLeaf(tree, index, digest, sign) {
     const pq = getPq();
     const key = "xmss-" + pq.toHex(tree.layers[0][index]);
+    const hwmKey = "xmss-hwm-" + pq.toHex(tree.root);
     const intent = pq.toHex(digest);
     if (typeof module !== "undefined" && module.exports) {
       const fs = require("node:fs");
@@ -677,18 +699,49 @@
       if (!path.isAbsolute(dir)) throw new Error("Reservation directory must be absolute");
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const file = path.join(dir, key);
-      let fd;
-      try {
-        try {
-          fd = fs.openSync(file, "wx", 0o600);
-          fs.writeFileSync(fd, intent);
-        } catch (e) {
-          if (e.code !== "EEXIST") throw e;
-          fd = fs.openSync(file, "r+");
-          if (fs.readFileSync(fd, "utf8") !== intent) throw new Error("Leaf reserved for another digest");
+      const hwmFile = path.join(dir, hwmKey);
+      let existingIntent = null;
+      if (fs.existsSync(file)) {
+        existingIntent = fs.readFileSync(file, "utf8");
+        if (existingIntent !== intent) throw new Error("Leaf reserved for another digest");
+      } else {
+        // STOP-on-rollback: refuse signing any unreserved leaf below the durable high-water mark
+        if (fs.existsSync(hwmFile)) {
+          const hwmVal = parseInt(fs.readFileSync(hwmFile, "utf8").trim(), 10);
+          if (Number.isInteger(hwmVal) && index < hwmVal) {
+            throw new Error(`STOP-on-rollback: leafIndex ${index} is below durable high-water mark ${hwmVal}; refusing OTS key reuse`);
+          }
         }
-        fs.fsyncSync(fd);
-      } finally { if (fd !== undefined) fs.closeSync(fd); }
+        let fd;
+        try {
+          try {
+            fd = fs.openSync(file, "wx", 0o600);
+            fs.writeFileSync(fd, intent);
+          } catch (e) {
+            if (e.code !== "EEXIST") throw e;
+            fd = fs.openSync(file, "r+");
+            if (fs.readFileSync(fd, "utf8") !== intent) throw new Error("Leaf reserved for another digest");
+          }
+          fs.fsyncSync(fd);
+        } finally { if (fd !== undefined) fs.closeSync(fd); }
+      }
+      // Advance durable high-water mark to max(existingHwm, index + 1)
+      let prevHwm = 0;
+      if (fs.existsSync(hwmFile)) {
+        const parsed = parseInt(fs.readFileSync(hwmFile, "utf8").trim(), 10);
+        if (Number.isInteger(parsed) && parsed > prevHwm) prevHwm = parsed;
+      }
+      const nextHwm = Math.max(prevHwm, index + 1);
+      if (nextHwm > prevHwm || !fs.existsSync(hwmFile)) {
+        const tmpHwm = hwmFile + ".tmp." + process.pid;
+        let hfd;
+        try {
+          hfd = fs.openSync(tmpHwm, "w", 0o600);
+          fs.writeFileSync(hfd, String(nextHwm));
+          fs.fsyncSync(hfd);
+        } finally { if (hfd !== undefined) fs.closeSync(hfd); }
+        fs.renameSync(tmpHwm, hwmFile);
+      }
       if (process.platform !== "win32") {
         const parent = fs.openSync(dir, "r");
         try { fs.fsyncSync(parent); } finally { fs.closeSync(parent); }
@@ -702,15 +755,32 @@
       request.onsuccess = () => {
         const db = request.result;
         let tx;
+        let abortReason = null;
         try { tx = db.transaction("leaves", "readwrite", { durability: "strict" }); }
         catch (error) { db.close(); reject(error); return; }
         const leaves = tx.objectStore("leaves");
-        const get = leaves.get(key);
-        get.onsuccess = () => {
-          if (get.result === undefined) leaves.add(intent, key);
-          else if (get.result !== intent) tx.abort();
+        const getLeaf = leaves.get(key);
+        getLeaf.onsuccess = () => {
+          if (getLeaf.result !== undefined) {
+            if (getLeaf.result !== intent) {
+              abortReason = new Error("Leaf reserved for another digest");
+              tx.abort();
+            }
+            return;
+          }
+          const getHwm = leaves.get(hwmKey);
+          getHwm.onsuccess = () => {
+            const prevHwm = typeof getHwm.result === "number" ? getHwm.result : 0;
+            if (index < prevHwm) {
+              abortReason = new Error(`STOP-on-rollback: leafIndex ${index} is below durable high-water mark ${prevHwm}; refusing OTS key reuse`);
+              tx.abort();
+              return;
+            }
+            leaves.add(intent, key);
+            leaves.put(Math.max(prevHwm, index + 1), hwmKey);
+          };
         };
-        tx.onabort = () => { db.close(); reject(tx.error || new Error("Leaf reserved for another digest")); };
+        tx.onabort = () => { db.close(); reject(abortReason || tx.error || new Error("Leaf reserved for another digest")); };
         tx.oncomplete = () => { db.close(); resolve(); };
       };
     }).then(sign);
@@ -1269,14 +1339,14 @@
     return inferred;
   }
 
-  // --- Encrypted Browser / Node Keystore v1 (WebCrypto AES-256-GCM + PBKDF2-SHA256 200k iter) ---
+  // --- Encrypted Browser / Node Keystore v1 (WebCrypto AES-256-GCM + PBKDF2-SHA256 310k iter) ---
   async function encryptKeystoreV1(payload, passphrase, opts) {
     const pq = getPq();
     const cryptoApi = getCrypto();
     const options = opts || {};
-    const iterations = parseNonNegInt(options.iterations !== undefined ? options.iterations : 200_000, "iterations");
-    if (iterations < 100_000 || iterations > 2_000_000) {
-      throw new Error(`PBKDF2 iterations must be >= 100,000 and <= 2,000,000, got: ${iterations}`);
+    const iterations = parseNonNegInt(options.iterations !== undefined ? options.iterations : 310_000, "iterations");
+    if (iterations < 310_000 || iterations > 2_000_000) {
+      throw new Error(`PBKDF2 iterations must be >= 310,000 and <= 2,000,000, got: ${iterations}`);
     }
     if (!passphrase || String(passphrase).length < 8) {
       throw new Error("Passphrase must be at least 8 characters long.");
@@ -1285,12 +1355,20 @@
     const tier = pq.TIERS[tierName];
     if (!tier) throw new Error("Unknown tierName: " + tierName);
     const treeDepth = parseNonNegInt(payload.treeDepth !== undefined ? payload.treeDepth : 4, "treeDepth");
+    if (treeDepth < 1 || treeDepth > 16) {
+      throw new Error(`treeDepth must be in 1..16, got: ${treeDepth}`);
+    }
+    const maxLeaves = 1 << treeDepth;
     const templateId = resolveKeystoreTemplateId(payload, tierName, treeDepth);
     const masterSeedHex = assertHex32(payload.masterSeedHex, "masterSeedHex");
     const vaultNftHex = assertHex32(payload.vaultNftHex, "vaultNftHex");
     const tree = pq.buildXmssTree(tier, treeDepth, pq.fromHex(masterSeedHex), pq.fromHex(vaultNftHex), 0);
     const merkleRootHex = pq.toHex(tree.root);
-    const nextLeafIndex = parseNonNegInt(payload.nextLeafIndex || 0, "nextLeafIndex");
+    const rawNextLeaf = payload.nextLeafIndex === undefined ? 0 : payload.nextLeafIndex;
+    const nextLeafIndex = parseNonNegInt(rawNextLeaf, "nextLeafIndex");
+    if (nextLeafIndex > maxLeaves) {
+      throw new Error(`nextLeafIndex (${nextLeafIndex}) exceeds maxLeaves (${maxLeaves}) for treeDepth=${treeDepth}.`);
+    }
     const stubDesc = VAULT_TEMPLATES[templateId] && VAULT_TEMPLATES[templateId].kind === "stub-hash"
       ? deriveStubVault(templateId, vaultNftHex)
       : null;
@@ -1363,6 +1441,9 @@
   async function decryptKeystoreV1(envelope, passphrase) {
     const pq = getPq();
     const cryptoApi = getCrypto();
+    if (envelope && envelope.version === 2 && envelope.cipher === "AES-256-GCM" && !envelope.format) {
+      throw new Error("Detected Scala CLI EncryptedXmssKeystore v2 envelope; open it with VaultDemoApp CLI rather than browser ergo-pq-keystore-v1.");
+    }
     if (!envelope || envelope.format !== "ergo-pq-keystore-v1") {
       throw new Error("Unsupported keystore format (expected ergo-pq-keystore-v1).");
     }
@@ -1409,7 +1490,14 @@
     const decoded = JSON.parse(new TextDecoder().decode(new Uint8Array(plainBuf)));
     const tier = pq.TIERS[decoded.tierName];
     if (!tier) throw new Error("Invalid tier inside decrypted keystore.");
-    const tree = pq.buildXmssTree(tier, decoded.treeDepth, pq.fromHex(decoded.masterSeedHex), pq.fromHex(decoded.vaultNftHex), 0);
+    const decDepth = parseNonNegInt(decoded.treeDepth, "decoded.treeDepth");
+    if (decDepth < 1 || decDepth > 16) throw new Error(`Invalid treeDepth (${decDepth}) inside decrypted keystore.`);
+    const decMaxLeaves = 1 << decDepth;
+    const decNextLeaf = parseNonNegInt(decoded.nextLeafIndex, "decoded.nextLeafIndex");
+    if (decNextLeaf > decMaxLeaves) {
+      throw new Error(`Invalid nextLeafIndex (${decNextLeaf}) exceeds maxLeaves (${decMaxLeaves}) inside decrypted keystore.`);
+    }
+    const tree = pq.buildXmssTree(tier, decDepth, pq.fromHex(decoded.masterSeedHex), pq.fromHex(decoded.vaultNftHex), 0);
     const derivedRoot = pq.toHex(tree.root);
     if (derivedRoot !== envelope.merkleRootHex || derivedRoot !== decoded.merkleRootHex) {
       throw new Error("Keystore integrity check failed: derived XMSS Merkle root does not match envelope!");

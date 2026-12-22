@@ -91,14 +91,14 @@ Deterministic and exact-asserted in `TopUpRaceAndRuleBSpec` (test #4) and indepe
 | **Single-Device Hash (`L5-256`)** | Solo 3-Yr Rent Refresh / 1-Tx Partial Spend (10-spend range) | 1,464 B | 0 B / 2,508 B | 0 B | **217 / 20,426** (`19,856..21,552`) | 0.003% / 0.255% |
 | **Hybrid Escape Vault (`L5-256`)** | Hot arm / execute | 1,980 B | 0 B | 56 B | **890 / 937** | 0.011-0.012% |
 | **Hybrid Escape Vault (`L5-256`)** | Terminal PQ escape | 1,980 B | 2,508 B | 0 B | **21,197** | 0.265% |
-| **Multi-Device Hash (`L1-128`)** | Out-of-Order Spend (`1..1,000` AVL leaves) | 1,612 B | 818-1,162 B | 0 B | **11,587-12,445** | 0.145-0.156% |
+| **Multi-Device Hash (`L1-128`)** | Out-of-Order Spend (`#777 -> #3 -> #512`) | 1,612 B | 819-854 B | 0 B | **11,587-11,796** | 0.145-0.147% |
 | **Multi-Device Hash (`L5-256`)** | Out-of-Order Spend (`#777 -> #3 -> #512`) | 1,594 B | 2,579-2,614 B | 0 B | **19,785-20,537** | 0.247-0.257% |
 | **Inheritance Vault (`L1-128`)** | Heartbeat / claim / veto / finalize / rent | 2,309 B | 750 B (0 B finalize/rent) | 0 B | **12,740 / 11,568 / 11,682 / 205 / 329** | 0.145-0.159% signed |
 | **Inheritance Vault (`L5-256`)** | Heartbeat / claim / veto / finalize / rent | 2,291 B | 2,510 B (0 B finalize/rent) | 0 B | **19,859 / 20,699 / 20,225 / 205 / 329** | 0.248-0.259% signed |
 | **Fixed 2-of-3 DAO (`L1-128` / `L3-192`)** | 2-of-3 DAO Spend (`G0 + G2`) | 1,828 / 1,868 B | 1,487 / 2,991 B | 0 B | **23,241 / 32,453** | 0.290% / 0.406% |
-| **Dynamic Unlimited DAO (`L1-128`)** | Spend (`3..10,000` members) / Add / Revoke / Rotate / Rent | 2,773 B | 1,692-3,190 B | 0 B | **23,097-25,192 / 223** | 0.289-0.315% (0.003% rent) |
+| **Dynamic Unlimited DAO (`L1-128`)** | Spend / Add / Revoke / Rotate / Rent | 2,773 B | 2,016 B (spend) | 0 B | **23,711 / 23,257 / 23,696 / 25,192 / 223** | 0.291-0.315% (0.003% rent) |
 | **Dynamic Unlimited DAO (`L5-256`)** | Spend / Add / Revoke / Rotate / Rent | 2,755 B | 5,468 B | 0 B | **43,189 / 41,692 / 41,728 / 42,312 / 223** | 0.521-0.540% (0.003% rent) |
-| **3-of-5 Bridge Guard (`L1-128` / `L3-192`)** | Two-input release, including treasury lock / guard solo refresh | 1,901 / 1,941 B | 2,228 / 4,484 B | 0 B | **36,298 / 50,598** (248 refresh) | 0.454% / 0.632% release |
+| **3-of-5 Bridge Guard (`L1-128` / `L3-192`)** | Two-input release (`INPUTS` + `OUTPUTS` bound), including treasury lock / guard solo refresh | 1,920 / 1,960 B | 2,228 / 4,484 B | 0 B | **37,526 / 53,167** (248 refresh) | 0.469% / 0.664% release |
 | **NFT-gated treasury lock** | Lock input alone, NFT and age check | 107 B | 0 B | 0 B | **37** | 0.00046% |
 | **Atomic Swap Escrow (`L1-128` / `L5-256`)** | Claim / Refund (`0 B` Schnorr) | 890 / 892 B | 616/584 & 2,216/2,184 B | 0 B | **11,582 / 10,755** & **19,039 / 18,685** | 0.134-0.238% |
 | **Eltoo Payment Channel (`L1-128`)** | Cooperative close / unilateral / supersede / timeout / rent | 2,669 B | 1,499 B (0 B timeout/rent) | 0 B | **22,584 / 22,958 / 22,949 / 330 / 394** | 0.282-0.287% signed |

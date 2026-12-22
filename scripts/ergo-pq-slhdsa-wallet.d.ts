@@ -139,10 +139,12 @@ export interface SpendSafetyOptions {
   requireFeeOutput?: boolean;
   minFeeNano?: AmountInput;
   /**
-   * Strict boolean. When true, outputs may exceed the vault inputs (value added by external inputs),
-   * but total output ERG below the vault input ERG is still rejected.
+   * Strict boolean. When true, caller must also supply `externalInputs` whose full boxes are
+   * committed into the SLH-DSA `txDigest` before signing (and balanced against `outputs`).
    */
   allowExternalFunding?: boolean;
+  /** Optional external (non-vault) full input boxes bound into `txDigest` when `allowExternalFunding: true`. */
+  externalInputs?: VaultInputBox[];
   /** Cap on the summed miner fee outputs. Default DEFAULT_MAX_FEE_NANO (0.1 ERG). */
   maxFeeNano?: AmountInput;
   /** Explicit opt-in to exceed maxFeeNano. */
@@ -164,7 +166,7 @@ export interface PureSpendTxResult {
   anchorRemainingBlocks: number | null;
   txDigestHex: string;
   signatureHex: string;
-  requiresSchnorrCoSign: false;
+  requiresSchnorrCoSign: boolean;
   tx: {
     inputs: NodeSignedInput[];
     dataInputs: Array<{ boxId: string }>;
@@ -207,7 +209,7 @@ export interface HybridEscapeTxResult {
   escapePqPkHashHex: string;
   txDigestHex: string;
   signatureHex: string;
-  requiresSchnorrCoSign: false;
+  requiresSchnorrCoSign: boolean;
   tx: {
     inputs: NodeSignedInput[];
     dataInputs: Array<{ boxId: string }>;
@@ -222,7 +224,7 @@ export interface RentRefreshTxResult {
   p2sAddress: string;
   stubErgoTreeHex: string;
   verifierAstHashHex: string;
-  requiresSchnorrCoSign: false;
+  requiresSchnorrCoSign: boolean;
   tx: {
     inputs: NodeSignedInput[];
     dataInputs: [];
@@ -371,6 +373,8 @@ export interface StatelessSlhDsaTxVerification {
   anchorRemainingBlocks: number | null;
   stubErgoTreeHex: string | null;
   verifierAstHashHex: string | null;
+  /** Advisory non-consensus warnings (e.g., high miner fee or intentional token burn). */
+  warnings: string[];
   reason: string | null;
 }
 export function verifyStatelessSlhDsaTx(params: {

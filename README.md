@@ -39,14 +39,14 @@ node scripts/evaluate-all.mjs --quick
 # 1. Run all 175 Scala tests across 28 suites (Layer 0, ZeroForkPqShortcuts, DirectValueWotsOracle, Wave 4 + Wave 5 zero-fork, Layer 1 FSM & P6, Turnstile, SHRINCS, Rule B, Lean)
 sbt test
 
-# 2. Verify Rule B vectors, descriptor import (126 negative cases), 9/9 classical Ergo derivation vectors, Scheme 101 recovery & 10-addr HD demo
+# 2. Verify Rule B vectors, descriptor import (175 negative cases), 9/9 classical Ergo derivation vectors, Scheme 101 recovery & 10-addr HD demo
 mkdir -p target
 sbt --error "run export-rule-b-vectors" > target/rule-b-live.json
 node scripts/verify-rule-b-vectors.mjs docs/rule-b-test-vectors.json target/rule-b-live.json
 node scripts/test-rule-b-sdk.mjs
 node scripts/demo-rule-b-hd-slhdsa.mjs
 
-# 3. Verify Pure-JS SLH-DSA SDK (4/4 ACVP, 8/8 spend vectors, 31 guards, FIPS 205 mod-15 oracle) & JS -> Scala verifier (6/6)
+# 3. Verify Pure-JS SLH-DSA SDK (4/4 ACVP, 8/8 spend vectors, 32 guards, FIPS 205 mod-15 oracle) & JS -> Scala verifier (6/6)
 mkdir -p target
 node scripts/verify-slhdsa-wallet-sdk.mjs --emit-bundle target/js-slhdsa.json
 sbt --error "run verify-js-slhdsa-tx target/js-slhdsa.json"

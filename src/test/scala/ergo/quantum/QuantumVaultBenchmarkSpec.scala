@@ -537,6 +537,52 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
     val bPost       = shelterXmss.signOutputs(0, WotsPlus.outputsDigest(postOuts))
     val postExt     = ContextExtension(Map(0.toByte -> ByteArrayConstant(bPost.rAndSig), 1.toByte -> ByteArrayConstant(bPost.authPathFlat), 2.toByte -> ByteConstant(0.toByte)))
     proveAndVerify(escapedBox, postOuts, hEmergency + 1, postExt).get._1 shouldBe true
+
+    // Live verification of all 4 rows in docs/EVIDENCE-LOG.md Section 3.3 (Hybrid Escape Vault Size & Cost Matrix)
+    val expectedMatrix = Seq(
+      (WotsPlus.L1_128, 4,  1990, 2127, 2161, 890L, 937L, 11370L, 651),
+      (WotsPlus.L1_128, 10, 1998, 2135, 2169, 890L, 937L, 11891L, 748),
+      (WotsPlus.L5_256, 4,  1972, 2125, 2159, 890L, 937L, 20147L, 2316),
+      (WotsPlus.L5_256, 10, 1980, 2133, 2167, 890L, 937L, 21197L, 2508)
+    )
+    expectedMatrix.foreach { case (mTier, mDepth, expTree, expRest, expArmed, expArm, expExec, expPqEsc, expPqExt) =>
+      val mEnv = QuantumVaultContracts.hybridVaultEnv(VaultNftC, mDepth, HybridTimelock)
+      val (mTree, mBytes) = QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(mTier), mEnv)
+      val mXmss = WotsPlus.buildXmssTree(mTier, mDepth, WotsPlus.randomBytes(32, 8888L), VaultNftC, 0.toByte)
+      val mRestBox = new ErgoBox(
+        VaultInitialErg, mTree, Colls.fromItems(tokenPair(VaultNftC)),
+        Map(R4 -> GroupElementConstant(hotPkGE), R5 -> IntConstant(0), R6 -> IntConstant(0), R7 -> ByteArrayConstant(mXmss.root), R8 -> IntConstant(0), R9 -> ByteArrayConstant(Array.emptyByteArray)),
+        DummyTxId, 0.toShort, h0
+      )
+      val mRestAfter = new ErgoBoxCandidate(
+        80L * OneErg, mTree, hExec, Colls.fromItems(tokenPair(VaultNftC)),
+        Map(R4 -> GroupElementConstant(hotPkGE), R5 -> IntConstant(0), R6 -> IntConstant(0), R7 -> ByteArrayConstant(mXmss.root), R8 -> IntConstant(0), R9 -> ByteArrayConstant(Array.emptyByteArray))
+      )
+      val mNormOuts = IndexedSeq(mRestAfter, new ErgoBoxCandidate(20L * OneErg, RecipientTree, hExec))
+      val mArmedCand = new ErgoBoxCandidate(
+        VaultInitialErg, mTree, h0, Colls.fromItems(tokenPair(VaultNftC)),
+        Map(R4 -> GroupElementConstant(hotPkGE), R5 -> IntConstant(1), R6 -> IntConstant(0), R7 -> ByteArrayConstant(mXmss.root), R8 -> IntConstant(hExec), R9 -> ByteArrayConstant(WotsPlus.outputsDigest(mNormOuts)))
+      )
+      val mArm = proveAndVerify(mRestBox, IndexedSeq(mArmedCand), h0, secrets = Seq(HotOwnerSecret))
+      mArm.get._1 shouldBe true
+      val mArmedBox = mArmedCand.toBox(DummyTxId, 0.toShort)
+      val mExec = proveAndVerify(mArmedBox, mNormOuts, hExec, secrets = Seq(HotOwnerSecret))
+      mExec.get._1 shouldBe true
+      val (mPureTree, _) = QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(mTier), QuantumVaultContracts.wotsEnv(VaultNftC, mDepth))
+      val mShelter = WotsPlus.buildXmssTree(mTier, mDepth, WotsPlus.randomBytes(32, 9999L), VaultNftC, 0.toByte)
+      val mEscCand = new ErgoBoxCandidate(VaultInitialErg, mPureTree, hEmergency, Colls.fromItems(tokenPair(VaultNftC)), Map(R4 -> IntConstant(0), R5 -> ByteArrayConstant(mShelter.root)))
+      val mSig = mXmss.signOutputs(0, WotsPlus.outputsDigest(IndexedSeq(mEscCand)))
+      val mEscExt = ContextExtension(Map(0.toByte -> ByteArrayConstant(mSig.rAndSig), 1.toByte -> ByteArrayConstant(mSig.authPathFlat), 2.toByte -> ByteConstant(1.toByte)))
+      val mEsc = proveAndVerify(mArmedBox, IndexedSeq(mEscCand), hEmergency, mEscExt)
+      mEsc.get._1 shouldBe true
+      mBytes.length shouldBe expTree
+      mRestBox.bytes.length shouldBe expRest
+      mArmedBox.bytes.length shouldBe expArmed
+      mArm.get._2 shouldBe expArm
+      mExec.get._2 shouldBe expExec
+      mEsc.get._2 shouldBe expPqEsc
+      serializedExtBytes(mEscExt) shouldBe expPqExt
+    }
   }
 
   // =================================================================================================
@@ -699,8 +745,8 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
           Map(R4 -> CollectionConstant[SCollection[SByte.type]](rootsColl, SCollection.SByteArray), R5 -> IntArrayConstant(indices))
         )
 
-      def signQuorum(gA: Int, idxA: Int, gB: Int, idxB: Int, gC: Int, idxC: Int, isTerm: Byte, outs: IndexedSeq[ErgoBoxCandidate]): ContextExtension = {
-        val dig = WotsPlus.outputsDigest(outs)
+      def signQuorum(gA: Int, idxA: Int, gB: Int, idxB: Int, gC: Int, idxC: Int, isTerm: Byte, ins: IndexedSeq[ErgoBox], outs: IndexedSeq[ErgoBoxCandidate]): ContextExtension = {
+        val dig = WotsPlus.inputsAndOutputsDigest(ins, outs)
         val bA  = guardians(gA).signOutputs(idxA, dig)
         val bB  = guardians(gB).signOutputs(idxB, dig)
         val bC  = guardians(gC).signOutputs(idxC, dig)
@@ -723,7 +769,7 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       val nextLock1  = new ErgoBoxCandidate(9_750L * OneErg, lockTree, h0)
       val payoutOut  = new ErgoBoxCandidate(250L * OneErg, RecipientTree, h0)
       val outs1      = IndexedSeq(nextGuard1, nextLock1, payoutOut)
-      val guardExt1  = signQuorum(0, 0, 2, 0, 4, 0, 0.toByte, outs1)
+      val guardExt1  = signQuorum(0, 0, 2, 0, 4, 0, 0.toByte, IndexedSeq(guardBox0, lockBox0), outs1)
 
       val multiRes = proveAndVerifyMulti(IndexedSeq(guardBox0, lockBox0), IndexedSeq(guardExt1, ContextExtension.empty), outs1, h0)
       multiRes.isSuccess shouldBe true
@@ -754,13 +800,13 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       fakeUnlock.map(_._1).getOrElse(false) shouldBe false
 
       // --- Attack E3: Duplicate guardian in 3-of-5 quorum (gA=0, gB=2, gC=2) ---
-      val dupExt = signQuorum(0, 0, 2, 0, 2, 0, 0.toByte, outs1)
+      val dupExt = signQuorum(0, 0, 2, 0, 2, 0, 0.toByte, IndexedSeq(guardBox0, lockBox0), outs1)
       val dupRes = proveAndVerifyMulti(IndexedSeq(guardBox0, lockBox0), IndexedSeq(dupExt, ContextExtension.empty), outs1, h0)
       dupRes.map(_._1).getOrElse(false) shouldBe false
 
       // --- Attack E4: Tampering with offline guardian #1's leaf counter ([1,1,1,0,1] instead of [1,0,1,0,1]) ---
       val badOffOuts = IndexedSeq(makeGuardCand(Array(1, 1, 1, 0, 1), h0), nextLock1, payoutOut)
-      val badOffExt  = signQuorum(0, 0, 2, 0, 4, 0, 0.toByte, badOffOuts)
+      val badOffExt  = signQuorum(0, 0, 2, 0, 4, 0, 0.toByte, IndexedSeq(guardBox0, lockBox0), badOffOuts)
       val badOffRes  = proveAndVerifyMulti(IndexedSeq(guardBox0, lockBox0), IndexedSeq(badOffExt, ContextExtension.empty), badOffOuts, h0)
       badOffRes.map(_._1).getOrElse(false) shouldBe false
 
@@ -768,6 +814,11 @@ class QuantumVaultBenchmarkSpec extends AnyFlatSpec with Matchers {
       val hijackOuts = IndexedSeq(nextGuard1, nextLock1, new ErgoBoxCandidate(250L * OneErg, AttackerTree, h0))
       val hijackRes  = proveAndVerifyMulti(IndexedSeq(guardBox0, lockBox0), IndexedSeq(guardExt1, ContextExtension.empty), hijackOuts, h0)
       hijackRes.map(_._1).getOrElse(false) shouldBe false
+
+      // --- Attack E6: Substituting a different treasury lock box holding extra tokens (same ERG & outputs) ---
+      val tokenLockBox = new ErgoBox(10_000L * OneErg, lockTree, Colls.fromItems(tokenPair(FakeNftE)), Map.empty, DummyTxId, 9.toShort, h0)
+      val subRes       = proveAndVerifyMulti(IndexedSeq(guardBox0, tokenLockBox), IndexedSeq(guardExt1, ContextExtension.empty), outs1, h0)
+      subRes.map(_._1).getOrElse(false) shouldBe false
     }
 
     // --- Print Full Multi-Tier Measured Benchmark Matrix ---

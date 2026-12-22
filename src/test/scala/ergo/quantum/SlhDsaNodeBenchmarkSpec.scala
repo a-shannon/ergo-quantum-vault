@@ -498,12 +498,18 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
     val discourse = SlhDsaNodeBenchmark.formatDiscourseReport(res)
     val json = SlhDsaNodeBenchmark.formatJsonReport(res)
 
+    // PATH-SANITIZER-FIXTURE-BEGIN
     // Flag allowlist & free-text sanitizer must drop arbitrary paths/usernames
+    val unixAliceSecret = Seq("", "Users", "alice", "secret").mkString("/")
+    val winBobFlag = Seq("C:", "Users", "bob", "UseSHA256Intrinsics").mkString("\\")
+    val winAliceJdk = Seq("C:", "Users", "alice", "jdk").mkString("\\")
+    val unixAliceJdk = Seq("", "Users", "alice", "jdk").mkString("/")
+    val unixHomePi = Seq("", "home", "pi").mkString("/")
     val hostileFlags = Seq(
       "-XX:+UnlockDiagnosticVMOptions",
       "-XX:-UseSHA256Intrinsics",
-      "-Dsigma.crypto.slhDsaSha256Backend=/Users/alice/secret",
-      "-Dcustom.path=C:\\Users\\bob\\UseSHA256Intrinsics",
+      s"-Dsigma.crypto.slhDsaSha256Backend=$unixAliceSecret",
+      s"-Dcustom.path=$winBobFlag",
       "-Dsigma.crypto.slhDsaSha256Backend=pure"
     )
     val sanitizedFlags = SlhDsaNodeBenchmark.sanitizeJvmFlags(hostileFlags)
@@ -512,8 +518,8 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
     // Preserve repeated conflicting flags in exact order so last-wins JVM semantics remain visible in reports
     val repeatedFlags = SlhDsaNodeBenchmark.sanitizeJvmFlags(Seq("-XX:+UseSHA256Intrinsics", "-XX:-UseSHA256Intrinsics", "-XX:+UseSHA256Intrinsics"))
     assert(repeatedFlags == "-XX:+UseSHA256Intrinsics,-XX:-UseSHA256Intrinsics,-XX:+UseSHA256Intrinsics")
-    assert(SlhDsaNodeBenchmark.sanitizeToken("C:\\Users\\alice\\jdk") == "redacted")
-    assert(SlhDsaNodeBenchmark.sanitizeToken("/Users/alice/jdk") == "redacted")
+    assert(SlhDsaNodeBenchmark.sanitizeToken(winAliceJdk) == "redacted")
+    assert(SlhDsaNodeBenchmark.sanitizeToken(unixAliceJdk) == "redacted")
 
     // Short (<4 char) identities, post-stripping materialization, post-truncation match, and FQDN short-host match
     assert(SlhDsaNodeBenchmark.sanitizeTokenWithIdentities("OpenJDK pi", 64, "", "pi", "") == "redacted")
@@ -522,7 +528,8 @@ class SlhDsaNodeBenchmarkSpec extends AnyFunSuite {
     assert(SlhDsaNodeBenchmark.sanitizeTokenWithIdentities("OpenJDK " + ("a" * 53) + " piX", 64, "", "", "pi") == "redacted")
     assert(SlhDsaNodeBenchmark.sanitizeTokenWithIdentities("OpenJDK srvci-cache", 64, "/srv/ci-cache", "", "") == "redacted")
     assert(SlhDsaNodeBenchmark.sanitizeTokenWithIdentities("OpenJDK secretbox", 64, "", "", "secretbox.local") == "redacted")
-    assert(SlhDsaNodeBenchmark.sanitizeTokenWithIdentities("OpenJDK 64-Bit Server VM", 64, "/home/pi", "pi", "pi.local") == "OpenJDK 64-Bit Server VM")
+    assert(SlhDsaNodeBenchmark.sanitizeTokenWithIdentities("OpenJDK 64-Bit Server VM", 64, unixHomePi, "pi", "pi.local") == "OpenJDK 64-Bit Server VM")
+    // PATH-SANITIZER-FIXTURE-END
 
     // Pure ASCII, zero pipe-table separators, zero URLs, zero user.home / user.name / hostname leakage
     val userHome = Option(System.getProperty("user.home")).getOrElse("").trim

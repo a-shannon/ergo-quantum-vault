@@ -142,6 +142,42 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       val signLeaf1 = EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, leafIndex = 1, outsDigest = digestB)
       signLeaf1.isSuccess shouldBe true
       EncryptedXmssKeystore.signedLeaves(signLeaf1.get._2, pass).keySet shouldBe Set(0, 1)
+
+      // A failed save returns no signature. The reservation is passed to the save step before signing.
+      var offered = Option.empty[EncryptedXmssKeystore.KeystoreEnvelope]
+      val unsaved = EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, 0, digestA,
+        env => { offered = Some(env); throw new java.io.IOException("disk full") })
+      unsaved.failed.get shouldBe a[java.io.IOException]
+      EncryptedXmssKeystore.signedLeaves(offered.get, pass) shouldBe Map(0 -> Base16.encode(digestA))
+
+      // A failure must prevent signer invocation, even if an earlier result would have been discarded.
+      var calls = 0
+      intercept[java.io.IOException] {
+        EncryptedXmssKeystore.persistThenSign(reloaded, offered.get,
+          _ => throw new java.io.IOException("save failed")) {
+          calls += 1
+          bundle1
+        }
+      }
+      calls shouldBe 0
+
+      // Mutating caller input buffer during save cannot alter the signed digest snapshot.
+      val input = digestA.clone()
+      val saved = EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, 0, input,
+        env => {
+          EncryptedXmssKeystore.signedLeaves(env, pass) shouldBe Map(0 -> Base16.encode(digestA))
+          java.util.Arrays.fill(input, 0.toByte)
+        }).get
+      saved._1.packedAll.sameElements(bundle1.packedAll) shouldBe true
+
+      // An unchanged ledger is not written again, and the file path keeps one reservation per leaf.
+      EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, 0, digestA,
+        _ => fail("unexpected save")).isSuccess shouldBe true
+      EncryptedXmssKeystore.signAndPersistWithReuseGuard(ksPath, pass, 0, digestA).isSuccess shouldBe true
+      EncryptedXmssKeystore.signAndPersistWithReuseGuard(ksPath, pass, 0, digestB)
+        .failed.get shouldBe a[SecurityException]
+      EncryptedXmssKeystore.signedLeaves(EncryptedXmssKeystore.loadEnvelope(ksPath), pass) shouldBe
+        Map(0 -> Base16.encode(digestA))
     } finally {
       Files.walk(tmpDir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.deleteIfExists)
     }
@@ -233,6 +269,13 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
     rescued.signedEscapeTx.outputCandidates.map(_.value).sum shouldBe armedRogue.value
     rescued.signedEscapeTx.outputCandidates.last.ergoTree shouldBe QuantumVaultContracts.CanonicalMinerFeeErgoTree
     } finally {
+      val prefix = path.getFileName.toString + ".rescue-"
+      val parent = Option(path.toAbsolutePath.getParent)
+      parent.foreach { dir =>
+        val stream = Files.list(dir)
+        try stream.forEach { p => if (p.getFileName.toString.startsWith(prefix)) Files.deleteIfExists(p) }
+        finally stream.close()
+      }
       Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
       Files.deleteIfExists(path)
     }
@@ -320,7 +363,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
     val nextLock = new ErgoBoxCandidate(49_000L * OneErg, lockTree, h0 + 1)
     val payout   = new ErgoBoxCandidate(1_000L * OneErg, recipTree, h0 + 1)
     val relOuts  = IndexedSeq(nextPqGuard, nextLock, payout)
-    val relDig   = WotsPlus.outputsDigest(relOuts)
+    val relDig   = WotsPlus.inputsAndOutputsDigest(IndexedSeq(newPqGuardBox, treasuryLockBox), relOuts)
     val pqExt = ContextExtension(
       Map(
         0.toByte -> ByteArrayConstant(pqGuardians(1).signOutputs(0, relDig).packedAll),

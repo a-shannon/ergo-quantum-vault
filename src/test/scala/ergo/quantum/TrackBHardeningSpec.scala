@@ -396,7 +396,39 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       assert(outputs.size == 2 && outputs.head.value == OneErg - config.feeNanoErg)
       assert(outputs(1).ergoTree == CanonicalMinerFeeErgoTree && outputs(1).value == config.feeNanoErg)
       assert(EncryptedXmssKeystore.signedLeaves(EncryptedXmssKeystore.loadEnvelope(path), pass).contains(0))
+
+      // Retry 1 block later MUST succeed idempotently with identical signed rescue tx (no leaf-conflict error)
+      val retry = EscapeWatchtower.evaluateAndProtect(box, height + 1, Set.empty, path, pass, config).get
+        .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
+      assert(retry.signedEscapeTx.id == rescue.signedEscapeTx.id)
+      assert(retry.blocksRemainingBeforeTheft == rescue.blocksRemainingBeforeTheft - 1)
+
+      // Shelter reusing the watched hybrid vault's own XMSS root MUST be rejected (prevents R4=0 leaf-0 reuse)
+      val sameRootShell = EncryptedXmssKeystore.hashVaultDescriptor(tier, 1, nft, owner.root)
+      assert(EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, pass, config.copy(shelter = sameRootShell)).isFailure)
+
+      // AvlCommitteeProver MUST reject rotating back to a previously retired root (C -> D -> C)
+      val daoProver = new AvlCommitteeProver(nft, tier, treeDepth = 4)
+      val rootC = WotsPlus.randomBytes(tier.hashLen, 9901L)
+      val rootD = WotsPlus.randomBytes(tier.hashLen, 9902L)
+      val rootG1 = WotsPlus.randomBytes(tier.hashLen, 9903L)
+      daoProver.bootstrapMembers(Seq(0L -> rootC, 1L -> rootG1))
+      assert(daoProver.proveRotateGuardian(0L, 1L, 0L, rootD).isSuccess)
+      assert(daoProver.proveRotateGuardian(0L, 1L, 0L, rootC).isFailure)
+
+      // OneTimeLeafGuard MUST reject signing two distinct HTLC boxes under the same one-time public key
+      val htlcGuard = new WotsPlus.OneTimeLeafGuard()
+      val htlcSeed  = WotsPlus.randomBytes(32, 9910L)
+      val swapHash  = WotsPlus.randomBytes(32, 9911L)
+      val boxId1    = WotsPlus.randomBytes(32, 9912L)
+      val boxId2    = WotsPlus.randomBytes(32, 9913L)
+      val dig1      = WotsPlus.randomBytes(32, 9914L)
+      val sigFirst  = htlcGuard.signGuarded(tier, htlcSeed, swapHash, boxId1, 0.toByte, dig1)
+      val sigSame   = htlcGuard.signGuarded(tier, htlcSeed, swapHash, boxId1, 0.toByte, dig1)
+      assert(java.util.Arrays.equals(sigFirst, sigSame))
+      intercept[SecurityException](htlcGuard.signGuarded(tier, htlcSeed, swapHash, boxId2, 0.toByte, dig1))
     } finally {
+      Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + s".rescue-${Base16.encode(box.id).toLowerCase(java.util.Locale.ROOT)}-leaf-0.json"))
       Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
       Files.deleteIfExists(path)
     }

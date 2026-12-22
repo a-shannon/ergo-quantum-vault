@@ -1,7 +1,8 @@
 package ergo.quantum
 
-import org.ergoplatform.ErgoBoxCandidate
+import org.ergoplatform.{ErgoBox, ErgoBoxCandidate}
 import scorex.crypto.hash.Blake2b256
+import scorex.util.encode.Base16
 
 import java.nio.ByteBuffer
 import java.security.SecureRandom
@@ -88,6 +89,20 @@ object WotsPlus {
     outputs.foldLeft(OutputsInitSeed) { (acc, box) =>
       Blake2b256.hash(acc ++ box.bytesWithNoRef)
     }
+
+  /**
+    * Canonical fold over INPUTS (by boxId) followed by OUTPUTS (by bytesWithoutRef), matching
+    * `bridgeGuardQuorum3of5Script` so a multi-input quorum signature cannot be replayed against a
+    * substituted treasury lock box holding extra tokens.
+    */
+  def inputsAndOutputsDigest(inputs: Seq[ErgoBox], outputs: Seq[ErgoBoxCandidate]): Array[Byte] = {
+    val inDig = inputs.foldLeft(OutputsInitSeed) { (acc, box) =>
+      Blake2b256.hash(acc ++ box.id)
+    }
+    outputs.foldLeft(inDig) { (acc, box) =>
+      Blake2b256.hash(acc ++ box.bytesWithNoRef)
+    }
+  }
 
   /**
     * Canonical randomized message digest signed by WOTS+ (truncated to tier.hashLen):
@@ -234,6 +249,12 @@ object WotsPlus {
     * Single-use WOTS+ public key leaf for 1-time boxes (e.g., Atomic Swap Escrow)
     * where no Merkle tree is required. Anchors key derivation to `swapAnchor` (e.g., `swapHash`,
     * known before box creation) and `roleSlot` (0 = claim receiver, 1 = refund sender).
+    *
+    * SECURITY INVARIANT: Each HTLC MUST use a strictly unique one-time key (fresh `secretSeed`
+    * or unique per-HTLC `swapAnchor`). Even though `signOneTimeLeaf` binds `boxId` into the
+    * message digest, signing TWO distinct HTLC boxes that share the same `(secretSeed, swapAnchor, roleSlot)`
+    * reuses the same WOTS+ one-time secret chains and leaks forgery preimages. Use `OneTimeLeafGuard`
+    * (backed by persistent storage in production) to enforce single-use per public key.
     */
   def computeOneTimeLeafPk(
       tier: SecurityTier,
@@ -244,9 +265,40 @@ object WotsPlus {
     computeLeafHash(tier, secretSeed, swapAnchor, roleSlot, leafIndex = 0)
 
   /**
+    * Per-public-key single-use reservation guard for `signOneTimeLeaf`.
+    * Refuses signing a second distinct `(boxId, outsDigest)` under the same one-time public key
+    * (closing cross-HTLC WOTS+ one-time key reuse when two swaps share a `swapHash`).
+    */
+  final class OneTimeLeafGuard {
+    private val reserved = scala.collection.mutable.Map.empty[String, String]
+
+    def signGuarded(
+        tier: SecurityTier,
+        secretSeed: Array[Byte],
+        swapAnchor: Array[Byte],
+        boxId: Array[Byte],
+        roleSlot: Byte,
+        outsDigest: Array[Byte]
+    ): Array[Byte] = synchronized {
+      val pkHex = Base16.encode(computeOneTimeLeafPk(tier, secretSeed, swapAnchor, roleSlot))
+      val bindingHex = Base16.encode(Blake2b256.hash(boxId ++ outsDigest))
+      reserved.get(pkHex) match {
+        case Some(existing) if existing != bindingHex =>
+          throw new SecurityException(
+            s"One-time WOTS+ public key $pkHex was already used to sign a different HTLC box/digest; refusing second signature to prevent key reuse"
+          )
+        case _ =>
+          reserved.update(pkHex, bindingHex)
+          signOneTimeLeaf(tier, secretSeed, swapAnchor, boxId, roleSlot, outsDigest)
+      }
+    }
+  }
+
+  /**
     * Sign `outsDigest` for a specific HTLC `boxId` using a single-use WOTS+ key.
     * Chain tweak uses `swapAnchor` (known at keygen); message digest additionally binds `boxId`
-    * (`SELF.id`) to prevent cross-box replay even if two HTLCs share the same `swapHash`.
+    * (`SELF.id`) to prevent cross-box replay. Callers MUST still never reuse the same
+    * `(secretSeed, swapAnchor, roleSlot)` across two distinct HTLC boxes (prefer `OneTimeLeafGuard`).
     */
   def signOneTimeLeaf(
       tier: SecurityTier,

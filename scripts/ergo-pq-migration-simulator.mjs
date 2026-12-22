@@ -125,7 +125,7 @@ export const STEADY_STATE_PROFILES = Object.freeze([
     txBytes: 9_724,
     nodeCost: 104_400,
     utxosPerTx: 1,
-    basis: "Measured (ergo-6.0.8.jar; Mainnet PoC #1,935,300)",
+    basis: "Measured (ergo-6.0.8.jar 1in/2out fixture; live Mainnet PoC #1,935,300 was a 2-UTXO batch at 11,423 B)",
     notes: "Stateless NIST FIPS 205; cost-bound; requires off-chain 1,660 B AST backup.",
   },
   {
@@ -137,7 +137,7 @@ export const STEADY_STATE_PROFILES = Object.freeze([
     txBytes: 9_919,
     nodeCost: 106_569,
     utxosPerTx: 1,
-    basis: "Measured (ergo-6.0.8.jar; Mainnet PoC #1,937,559)",
+    basis: "Measured (ergo-6.0.8.jar 1in/2out fixture; live Mainnet PoC #1,937,559 measured 9,917 B)",
     notes: "Dual SLH-DSA + Schnorr; separate-cold-seed Mode 1 escape; cost-bound.",
   },
   {

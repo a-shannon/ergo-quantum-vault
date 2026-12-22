@@ -598,6 +598,10 @@ class TopUpRaceAndRuleBSpec extends AnyFunSuite {
     // Guard check: deriveRoot requires exact 64-byte BIP39 seed; expand requires non-empty printable ASCII; experimental scheme in 100..255
     intercept[IllegalArgumentException](RuleBKeyDerivation.deriveRoot(new Array[Byte](32)))
     intercept[IllegalArgumentException](RuleBKeyDerivation.deriveHardenedChild(RuleBKeyDerivation.deriveRoot(trezorSeed), -1))
+    for (scheme <- Seq(0, 256))
+      intercept[IllegalArgumentException](RuleBKeyDerivation.deriveLeaf(trezorSeed, 0, scheme, 0, 0))
+    assert(RuleBKeyDerivation.deriveLeaf(trezorSeed, 0, 255, 0, 0).length == 32)
+    assert(RuleBKeyDerivation.deriveHardenedChild(RuleBKeyDerivation.deriveRoot(trezorSeed), 256).key.length == 32)
     val dummyLeaf = new Array[Byte](32)
     intercept[IllegalArgumentException](RuleBKeyDerivation.expand(dummyLeaf, "", 32))
     intercept[IllegalArgumentException](RuleBKeyDerivation.expand(dummyLeaf, "bad\nlabel", 32))

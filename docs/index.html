@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http: https:; base-uri 'none'; form-action 'none'; object-src 'none'" />
   <title>Ergo Zero-Fork Quantum Vaults - Interactive Sigma v6 Playground</title>
   <style>
     :root {
@@ -442,7 +443,7 @@
               <td><strong>Ergo Guard Quorum</strong></td>
               <td>Hardcoded <code>secp256k1</code> threshold box</td>
               <td style="color:var(--amber);">Safe vs factoring, vulnerable to future CRQC</td>
-              <td style="color:var(--green);font-weight:700;">3-of-5 Bridge Guard: Pure-Hash WOTS+/XMSS Guard Box (36,298 script L1 / 50,598 L3 | 0 B Schnorr | local age-checked Lock Box model)</td>
+              <td style="color:var(--green);font-weight:700;">3-of-5 Bridge Guard: Pure-Hash WOTS+/XMSS Guard Box (37,526 script L1 / 53,167 L3 | 0 B Schnorr | INPUTS+OUTPUTS bound | local age-checked Lock Box model)</td>
             </tr>
             <tr>
               <td><strong>Ergo Treasury Lock Box</strong></td>
@@ -848,7 +849,7 @@
         vEl.textContent = "Identical message - edit the Attacker box to test a forgery!";
       } else {
         vEl.style.color = "var(--green)";
-        vEl.textContent = `FORGERY IMPOSSIBLE (Real Blake2b-256): ${drops}/35 chains dropped (red) -> must invert Blake2b-256 backwards!`;
+        vEl.textContent = `FORGERY BLOCKED (Real Blake2b-256 preimage required): ${drops}/35 chains dropped (red) -> attacker would have to invert Blake2b-256 backwards!`;
       }
     }
     document.getElementById("recalcWots").addEventListener("click", renderWotsLab);
@@ -1218,6 +1219,21 @@
         );
     }
 
+    function parseStrictLeafField(maxLeaves, allowExhausted) {
+      const raw = String(document.getElementById("qvPersonalLeafIdx").value ?? "").trim();
+      if (!/^(?:0|[1-9]\d*)$/.test(raw)) {
+        throw new Error(`Leaf index must be a non-negative decimal integer (got ${JSON.stringify(raw)}).`);
+      }
+      const n = Number(raw);
+      const upper = allowExhausted ? maxLeaves : maxLeaves - 1;
+      if (!Number.isSafeInteger(n) || n < 0 || n > upper) {
+        throw new Error(`Leaf index ${n} is out of range (expected 0..${upper}).`);
+      }
+      return n;
+    }
+
+    const sessionHighWaterNextLeaf = new Map();
+
     function updatePersonalSummary() {
       const el = document.getElementById("qvPersonalSummary");
       if (!el || !TN_KIT) return;
@@ -1225,7 +1241,7 @@
         const prof = getSelectedProfile();
         const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
         const nftHex  = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
-        const leafIdx = Number(document.getElementById("qvPersonalLeafIdx").value);
+        const leafIdx = parseStrictLeafField(prof.maxLeaves, true);
         if (!/^[0-9a-f]{64}$/.test(seedHex) || !/^[0-9a-f]{64}$/.test(nftHex)) {
           el.textContent = "Enter a 64-hex local seed and 64-hex singleton NFT ID (auto-populated when Nautilus Testnet connects).";
           return;
@@ -1456,7 +1472,7 @@
           );
         }
         const inputCreationHeight = parseInt(rawCh, 10);
-        const leafIdx = Number(document.getElementById("qvPersonalLeafIdx").value);
+        const leafIdx = parseStrictLeafField(prof.maxLeaves, false);
         const lockNano  = nanoErg("qvPersonalLockErg");
         const spendNano = nanoErg("qvPersonalSpendErg");
         const feeNano   = 2000000n;
@@ -1505,11 +1521,17 @@
           });
         }
         if (revision !== formRevision) return;
+        const nextSafeLeaf = leafIdx + 1;
+        const vaultSessionKey = `${prof.id}:${nftHex}`;
+        const prevHwm = sessionHighWaterNextLeaf.get(vaultSessionKey) || 0;
+        const updatedNextLeaf = Math.max(prevHwm, nextSafeLeaf);
+        sessionHighWaterNextLeaf.set(vaultSessionKey, updatedNextLeaf);
+        document.getElementById("qvPersonalLeafIdx").value = String(updatedNextLeaf);
         lastPersonalSignedTx = built.tx;
         lastPersonalIsPreview = false;
         lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
         document.getElementById("txJsonOut").textContent = lastBuiltTxStr;
-        statusEl.textContent = `Signed ${prof.id} Leaf #${leafIdx} in pure JS (proofBytes="", 0 B Schnorr, outsDigest=${built.outsDigestHex.slice(0, 16)}...). This leaf is reserved in this browser.`;
+        statusEl.textContent = `Signed ${prof.id} Leaf #${leafIdx} in pure JS (proofBytes="", 0 B Schnorr, outsDigest=${built.outsDigestHex.slice(0, 16)}...). Next safe leaf advanced to #${updatedNextLeaf}; export an updated backup before closing.`;
       } catch (e) {
         lastPersonalSignedTx = null;
         statusEl.textContent = "Personal WOTS+ Sign Error: " + e.message;
@@ -1531,9 +1553,13 @@
           );
         }
         const inputCreationHeight = parseInt(rawCh, 10);
-        const leafIdx = Number(document.getElementById("qvPersonalLeafIdx").value);
+        const leafIdx = parseStrictLeafField(prof.maxLeaves, false);
         const lockNano = nanoErg("qvPersonalLockErg");
-        const height   = parseInt(document.getElementById("txHeight").value, 10) || 1900000;
+        const rawHeight = (document.getElementById("txHeight").value || "").trim();
+        if (!/^[1-9]\d*$/.test(rawHeight)) {
+          throw new Error("Enter a valid positive live block height in Current Height before building a solo 3-year rent refresh.");
+        }
+        const height   = Number(rawHeight);
         const treeHex  = importedVaultErgoTreeHex || patchL1ErgoTreeForNft(nftHex, prof.id);
         const xmss     = PQ.buildXmssTree(PQ.TIERS[prof.tierName], prof.treeDepth, PQ.fromHex(seedHex), PQ.fromHex(nftHex), 0);
         const built = window.ErgoPqTxSdk.buildSoloRentRefreshTx({
@@ -1569,7 +1595,9 @@
         const pass = document.getElementById("qvKeystorePass").value || "";
         const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
         const nftHex  = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
-        const leafIdx = Number(document.getElementById("qvPersonalLeafIdx").value);
+        const parsedLeaf = parseStrictLeafField(prof.maxLeaves, true);
+        const vaultSessionKey = `${prof.id}:${nftHex}`;
+        const leafIdx = Math.max(parsedLeaf, sessionHighWaterNextLeaf.get(vaultSessionKey) || 0);
         const env = await window.ErgoPqTxSdk.encryptKeystoreV1({
           templateId: prof.id,
           tierName: prof.tierName,
@@ -1590,7 +1618,7 @@
         a.download = `ergo-pq-keystore-${prof.id.toLowerCase()}-leaf${leafIdx}.enc.json`;
         a.click();
         URL.revokeObjectURL(url);
-        statusEl.textContent = ` Exported AES-256-GCM encrypted keystore (PBKDF2 200k iter | root=${env.merkleRootHex} | nextLeafIndex=${leafIdx})!`;
+        statusEl.textContent = ` Exported AES-256-GCM encrypted keystore (PBKDF2 310k iter | root=${env.merkleRootHex} | nextLeafIndex=${leafIdx})!`;
       } catch (e) {
         statusEl.textContent = "Keystore Export Error: " + e.message;
       }
@@ -1612,7 +1640,13 @@
         importedVerifierAstHex = dec.verifierAstHex || null;
         document.getElementById("qvPersonalSeed").value = dec.masterSeedHex;
         document.getElementById("qvPersonalNft").value = dec.vaultNftHex;
-        document.getElementById("qvPersonalLeafIdx").value = String(dec.nextLeafIndex || 0);
+        document.getElementById("qvPersonalLeafIdx").value = String(dec.nextLeafIndex);
+        const impProf = getSelectedProfile();
+        const vaultSessionKey = `${impProf.id}:${dec.vaultNftHex.toLowerCase()}`;
+        sessionHighWaterNextLeaf.set(
+          vaultSessionKey,
+          Math.max(sessionHighWaterNextLeaf.get(vaultSessionKey) || 0, dec.nextLeafIndex)
+        );
         updatePersonalSummary();
         statusEl.textContent = `Decrypted & verified keystore (${dec.templateVersion || "v1-legacy"} | root=${dec.merkleRootHex} | nextLeafIndex=${dec.nextLeafIndex}). STOP before signing if on-chain R4 (or Hybrid R6) is below your local high-water mark.`;
       } catch (e) {
@@ -1789,8 +1823,19 @@
     document.getElementById("qvNautilusBtn").addEventListener("click", connectQvNautilus);
     document.getElementById("txBuildBtn").addEventListener("click", buildBrowserTx);
     document.getElementById("txCopyBtn").addEventListener("click", () => {
-      if (navigator.clipboard && lastBuiltTxStr) navigator.clipboard.writeText(lastBuiltTxStr);
-      document.getElementById("txMetaInfo").textContent = "Copied Ergo Node v6 Signed Transaction JSON to clipboard!";
+      const infoEl = document.getElementById("txMetaInfo");
+      if (!lastBuiltTxStr) {
+        infoEl.textContent = "No built transaction JSON to copy yet.";
+        return;
+      }
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        infoEl.textContent = "Clipboard API unavailable in this browser context; select and copy the JSON output manually.";
+        return;
+      }
+      navigator.clipboard.writeText(lastBuiltTxStr).then(
+        () => { infoEl.textContent = "Copied Ergo Node v6 Signed Transaction JSON to clipboard!"; },
+        () => { infoEl.textContent = "Clipboard write was denied; select and copy the JSON output manually."; }
+      );
     });
     // --- TAB 8: EIP-0055 / RULE B STATELESS SLH-DSA HD WALLET DEMO ---
     const HD_ENGINE = window.ErgoPqRuleBHd;

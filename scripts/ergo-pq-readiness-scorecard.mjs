@@ -820,9 +820,9 @@ function buildFindings(addr, p2s, inv) {
     add(
       "PQ_STUB_AT_REST",
       "ok",
-      "The boxes publish only a 256-bit hash of the verifier script. The stub is shared by the Pure (Scheme 2) and Hybrid (Scheme 101) vaults: the committed hash decides which one this is."
+      "The boxes publish only a 256-bit hash of the verifier script (no secp256k1 key exposed at rest). Because the on-chain stub hides its verifier AST, proving that the committed hash is a post-quantum Pure (Scheme 2) or Hybrid (Scheme 101) template rather than a classical script requires verifying the off-chain verifier AST against an authenticated EIP-0055 descriptor."
     );
-    add("STUB_VERIFIER_BACKUP", "info", "Spending needs the full verifier script that hashes to the committed value. Check that its off-chain backup exists and is restorable.");
+    add("STUB_VERIFIER_BACKUP", "info", "Spending needs the full verifier script that hashes to the committed value. Check that its off-chain backup exists, is authenticated against your descriptor, and is restorable.");
   } else if (p2s.pqAtRest) {
     add("PQ_WRAPPER_AT_REST", "ok", "The boxes publish only a 32-byte Merkle commitment and no secp256k1 key. A classical leaf key, if the wallet has one, is revealed only when that leaf is spent.");
     add("TEMPLATE_PRE_AUDIT", "info", "This script matches a draft template that has been verified on ergo-6.0.8 but is not audited.");

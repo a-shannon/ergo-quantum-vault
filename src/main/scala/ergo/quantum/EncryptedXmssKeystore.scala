@@ -14,8 +14,10 @@ import javax.crypto.{Cipher, SecretKeyFactory}
 import scala.util.Try
 
 /**
-  * Production-grade offline XMSS keystore with:
-  *   - AES-256-GCM authenticated encryption + PBKDF2WithHmacSHA256 (310,000 iterations, OWASP recommendation)
+  * Production-grade offline Scala CLI XMSS keystore (version 2; intentionally distinct from the
+  * browser WebCrypto `ergo-pq-keystore-v1` envelope in `docs/ergo-pq-tx-sdk.js` and the EIP-0055
+  * `ergo-pq-descriptor/v1` schema in `scripts/ergo-pq-rule-b.mjs`) with:
+  *   - AES-256-GCM authenticated encryption + PBKDF2WithHmacSHA256 (310,000 iterations default, OWASP recommendation; 100,000 legacy/test floor)
   *   - Zero plaintext secret material written to disk
   *   - Atomic write (temp file + atomic move)
   *   - Persistent same-leaf double-signing guard: remembers the exact outputsDigest signed for each leafIndex
@@ -227,16 +229,28 @@ object EncryptedXmssKeystore {
     try ledger finally java.util.Arrays.fill(seed, 0.toByte)
   }
 
+  // The by-name argument keeps the signer unevaluated until a changed reservation has been saved.
+  private[quantum] def persistThenSign(original: KeystoreEnvelope, updated: KeystoreEnvelope,
+      persist: KeystoreEnvelope => Unit)(sign: => WotsPlus.SignatureBundle): (WotsPlus.SignatureBundle, KeystoreEnvelope) = {
+    if (updated != original) persist(updated)
+    (sign, updated)
+  }
+
+  /** A retry with the same digest signs again. The v2 ledger stores no signed transaction. */
   private[quantum] def signWithReuseGuard(envelope: KeystoreEnvelope, passphrase: Array[Char], leafIndex: Int,
-      outsDigest: Array[Byte]): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try {
+      outsDigest: Array[Byte], persist: KeystoreEnvelope => Unit = _ => ()): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try {
     require(outsDigest.length == 32 && leafIndex >= 0 && leafIndex < (1 << envelope.treeDepth))
-    val digestHex = Base16.encode(outsDigest)
+    // The caller owns the mutable input. Reserve and sign the same snapshot across the save.
+    val digest = outsDigest.clone()
+    val digestHex = Base16.encode(digest)
     val (seed, ledger) = open(envelope, passphrase)
     try {
       if (ledger.get(leafIndex).exists(_ != digestHex)) throw new SecurityException("Leaf already reserved for another digest")
       val tree = verifiedTree(envelope, seed)
       val updated = if (ledger.contains(leafIndex)) envelope else seal(envelope, passphrase, seed, ledger.updated(leafIndex, digestHex))
-      (tree.signOutputs(leafIndex, outsDigest), updated)
+      persistThenSign(envelope, updated, persist) {
+        tree.signOutputs(leafIndex, digest)
+      }
     } finally java.util.Arrays.fill(seed, 0.toByte)
   }
 
@@ -249,9 +263,7 @@ object EncryptedXmssKeystore {
       try {
         val env = loadEnvelope(file)
         checkIdentity(env)
-        val signed = signWithReuseGuard(env, passphrase, leafIndex, digest).get
-        if (env != signed._2) saveEnvelope(file, signed._2)
-        signed
+        signWithReuseGuard(env, passphrase, leafIndex, digest, saveEnvelope(file, _)).get
       } finally lock.release()
     } finally channel.close()
   })
@@ -280,6 +292,11 @@ object EncryptedXmssKeystore {
 
   def parseEnvelopeJson(json: String): KeystoreEnvelope = {
     val obj = strictJson(json).asObject.get
+    if (obj("format").flatMap(_.asString).contains("ergo-pq-keystore-v1")) {
+      throw new IllegalArgumentException(
+        "Detected browser WebCrypto ergo-pq-keystore-v1 envelope; open it in docs/index.html or docs/ergo-pq-tx-sdk.js rather than Scala CLI keystore v2."
+      )
+    }
     require(obj.keys.toSet == Set("version", "tier", "treeDepth", "vaultNftId", "signerSlot", "merkleRoot",
       "cipher", "kdf", "iterations", "saltHex", "nonceHex", "ciphertextHex"))
     def str(k: String) = obj(k).get.asString.get

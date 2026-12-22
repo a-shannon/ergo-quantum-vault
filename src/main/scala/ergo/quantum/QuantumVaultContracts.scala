@@ -773,8 +773,12 @@ object QuantumVaultContracts {
        |        }
        |
        |        if (continuationOk) {
-       |          // Locks ALL outputs of the multi-input transaction (Guard successor + Lock Box change + payout!)
-       |          val outsDigest = OUTPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |          // Locks ALL inputs (by boxId) AND ALL outputs of the multi-input transaction (Guard successor +
+       |          // Lock Box change + payout!) so a 3-of-5 signature cannot be replayed against a different treasury box.
+       |          val inDigest = INPUTS.fold(outputsInitSeed, { (acc: Coll[Byte], b: Box) =>
+       |            blake2b256(acc ++ b.id)
+       |          })
+       |          val outsDigest = OUTPUTS.fold(inDigest, { (acc: Coll[Byte], b: Box) =>
        |            blake2b256(acc ++ b.bytesWithoutRef)
        |          })
        |

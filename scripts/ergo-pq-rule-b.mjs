@@ -106,12 +106,14 @@ const ALLOWED_IMPORT_OPTIONS = new Set([
   "coldSeed64",
   "maxTreeDepth",
   "nativeSlhDsaActivated",
+  "singletonEvidence",
 ]);
 
-const BIP32_PATH_RE = /^m(?:\/(?:0|[1-9]\d*)'?){1,10}$/;
+const BIP32_PATH_RE = /^m(?:\/(?:0|[1-9]\d*)'?){0,10}$/;
 
 function isValidBip32Path(path) {
   if (typeof path !== "string" || !BIP32_PATH_RE.test(path)) return false;
+  if (path === "m") return true;
   const parts = path.split("/").slice(1);
   for (const part of parts) {
     const numStr = part.endsWith("'") ? part.slice(0, -1) : part;
@@ -122,6 +124,91 @@ function isValidBip32Path(path) {
 }
 
 const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const ALLOWED_DESCRIPTOR_TOP_KEYS = new Set([
+  "format",
+  "ruleVersion",
+  "network",
+  "schemeId",
+  "schemeParams",
+  "account",
+  "index",
+  "stateful",
+  "vaultNftId",
+  "expectedMerkleRootHex",
+  "expectedCommitmentHex",
+  "expectedPublicKeyHex",
+  "expectedErgoTreeHashHex",
+  "isStubWrapped",
+  "verifierVarId",
+  "verifierAstBytesHex",
+  "verifierAstHashHex",
+  "highWaterLeafIndex",
+]);
+
+const ALLOWED_RECOVERY_CARD_TOP_KEYS = new Set([
+  "format",
+  "network",
+  "account",
+  "index",
+  "templateId",
+  "p2sAddress",
+  "stubErgoTreeHex",
+  "verifierAstHashHex",
+  "classicalPkHex",
+  "primaryPqPkHex",
+  "escapePqPkHashHex",
+  "classicalDerivationPath",
+  "classicalDerivationDialect",
+]);
+
+const FORBIDDEN_SECRET_KEYS_LOWER = new Set([
+  "bip39seedhex",
+  "seed64",
+  "seed64hex",
+  "coldseed64",
+  "coldseed64hex",
+  "mnemonic",
+  "passphrase",
+  "leafhex",
+  "leafhexes",
+  "leaf",
+  "secrethex",
+  "vaultseedhex",
+  "seed48hex",
+  "skseedhex",
+  "skprfhex",
+  "privatekeyhex",
+  "xprv",
+  "masterseedhex",
+]);
+
+const PAY2SH_192_UNSEG_RE = /^00ea02d193b4cbe4e3([0-9a-f]{2})0e040004300e18[0-9a-f]{48}d408\1$/;
+const PAY2SH_192_SEG_RE = /^1[0-9a-f](?:[0-9a-f]{2}){0,2}010e18[0-9a-f]{48}ea02d193b4cbe4e3([0-9a-f]{2})0e040004307300d408\1$/;
+
+function isPay2SH192ErgoTreeHex(treeHexLower) {
+  return PAY2SH_192_UNSEG_RE.test(treeHexLower) || PAY2SH_192_SEG_RE.test(treeHexLower);
+}
+
+function findForbiddenSecretOrUnsafeKey(val, depth = 0) {
+  if (depth > 12) return "__max_depth_exceeded__";
+  if (val === null || val === undefined || typeof val !== "object") return null;
+  if (Array.isArray(val)) {
+    for (const item of val) {
+      const hit = findForbiddenSecretOrUnsafeKey(item, depth + 1);
+      if (hit !== null) return hit;
+    }
+    return null;
+  }
+  for (const k of Object.keys(val)) {
+    if (UNSAFE_OBJECT_KEYS.has(k) || FORBIDDEN_SECRET_KEYS_LOWER.has(k.toLowerCase())) {
+      return k;
+    }
+    const hit = findForbiddenSecretOrUnsafeKey(val[k], depth + 1);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
 
 function isPlainObject(v) {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
@@ -369,6 +456,7 @@ export function buildStatelessSlhDsaHybridStubDescriptor(
   const index = options.index ?? 0;
   const verifierVarId = options.verifierVarId ?? 7;
   const classicalDerivationPath = options.classicalDerivationPath ?? `m/44'/429'/${account}'/0/${index}`;
+  const classicalDerivationDialect = options.classicalDerivationDialect;
   const escapeKeyCustody = options.escapeKeyCustody;
   if (verifierVarId !== 7) {
     throw new Error(`Stateless SLH-DSA Hybrid template requires canonical verifierVarId=7, got ${verifierVarId}`);
@@ -377,7 +465,15 @@ export function buildStatelessSlhDsaHybridStubDescriptor(
     throw new Error("Hybrid descriptor requires explicit escapeKeyCustody='separate-cold-seed' to confirm independent cold custody");
   }
   if (!isValidBip32Path(classicalDerivationPath)) {
-    throw new Error("classicalDerivationPath must be a bounded BIP-32/EIP-3 path (indices < 2^31, depth 1..10)");
+    throw new Error("classicalDerivationPath must be a bounded BIP-32/EIP-3 path (indices < 2^31, depth 0..10)");
+  }
+  if (
+    classicalDerivationDialect !== undefined &&
+    !CLASSICAL_ERGO_DIALECTS.includes(classicalDerivationDialect)
+  ) {
+    throw new Error(
+      `classicalDerivationDialect must be one of ${CLASSICAL_ERGO_DIALECTS.join(", ")}`
+    );
   }
   if (!Number.isInteger(account) || account < 0 || account >= HARDENED_BIT) {
     throw new Error("account must be an integer in 0..2^31-1");
@@ -394,19 +490,21 @@ export function buildStatelessSlhDsaHybridStubDescriptor(
   const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(verifierAstBytesHex)));
   const stubErgoTreeHex = buildStubErgoTreeHex(verifierAstHashHex, verifierVarId);
   const expectedErgoTreeHashHex = pq.toHex(pq.blake2b256(fromHexStrict(stubErgoTreeHex)));
+  const schemeParams = {
+    vaultType: "stateless-slhdsa-hybrid-escape",
+    templateId: STATELESS_SLHDSA_HYBRID_TEMPLATE_ID,
+    classicalPkHex: classicalPkHex.toLowerCase(),
+    classicalDerivationPath,
+    ...(classicalDerivationDialect !== undefined ? { classicalDerivationDialect } : {}),
+    escapePqPkHashHex: escapePqPkHashHex.toLowerCase(),
+    escapeKeyCustody: "separate-cold-seed",
+  };
   return {
     format: DESCRIPTOR_FORMAT_V1,
     ruleVersion: RULE_B_DOMAIN_KEY_ASCII,
     network,
     schemeId: 101,
-    schemeParams: {
-      vaultType: "stateless-slhdsa-hybrid-escape",
-      templateId: STATELESS_SLHDSA_HYBRID_TEMPLATE_ID,
-      classicalPkHex: classicalPkHex.toLowerCase(),
-      classicalDerivationPath,
-      escapePqPkHashHex: escapePqPkHashHex.toLowerCase(),
-      escapeKeyCustody: "separate-cold-seed",
-    },
+    schemeParams,
     account,
     index,
     stateful: false,
@@ -489,6 +587,9 @@ export function deriveHardenedPath(seed64, indices) {
 
 /** Canonical five-level Rule B leaf: `pq / 429' / account' / scheme' / use' / index'`. */
 export function deriveLeaf(seed64, account, scheme, use, index) {
+  if (!Number.isInteger(scheme) || scheme < 1 || scheme > 255) {
+    throw new Error("Rule B scheme must be an integer in 1..255");
+  }
   return deriveHardenedPath(seed64, [ERGO_COIN_TYPE, account, scheme, use, index]).key;
 }
 
@@ -721,6 +822,20 @@ export function validateDescriptorSchemaV1(d) {
   if (!isPlainObject(d) || hasUnsafeKeys(d)) {
     return fail("Descriptor must be a plain JSON object without unsafe keys");
   }
+  const secretHit = findForbiddenSecretOrUnsafeKey(d);
+  if (secretHit !== null) {
+    return fail(`Descriptor must not contain secret or unsafe field '${secretHit}'`);
+  }
+  if (d.schema === "ergo-pq-vault-descriptor-v1") {
+    return fail(
+      "Detected legacy Scala CLI stateful XMSS watch-only descriptor ('ergo-pq-vault-descriptor-v1'); EIP-0055 wallet import requires format 'ergo-pq-descriptor/v1'"
+    );
+  }
+  for (const key of Object.keys(d)) {
+    if (!ALLOWED_DESCRIPTOR_TOP_KEYS.has(key)) {
+      return fail(`Unrecognized top-level descriptor field '${key}'`);
+    }
+  }
   if (d.format !== DESCRIPTOR_FORMAT_V1) return fail("Invalid format");
   if (d.ruleVersion !== RULE_B_DOMAIN_KEY_ASCII) return fail("Invalid ruleVersion");
   if (d.network !== "mainnet" && d.network !== "testnet") return fail("Invalid network");
@@ -794,20 +909,47 @@ export function validateDescriptorSchemaV1(d) {
   if (d.schemeId === 1) {
     if (d.stateful !== true) return fail("Scheme 1 must have stateful=true");
     if (!isHexOfLengths(commit, [64])) return fail("Scheme 1 requires 64-hex expectedCommitmentHex");
+    if (d.schemeParams !== undefined && d.schemeParams !== null) {
+      if (d.schemeParams.flagNftId !== undefined && !isHexOfLengths(d.schemeParams.flagNftId, [64])) {
+        return fail("Scheme 1 schemeParams.flagNftId must be 64-char hex when provided");
+      }
+      if (
+        d.schemeParams.backstopHeight !== undefined &&
+        (!Number.isInteger(d.schemeParams.backstopHeight) ||
+          d.schemeParams.backstopHeight <= 0 ||
+          d.schemeParams.backstopHeight > 0x7fffffff)
+      ) {
+        return fail("Scheme 1 schemeParams.backstopHeight must be a positive 32-bit integer when provided");
+      }
+    }
   } else if (d.schemeId === 2) {
     if (!isHexOfLengths(pubkey, [64])) return fail("Scheme 2 requires 64-hex expectedPublicKeyHex");
     if (d.stateful !== false) return fail("Scheme 2 must have stateful=false");
     if (d.vaultNftId !== null) return fail("Scheme 2 must have vaultNftId=null");
     if (d.highWaterLeafIndex !== null) return fail("Scheme 2 must have highWaterLeafIndex=null");
     if (d.isStubWrapped === true) {
-      if (!isPlainObject(d.schemeParams) || hasUnsafeKeys(d.schemeParams)) {
-        return fail("Stub-wrapped Scheme 2 requires plain schemeParams with vaultType and templateId");
-      }
-      if (d.schemeParams.vaultType !== "stateless-slhdsa-pure") {
-        return fail("Stub-wrapped Scheme 2 requires schemeParams.vaultType='stateless-slhdsa-pure'");
-      }
-      if (d.schemeParams.templateId !== STATELESS_SLHDSA_PURE_TEMPLATE_ID) {
-        return fail(`Stub-wrapped Scheme 2 requires schemeParams.templateId='${STATELESS_SLHDSA_PURE_TEMPLATE_ID}'`);
+      // EIP-0055 Section 7: stub-wrapped Scheme 2 defaults to the canonical Layer 0
+      // `ergo-slhdsa-pure-v1` template (`vaultType: "stateless-slhdsa-pure"`). Omitted
+      // `schemeParams` / `vaultType` / `templateId` infer those canonical values; explicit
+      // contradictory values or unknown keys are rejected.
+      if (d.schemeParams !== undefined && d.schemeParams !== null) {
+        for (const k of Object.keys(d.schemeParams)) {
+          if (k !== "vaultType" && k !== "templateId") {
+            return fail(`Stub-wrapped Scheme 2 schemeParams contains unrecognized key '${k}'`);
+          }
+        }
+        if (
+          d.schemeParams.vaultType !== undefined &&
+          d.schemeParams.vaultType !== "stateless-slhdsa-pure"
+        ) {
+          return fail("Stub-wrapped Scheme 2 requires schemeParams.vaultType='stateless-slhdsa-pure'");
+        }
+        if (
+          d.schemeParams.templateId !== undefined &&
+          d.schemeParams.templateId !== STATELESS_SLHDSA_PURE_TEMPLATE_ID
+        ) {
+          return fail(`Stub-wrapped Scheme 2 requires schemeParams.templateId='${STATELESS_SLHDSA_PURE_TEMPLATE_ID}'`);
+        }
       }
       if (d.verifierVarId !== 7) {
         return fail("Stub-wrapped Scheme 2 stateless template requires canonical verifierVarId=7");
@@ -868,7 +1010,14 @@ export function validateDescriptorSchemaV1(d) {
       return fail("Scheme 101 requires valid on-curve 66-hex compressed secp256k1 schemeParams.classicalPkHex");
     }
     if (!isValidBip32Path(d.schemeParams.classicalDerivationPath)) {
-      return fail("Scheme 101 requires bounded BIP-32/EIP-3 schemeParams.classicalDerivationPath (indices < 2^31, depth 1..10)");
+      return fail("Scheme 101 requires bounded BIP-32/EIP-3 schemeParams.classicalDerivationPath (indices < 2^31, depth 0..10)");
+    }
+    if (
+      d.schemeParams.classicalDerivationDialect !== undefined &&
+      d.schemeParams.classicalDerivationDialect !== null &&
+      !CLASSICAL_ERGO_DIALECTS.includes(d.schemeParams.classicalDerivationDialect)
+    ) {
+      return fail(`Scheme 101 schemeParams.classicalDerivationDialect must be one of ${CLASSICAL_ERGO_DIALECTS.join(", ")}`);
     }
     if (!isHexOfLengths(d.schemeParams.escapePqPkHashHex, [64])) {
       return fail("Scheme 101 requires 64-hex schemeParams.escapePqPkHashHex");
@@ -1053,6 +1202,25 @@ export function verifyDescriptorImportV1(d, options = {}) {
   let scope = null;
   const expectedTreeHashLower = d.expectedErgoTreeHashHex.toLowerCase();
 
+  // Pre-activation native SLH-DSA gate applies across ALL schemes and both stub and inline descriptors.
+  const rawTemplateId =
+    d.schemeParams && typeof d.schemeParams.templateId === "string"
+      ? d.schemeParams.templateId.trim().toLowerCase()
+      : "";
+  const rawVaultType =
+    d.schemeParams && typeof d.schemeParams.vaultType === "string"
+      ? d.schemeParams.vaultType.trim().toLowerCase()
+      : "";
+  if (
+    (rawTemplateId === STATELESS_SLHDSA_NATIVE_TEMPLATE_ID ||
+      rawVaultType === "stateless-slhdsa-native") &&
+    options.nativeSlhDsaActivated !== true
+  ) {
+    return fail(
+      "Refusing pre-activation Layer 2 native SLH-DSA (ergo-slhdsa-native-v1 / 0xBA) address before explicit nativeSlhDsaActivated=true opt-in"
+    );
+  }
+
   if (d.isStubWrapped === true) {
     if (!Number.isInteger(d.verifierVarId) || d.verifierVarId < 4 || d.verifierVarId > 126) {
       return fail("Section 5 stub reconstruction requires verifierVarId in 4..126");
@@ -1063,11 +1231,7 @@ export function verifyDescriptorImportV1(d, options = {}) {
       return fail("verifierAstHashHex mismatch");
     }
 
-    if (
-      d.schemeId === 2 &&
-      d.schemeParams &&
-      d.schemeParams.templateId === STATELESS_SLHDSA_PURE_TEMPLATE_ID
-    ) {
+    if (d.schemeId === 2) {
       const canonicalPureAst = buildStatelessSlhDsaPureAstHex(d.expectedPublicKeyHex, d.network);
       if (d.verifierAstBytesHex.toLowerCase() !== canonicalPureAst) {
         return fail("Scheme 2 verifierAstBytesHex does not match canonical frozen template ergo-slhdsa-pure-v1");
@@ -1140,31 +1304,14 @@ export function verifyDescriptorImportV1(d, options = {}) {
     ) {
       return fail("options.expectedVerifierAst* is only valid for stub-wrapped descriptors");
     }
-    const rawTemplateId =
-      d.schemeParams && typeof d.schemeParams.templateId === "string"
-        ? d.schemeParams.templateId.trim().toLowerCase()
-        : "";
-    const rawVaultType =
-      d.schemeParams && typeof d.schemeParams.vaultType === "string"
-        ? d.schemeParams.vaultType.trim().toLowerCase()
-        : "";
-    if (
-      (rawTemplateId === STATELESS_SLHDSA_NATIVE_TEMPLATE_ID ||
-        rawVaultType === "stateless-slhdsa-native") &&
-      options.nativeSlhDsaActivated !== true
-    ) {
-      return fail(
-        "Refusing pre-activation Layer 2 native SLH-DSA (ergo-slhdsa-native-v1 / 0xBA) address before explicit nativeSlhDsaActivated=true opt-in"
-      );
-    }
     const hasTreeHex = options.expectedErgoTreeHex !== undefined;
     const hasTreeHash = options.expectedErgoTreeHashHex !== undefined;
     if (!hasTreeHex && !hasTreeHash) {
       return fail("Inline Section 5 import requires wallet-derived options.expectedErgoTreeHex or options.expectedErgoTreeHashHex");
     }
-    if (d.schemeId === 2 && !hasTreeHex && options.nativeSlhDsaActivated !== true) {
+    if (!hasTreeHex && options.nativeSlhDsaActivated !== true) {
       return fail(
-        "Pre-activation inline Scheme 2 import requires options.expectedErgoTreeHex (not hash-only) to verify ErgoTree header version (< 4)"
+        "Pre-activation inline import requires options.expectedErgoTreeHex (not hash-only) to verify ErgoTree header version (< 4) and reject 192-bit Pay2SH scripts"
       );
     }
     let derivedHashFromTree = null;
@@ -1172,18 +1319,32 @@ export function verifyDescriptorImportV1(d, options = {}) {
       if (!isEvenNonEmptyHex(options.expectedErgoTreeHex)) {
         return fail("options.expectedErgoTreeHex must be non-empty even-length hex");
       }
-      const treeBytes = fromHexStrict(options.expectedErgoTreeHex, "expectedErgoTreeHex");
+      const treeHexLower = options.expectedErgoTreeHex.toLowerCase();
+      if (isPay2SH192ErgoTreeHex(treeHexLower)) {
+        return fail("Refusing 192-bit Pay2SHAddress script (EIP-0055 Section 7 Rule 2 forbids Pay2SH wrapping; use full P2S)");
+      }
+      const treeBytes = fromHexStrict(treeHexLower, "expectedErgoTreeHex");
       const treeVersion = treeBytes[0] & 0x07;
       if (treeVersion >= 4 && options.nativeSlhDsaActivated !== true) {
         return fail(
           `Refusing pre-activation ErgoTree v${treeVersion} (>= 4, e.g. Layer 2 0xBA) address before explicit nativeSlhDsaActivated=true opt-in`
         );
       }
+      // Verify the inline ErgoTree actually embeds the descriptor's key commitment for standardized schemes.
+      if (d.schemeId === 1 && !treeHexLower.includes(d.expectedCommitmentHex.toLowerCase())) {
+        return fail("Inline Scheme 1 ErgoTree does not embed expectedCommitmentHex");
+      }
+      if (d.schemeId === 2 && !treeHexLower.includes(d.expectedPublicKeyHex.toLowerCase())) {
+        return fail("Inline Scheme 2 ErgoTree does not embed expectedPublicKeyHex");
+      }
+      if (d.schemeId === 3 && !treeHexLower.includes(d.expectedMerkleRootHex.toLowerCase())) {
+        return fail("Inline Scheme 3 ErgoTree does not embed expectedMerkleRootHex");
+      }
       derivedHashFromTree = pq.toHex(pq.blake2b256(treeBytes));
       if (derivedHashFromTree !== expectedTreeHashLower) {
         return fail(`Wallet-derived ErgoTree hash ${derivedHashFromTree} != expectedErgoTreeHashHex ${expectedTreeHashLower}`);
       }
-      verifiedErgoTreeHex = options.expectedErgoTreeHex.toLowerCase();
+      verifiedErgoTreeHex = treeHexLower;
     }
     if (hasTreeHash) {
       if (!isHexOfLengths(options.expectedErgoTreeHashHex, [64])) {
@@ -1225,8 +1386,6 @@ export function verifyDescriptorImportV1(d, options = {}) {
       if (
         d.isStubWrapped === true &&
         d.verifierVarId === 7 &&
-        d.schemeParams &&
-        d.schemeParams.templateId === STATELESS_SLHDSA_PURE_TEMPLATE_ID &&
         options.expectedNetwork === d.network
       ) {
         scope = "section-5-full-authenticated";
@@ -1292,10 +1451,10 @@ export function verifyDescriptorImportV1(d, options = {}) {
 
   const legacyStubSlot = d.isStubWrapped === true && d.verifierVarId > 124;
   const authenticated = scope === "section-5-full-authenticated";
-  return {
+  const result = {
     ok: true,
     authenticated,
-    displayAddressAllowed: authenticated && !legacyStubSlot,
+    displayAddressAllowed: authenticated && !legacyStubSlot && verifiedErgoTreeHex !== null,
     scope,
     network: d.network,
     schemeId: d.schemeId,
@@ -1306,6 +1465,39 @@ export function verifyDescriptorImportV1(d, options = {}) {
     coldSeedVerified,
     reason: null,
   };
+  if (result.displayAddressAllowed && (d.vaultNftId !== null || hasFlagSingleton(d))) {
+    result.displayAddressAllowed = singletonReadyForDisplay(d, options);
+  }
+  return result;
+}
+
+// The wallet checks the mint transaction and durable backup out-of-band. Never
+// infer these facts from the imported descriptor or from an unspent box balance.
+function hasFlagSingleton(d) {
+  // Other profiles may use the same extension name; their wallet must check any additional roles.
+  return d.schemeId === 1 && isPlainObject(d.schemeParams) && Object.hasOwn(d.schemeParams, "flagNftId");
+}
+
+function singletonReadyForDisplay(d, options) {
+  if (!Object.hasOwn(options, "singletonEvidence")) return false;
+  const e = options.singletonEvidence;
+  if (!isPlainObject(e) || hasUnsafeKeys(e)) return false;
+  const singleton = (id, idKey, supplyKey) =>
+    Object.hasOwn(e, idKey) &&
+    Object.hasOwn(e, supplyKey) &&
+    isHexOfLengths(id, [64]) &&
+    isHexOfLengths(e[idKey], [64]) &&
+    e[idKey].toLowerCase() === id.toLowerCase() &&
+    e[supplyKey] === 1;
+  return (
+    ["network", "ergoTreeHashHex", "backupConfirmed"].every((k) => Object.hasOwn(e, k)) &&
+    e.network === d.network &&
+    isHexOfLengths(e.ergoTreeHashHex, [64]) &&
+    e.ergoTreeHashHex.toLowerCase() === d.expectedErgoTreeHashHex.toLowerCase() &&
+    (d.vaultNftId === null || singleton(d.vaultNftId, "vaultNftId", "mintedSupply")) &&
+    (!hasFlagSingleton(d) || singleton(d.schemeParams.flagNftId, "flagNftId", "flagMintedSupply")) &&
+    e.backupConfirmed === true
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1739,6 +1931,10 @@ export function buildScheme101RecoveryCard(descriptor) {
   if (!isPlainObject(descriptor) || hasUnsafeKeys(descriptor)) {
     throw new Error("descriptor must be a plain object");
   }
+  const secretHit = findForbiddenSecretOrUnsafeKey(descriptor);
+  if (secretHit !== null) {
+    throw new Error(`descriptor must not contain secret or unsafe field '${secretHit}'`);
+  }
   if (descriptor.schemeId !== 101 || !isPlainObject(descriptor.schemeParams) ||
       descriptor.schemeParams.templateId !== STATELESS_SLHDSA_HYBRID_TEMPLATE_ID) {
     throw new Error(`Recovery cards are defined only for Scheme 101 '${STATELESS_SLHDSA_HYBRID_TEMPLATE_ID}' descriptors`);
@@ -1772,6 +1968,13 @@ export function buildScheme101RecoveryCard(descriptor) {
   if (classicalDerivationPath !== null && !isValidBip32Path(classicalDerivationPath)) {
     throw new Error("descriptor classicalDerivationPath must be a bounded BIP-32 path or null");
   }
+  const classicalDerivationDialect = descriptor.schemeParams.classicalDerivationDialect ?? null;
+  if (
+    classicalDerivationDialect !== null &&
+    !CLASSICAL_ERGO_DIALECTS.includes(classicalDerivationDialect)
+  ) {
+    throw new Error(`descriptor classicalDerivationDialect must be null or one of ${CLASSICAL_ERGO_DIALECTS.join(", ")}`);
+  }
   return {
     format: RECOVERY_CARD_FORMAT_V1,
     network,
@@ -1785,20 +1988,56 @@ export function buildScheme101RecoveryCard(descriptor) {
     primaryPqPkHex,
     escapePqPkHashHex,
     classicalDerivationPath,
+    ...(classicalDerivationDialect !== null ? { classicalDerivationDialect } : {}),
   };
 }
 
 /**
  * Verify a Scheme 101 recovery card and rebuild its `1,799 B` verifier AST (public operation).
- * Returns `{ ok: true, verifierAstBytesHex, stubErgoTreeHex, p2sAddress }` or `{ ok: false, reason }`.
+ * Note: `account`, `index`, `classicalDerivationPath`, and `classicalDerivationDialect` are syntax-
+ * and bounds-validated as recovery hints; they are not cryptographically committed inside the AST.
+ * Returns `{ ok: true, verifierAstBytesHex, verifierAstHashHex, stubErgoTreeHex, p2sAddress, reason: null }`
+ * or `{ ok: false, reason }`.
  */
 export function verifyScheme101RecoveryCard(card) {
   try {
     if (!isPlainObject(card) || hasUnsafeKeys(card) || card.format !== RECOVERY_CARD_FORMAT_V1) {
       return { ok: false, reason: `card must be a plain '${RECOVERY_CARD_FORMAT_V1}' object` };
     }
+    const secretHit = findForbiddenSecretOrUnsafeKey(card);
+    if (secretHit !== null) {
+      return { ok: false, reason: `card must not contain secret or unsafe field '${secretHit}'` };
+    }
+    for (const key of Object.keys(card)) {
+      if (!ALLOWED_RECOVERY_CARD_TOP_KEYS.has(key)) {
+        return { ok: false, reason: `Unrecognized recovery card field '${key}'` };
+      }
+    }
     if (card.templateId !== STATELESS_SLHDSA_HYBRID_TEMPLATE_ID) {
       return { ok: false, reason: "card templateId must be ergo-slhdsa-hybrid-v1" };
+    }
+    if (card.network !== "mainnet" && card.network !== "testnet") {
+      return { ok: false, reason: `Invalid Ergo network: ${card.network}` };
+    }
+    if (!Number.isInteger(card.account) || card.account < 0 || card.account >= HARDENED_BIT) {
+      return { ok: false, reason: "card account must be an integer in 0..2^31-1" };
+    }
+    if (!Number.isInteger(card.index) || card.index < 0 || card.index >= HARDENED_BIT) {
+      return { ok: false, reason: "card index must be an integer in 0..2^31-1" };
+    }
+    if (
+      card.classicalDerivationPath !== undefined &&
+      card.classicalDerivationPath !== null &&
+      !isValidBip32Path(card.classicalDerivationPath)
+    ) {
+      return { ok: false, reason: "card classicalDerivationPath must be a bounded BIP-32 path or null" };
+    }
+    if (
+      card.classicalDerivationDialect !== undefined &&
+      card.classicalDerivationDialect !== null &&
+      !CLASSICAL_ERGO_DIALECTS.includes(card.classicalDerivationDialect)
+    ) {
+      return { ok: false, reason: `card classicalDerivationDialect must be null or one of ${CLASSICAL_ERGO_DIALECTS.join(", ")}` };
     }
     const astHex = buildStatelessSlhDsaHybridAstHex(card.classicalPkHex, card.primaryPqPkHex, card.escapePqPkHashHex, card.network);
     const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(astHex, "astHex")));

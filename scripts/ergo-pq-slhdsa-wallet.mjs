@@ -1143,9 +1143,17 @@ function readSigmaData(r, t, depth) {
     case SIGMA_PRIM_SHORT:
       r.vlq(0xffffn, "SShort ZigZag VLQ");
       return;
-    case SIGMA_PRIM_INT:
-      r.vlq(0xffffffffn, "SInt ZigZag VLQ");
+    case SIGMA_PRIM_INT: {
+      // Scorex VLQWriter.putInt calls putUInt(encodeZigZagInt(x)) -> putULong(intVal.toLong),
+      // sign-extending negative 32-bit ZigZag results into 64-bit unsigned VLQ:
+      //   x in [-1073741824, +1073741823] -> 0..0x7fffffff
+      //   x in [-2147483648, -1073741825] or [1073741824, 2147483647] -> 0xffffffff80000000..0xffffffffffffffff
+      const zz = r.vlq(0xffffffffffffffffn, "SInt ZigZag VLQ");
+      if (zz > 0x7fffffffn && zz < 0xffffffff80000000n) {
+        r.fail("SInt ZigZag VLQ out of range (expected 0..0x7fffffff or sign-extended 64-bit 0xffffffff80000000..0xffffffffffffffff)");
+      }
       return;
+    }
     case SIGMA_PRIM_LONG:
       r.vlq(0xffffffffffffffffn, "SLong ZigZag VLQ");
       return;
@@ -1192,6 +1200,11 @@ function normalizeCandidateForSerializer(out) {
   if (!out || typeof out !== "object") {
     throw new TypeError("Box candidate must be an object");
   }
+  const rawRegs = out.additionalRegisters || {};
+  const normalizedRegs = {};
+  for (const k of Object.keys(rawRegs).sort()) {
+    normalizedRegs[k] = typeof rawRegs[k] === "string" ? rawRegs[k].trim().toLowerCase() : rawRegs[k];
+  }
   return {
     value: parseNonNegativeBigInt(out.value, "box.value"),
     ergoTreeHex: String(out.ergoTreeHex || out.ergoTree || "").trim().toLowerCase(),
@@ -1200,7 +1213,7 @@ function normalizeCandidateForSerializer(out) {
       tokenId: String(a.tokenId).trim().toLowerCase(),
       amount: parseNonNegativeBigInt(a.amount, `assets[${idx}].amount`),
     })),
-    additionalRegisters: out.additionalRegisters || {},
+    additionalRegisters: normalizedRegs,
   };
 }
 
@@ -1470,6 +1483,49 @@ function validateVaultBatchInputs(vaultInputs, expectedStubHex, height, modeLabe
   return { anchorRemainingBlocks };
 }
 
+const CONSENSUS_MIN_VALUE_PER_BYTE_NANO = 360n;
+
+function assertAllowedOptionKeys(obj, allowedSet, label) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    throw new TypeError(`${label}: parameters must be a plain object`);
+  }
+  for (const k of Object.keys(obj)) {
+    if (!allowedSet.has(k)) {
+      throw new Error(`${label}: unrecognized option key '${k}'`);
+    }
+  }
+}
+
+const PURE_SPEND_ALLOWED_KEYS = new Set([
+  "seed48", "network", "height", "vaultInputs", "externalInputs", "dataInputs", "outputs",
+  "deterministic", "optRand", "amountFormat", "allowTokenBurn", "maxOwnStubOutputBytes",
+  "allowOversizedStub", "requireFeeOutput", "minFeeNano", "allowExternalFunding",
+  "maxFeeNano", "allowHighFee", "minAnchorRemainingBlocks",
+]);
+
+const HYBRID_MODE0_ALLOWED_KEYS = new Set([
+  "primarySeed48", "classicalPkHex", "escapePqPkHashHex", "network", "height", "vaultInputs",
+  "externalInputs", "dataInputs", "outputs", "deterministic", "optRand", "allowTokenBurn",
+  "maxOwnStubOutputBytes", "allowOversizedStub", "requireFeeOutput", "minFeeNano",
+  "allowExternalFunding", "maxFeeNano", "allowHighFee", "minAnchorRemainingBlocks",
+]);
+
+const HYBRID_ESCAPE_ALLOWED_KEYS = new Set([
+  "escapeColdSeed48", "classicalPkHex", "primaryPqPkHex", "escapeKeyCustody", "network",
+  "height", "vaultInputs", "externalInputs", "dataInputs", "outputs", "deterministic",
+  "optRand", "amountFormat", "allowTokenBurn", "maxOwnStubOutputBytes", "allowOversizedStub",
+  "requireFeeOutput", "minFeeNano", "allowExternalFunding", "maxFeeNano", "allowHighFee",
+  "minAnchorRemainingBlocks",
+]);
+
+const RENT_REFRESH_ALLOWED_KEYS = new Set([
+  "vaultKind", "network", "height", "vaultBox", "verifierAstBytesHex", "feeNano", "amountFormat",
+]);
+
+const VERIFY_TX_ALLOWED_KEYS = new Set([
+  "signedTx", "inputBoxes", "dataInputBoxes", "height", "vaultKind", "network",
+]);
+
 function validateSpendOutputsAndConservation(
   vaultInputs,
   outputs,
@@ -1477,6 +1533,7 @@ function validateSpendOutputsAndConservation(
   height,
   modeLabel,
   {
+    externalInputs = [],
     allowTokenBurn = [],
     maxOwnStubOutputBytes = DEFAULT_MAX_OWN_STUB_BOX_BYTES,
     allowOversizedStub = false,
@@ -1489,6 +1546,9 @@ function validateSpendOutputsAndConservation(
 ) {
   if (!Array.isArray(outputs) || outputs.length === 0) {
     throw new Error(`${modeLabel}: outputs must be a non-empty array`);
+  }
+  if (!Array.isArray(externalInputs)) {
+    throw new TypeError(`${modeLabel}: externalInputs must be an array`);
   }
   const stubCap = parseStrictSafeInt(maxOwnStubOutputBytes, `${modeLabel}: maxOwnStubOutputBytes`, 1);
   if (typeof allowOversizedStub !== "boolean") {
@@ -1507,6 +1567,9 @@ function validateSpendOutputsAndConservation(
   if (typeof allowExternalFunding !== "boolean") {
     throw new TypeError(`${modeLabel}: allowExternalFunding must be a boolean`);
   }
+  if (externalInputs.length > 0 && !allowExternalFunding) {
+    throw new Error(`${modeLabel}: externalInputs requires allowExternalFunding: true`);
+  }
   if (typeof allowHighFee !== "boolean") {
     throw new TypeError(`${modeLabel}: allowHighFee must be a boolean`);
   }
@@ -1518,7 +1581,9 @@ function validateSpendOutputsAndConservation(
   let maxInputCreationHeight = 0;
   let inErg = 0n;
   const inTokens = new Map();
+  const seenBoxIds = new Set();
   for (let i = 0; i < vaultInputs.length; i++) {
+    seenBoxIds.add(assertBoxIdHex(vaultInputs[i].boxId, `vaultInputs[${i}].boxId`));
     const c = normalizeCandidateForSerializer(vaultInputs[i]);
     if (c.creationHeight > maxInputCreationHeight) maxInputCreationHeight = c.creationHeight;
     inErg += c.value;
@@ -1526,6 +1591,24 @@ function validateSpendOutputsAndConservation(
       inTokens.set(a.tokenId, (inTokens.get(a.tokenId) || 0n) + a.amount);
     }
   }
+  let extErg = 0n;
+  for (let i = 0; i < externalInputs.length; i++) {
+    const extId = assertConsensusInputBox(externalInputs[i], `externalInputs[${i}]`);
+    if (seenBoxIds.has(extId)) {
+      throw new Error(`${modeLabel}: duplicate input boxId ${extId} in externalInputs`);
+    }
+    seenBoxIds.add(extId);
+    const c = normalizeCandidateForSerializer(externalInputs[i]);
+    if (c.creationHeight > height) {
+      throw new Error(`${modeLabel}: externalInputs[${i}].creationHeight (${c.creationHeight}) exceeds height (${height})`);
+    }
+    if (c.creationHeight > maxInputCreationHeight) maxInputCreationHeight = c.creationHeight;
+    extErg += c.value;
+    for (const a of c.assets) {
+      inTokens.set(a.tokenId, (inTokens.get(a.tokenId) || 0n) + a.amount);
+    }
+  }
+  const totalInErg = inErg + extErg;
 
   let outErg = 0n;
   const outTokens = new Map();
@@ -1540,6 +1623,12 @@ function validateSpendOutputsAndConservation(
     if (exactBoxBytes > CONSENSUS_MAX_BOX_SIZE_BYTES) {
       throw new Error(
         `${modeLabel}: output[${i}] is ${exactBoxBytes} B (bwr=${bwr.length} B + txId + index), exceeding the Ergo consensus MaxBoxSize (${CONSENSUS_MAX_BOX_SIZE_BYTES} B)`
+      );
+    }
+    const minDustValue = BigInt(exactBoxBytes) * CONSENSUS_MIN_VALUE_PER_BYTE_NANO;
+    if (c.value < minDustValue) {
+      throw new Error(
+        `${modeLabel}: output[${i}].value (${c.value} nanoERG) is below Ergo consensus minValuePerByte dust floor (${minDustValue} nanoERG for ${exactBoxBytes} B box)`
       );
     }
     if (c.creationHeight > height) {
@@ -1586,10 +1675,22 @@ function validateSpendOutputsAndConservation(
       `${modeLabel}: ERG conservation mismatch (inputs=${inErg} nanoERG, outputs=${outErg} nanoERG)`
     );
   }
-  if (allowExternalFunding && outErg < inErg) {
-    throw new Error(
-      `${modeLabel}: outputs (${outErg} nanoERG) are below vault inputs (${inErg} nanoERG); allowExternalFunding only lets external inputs add value, it never permits under-conserving vault ERG`
-    );
+  if (allowExternalFunding) {
+    if (outErg < inErg) {
+      throw new Error(
+        `${modeLabel}: outputs (${outErg} nanoERG) are below vault inputs (${inErg} nanoERG); allowExternalFunding only lets external inputs add value, it never permits under-conserving vault ERG`
+      );
+    }
+    if (outErg > inErg && externalInputs.length === 0) {
+      throw new Error(
+        `${modeLabel}: allowExternalFunding with outputs (${outErg} nanoERG) > vaultInputs (${inErg} nanoERG) requires explicit externalInputs so every input boxId is committed in the SLH-DSA txDigest before signing`
+      );
+    }
+    if (outErg !== totalInErg) {
+      throw new Error(
+        `${modeLabel}: ERG conservation mismatch with externalInputs (vault+external=${totalInErg} nanoERG, outputs=${outErg} nanoERG)`
+      );
+    }
   }
   for (const [tid, inAmt] of inTokens.entries()) {
     const outAmt = outTokens.get(tid) || 0n;
@@ -1598,15 +1699,13 @@ function validateSpendOutputsAndConservation(
         `${modeLabel}: silent token burn blocked for tokenId ${tid} (in=${inAmt}, out=${outAmt}); pass allowTokenBurn: ["${tid}"] to opt in`
       );
     }
-    if (!allowExternalFunding && outAmt > inAmt) {
+    if (outAmt > inAmt) {
       throw new Error(`${modeLabel}: output token ${tid} (${outAmt}) exceeds input supply (${inAmt})`);
     }
   }
-  if (!allowExternalFunding) {
-    for (const [tid] of outTokens.entries()) {
-      if (!inTokens.has(tid) && tid !== firstInputId) {
-        throw new Error(`${modeLabel}: unexpected output tokenId ${tid} absent from vaultInputs`);
-      }
+  for (const [tid] of outTokens.entries()) {
+    if (!inTokens.has(tid) && tid !== firstInputId) {
+      throw new Error(`${modeLabel}: unexpected output tokenId ${tid} absent from inputs`);
     }
   }
 }
@@ -1622,26 +1721,29 @@ function validateSpendOutputsAndConservation(
  * `allowExternalFunding: true` only lifts the upper bounds: outputs may exceed the vault inputs, never
  * fall below them.
  */
-export function buildStatelessSlhDsaPureSpendTx({
-  seed48,
-  network = "mainnet",
-  height,
-  vaultInputs,
-  dataInputs = [],
-  outputs,
-  deterministic = false,
-  optRand,
-  amountFormat = "number",
-  allowTokenBurn = [],
-  maxOwnStubOutputBytes = DEFAULT_MAX_OWN_STUB_BOX_BYTES,
-  allowOversizedStub = false,
-  requireFeeOutput = true,
-  minFeeNano = MIN_FEE_BOX_VALUE_NANO,
-  allowExternalFunding = false,
-  maxFeeNano = DEFAULT_MAX_FEE_NANO,
-  allowHighFee = false,
-  minAnchorRemainingBlocks = 0,
-}) {
+export function buildStatelessSlhDsaPureSpendTx(params) {
+  assertAllowedOptionKeys(params, PURE_SPEND_ALLOWED_KEYS, "PureMode0");
+  const {
+    seed48,
+    network = "mainnet",
+    height,
+    vaultInputs,
+    externalInputs = [],
+    dataInputs = [],
+    outputs,
+    deterministic = false,
+    optRand,
+    amountFormat = "number",
+    allowTokenBurn = [],
+    maxOwnStubOutputBytes = DEFAULT_MAX_OWN_STUB_BOX_BYTES,
+    allowOversizedStub = false,
+    requireFeeOutput = true,
+    minFeeNano = MIN_FEE_BOX_VALUE_NANO,
+    allowExternalFunding = false,
+    maxFeeNano = DEFAULT_MAX_FEE_NANO,
+    allowHighFee = false,
+    minAnchorRemainingBlocks = 0,
+  } = params;
   const kp = keygenSlhDsaSha2_128s(seed48);
   const astHex = buildStatelessSlhDsaPureAstHex(kp.publicKeyHex, network);
   const astHashHex = pq.toHex(pq.blake2b256(fromHexStrict(astHex, "astHex")));
@@ -1649,6 +1751,7 @@ export function buildStatelessSlhDsaPureSpendTx({
 
   const { anchorRemainingBlocks } = validateVaultBatchInputs(vaultInputs, stubHex, height, "PureMode0", minAnchorRemainingBlocks);
   validateSpendOutputsAndConservation(vaultInputs, outputs, stubHex, height, "PureMode0", {
+    externalInputs,
     allowTokenBurn,
     maxOwnStubOutputBytes,
     allowOversizedStub,
@@ -1658,8 +1761,12 @@ export function buildStatelessSlhDsaPureSpendTx({
     maxFeeNano,
     allowHighFee,
   });
+  // Validate amountFormat and formatted outputs BEFORE expensive SLH-DSA signing
+  const formattedOutputs = outputs.map((o) => formatNodeOutput(o, amountFormat));
 
-  const inputIds = vaultInputs.map((b) => assertBoxIdHex(b.boxId, "boxId"));
+  const vaultInputIds = vaultInputs.map((b) => assertBoxIdHex(b.boxId, "boxId"));
+  const externalInputIds = externalInputs.map((b) => assertBoxIdHex(b.boxId, "externalInputs.boxId"));
+  const inputIds = [...vaultInputIds, ...externalInputIds];
   const dataIds = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i).boxId);
 
   const txDigest = computeStatelessSlhDsaTxDigest({
@@ -1679,23 +1786,32 @@ export function buildStatelessSlhDsaPureSpendTx({
   }
   const astEncoded = encodeSigmaBytes(astHex);
 
-  const inputs = inputIds.map((boxId, idx) => ({
-    boxId,
-    spendingProof: {
-      proofBytes: "",
-      extension:
-        idx === 0
-          ? {
-              "0": encodeSigmaByte(0),
-              "1": encodeSigmaBytes(sig),
-              [String(VERIFIER_VAR_ID)]: astEncoded,
-            }
-          : {
-              "0": encodeSigmaByte(2),
-              [String(VERIFIER_VAR_ID)]: astEncoded,
-            },
-    },
-  }));
+  const inputs = [
+    ...vaultInputIds.map((boxId, idx) => ({
+      boxId,
+      spendingProof: {
+        proofBytes: "",
+        extension:
+          idx === 0
+            ? {
+                "0": encodeSigmaByte(0),
+                "1": encodeSigmaBytes(sig),
+                [String(VERIFIER_VAR_ID)]: astEncoded,
+              }
+            : {
+                "0": encodeSigmaByte(2),
+                [String(VERIFIER_VAR_ID)]: astEncoded,
+              },
+      },
+    })),
+    ...externalInputIds.map((boxId) => ({
+      boxId,
+      spendingProof: {
+        proofBytes: "",
+        extension: {},
+      },
+    })),
+  ];
 
   return {
     vaultKind: "pure",
@@ -1709,11 +1825,11 @@ export function buildStatelessSlhDsaPureSpendTx({
     anchorRemainingBlocks,
     txDigestHex: Buffer.from(txDigest).toString("hex"),
     signatureHex: Buffer.from(sig).toString("hex"),
-    requiresSchnorrCoSign: false,
+    requiresSchnorrCoSign: externalInputs.length > 0,
     tx: {
       inputs,
       dataInputs: dataIds.map((boxId) => ({ boxId })),
-      outputs: outputs.map((o) => formatNodeOutput(o, amountFormat)),
+      outputs: formattedOutputs,
     },
   };
 }
@@ -1726,27 +1842,30 @@ export function buildStatelessSlhDsaPureSpendTx({
  * decimal-string amounts, and `inputs[i].extension`) ready for `ergo.sign_tx(unsignedTx)` Schnorr
  * co-signing over `INPUTS(0)`'s reduced `proveDlog(classicalPk)` leaf.
  */
-export function buildStatelessSlhDsaHybridMode0Tx({
-  primarySeed48,
-  classicalPkHex,
-  escapePqPkHashHex,
-  network = "mainnet",
-  height,
-  vaultInputs,
-  dataInputs = [],
-  outputs,
-  deterministic = false,
-  optRand,
-  allowTokenBurn = [],
-  maxOwnStubOutputBytes = DEFAULT_MAX_OWN_STUB_BOX_BYTES,
-  allowOversizedStub = false,
-  requireFeeOutput = true,
-  minFeeNano = MIN_FEE_BOX_VALUE_NANO,
-  allowExternalFunding = false,
-  maxFeeNano = DEFAULT_MAX_FEE_NANO,
-  allowHighFee = false,
-  minAnchorRemainingBlocks = 0,
-}) {
+export function buildStatelessSlhDsaHybridMode0Tx(params) {
+  assertAllowedOptionKeys(params, HYBRID_MODE0_ALLOWED_KEYS, "HybridMode0");
+  const {
+    primarySeed48,
+    classicalPkHex,
+    escapePqPkHashHex,
+    network = "mainnet",
+    height,
+    vaultInputs,
+    externalInputs = [],
+    dataInputs = [],
+    outputs,
+    deterministic = false,
+    optRand,
+    allowTokenBurn = [],
+    maxOwnStubOutputBytes = DEFAULT_MAX_OWN_STUB_BOX_BYTES,
+    allowOversizedStub = false,
+    requireFeeOutput = true,
+    minFeeNano = MIN_FEE_BOX_VALUE_NANO,
+    allowExternalFunding = false,
+    maxFeeNano = DEFAULT_MAX_FEE_NANO,
+    allowHighFee = false,
+    minAnchorRemainingBlocks = 0,
+  } = params;
   if (!isValidCompressedSecp256k1Hex(classicalPkHex)) {
     throw new Error("classicalPkHex must be a valid on-curve 66-hex compressed secp256k1 point");
   }
@@ -1762,6 +1881,7 @@ export function buildStatelessSlhDsaHybridMode0Tx({
 
   const { anchorRemainingBlocks } = validateVaultBatchInputs(vaultInputs, stubHex, height, "HybridMode0", minAnchorRemainingBlocks);
   validateSpendOutputsAndConservation(vaultInputs, outputs, stubHex, height, "HybridMode0", {
+    externalInputs,
     allowTokenBurn,
     maxOwnStubOutputBytes,
     allowOversizedStub,
@@ -1773,10 +1893,12 @@ export function buildStatelessSlhDsaHybridMode0Tx({
   });
 
   // Validate all EIP-12 inputs and dataInputs (including consensus ErgoBox.id recomputation) BEFORE computing SLH-DSA signature
-  const preValidatedInputs = vaultInputs.map((box, idx) => formatEip12InputBox(box, {}, idx));
+  const preValidatedVaultInputs = vaultInputs.map((box, idx) => formatEip12InputBox(box, {}, idx));
+  const preValidatedExtInputs = externalInputs.map((box, idx) => formatEip12InputBox(box, {}, vaultInputs.length + idx));
   const formattedDataInputs = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i));
+  const formattedOutputs = outputs.map((o) => formatNodeOutput(o, "string"));
 
-  const inputIds = preValidatedInputs.map((b) => b.boxId);
+  const inputIds = [...preValidatedVaultInputs.map((b) => b.boxId), ...preValidatedExtInputs.map((b) => b.boxId)];
   const dataIds = formattedDataInputs.map((b) => b.boxId);
 
   const txDigest = computeStatelessSlhDsaTxDigest({
@@ -1796,20 +1918,23 @@ export function buildStatelessSlhDsaHybridMode0Tx({
   }
   const astEncoded = encodeSigmaBytes(astHex);
 
-  const unsignedInputs = preValidatedInputs.map((inp, idx) => ({
-    ...inp,
-    extension:
-      idx === 0
-        ? {
-            "0": encodeSigmaByte(0),
-            "1": encodeSigmaBytes(sig),
-            [String(VERIFIER_VAR_ID)]: astEncoded,
-          }
-        : {
-            "0": encodeSigmaByte(2),
-            [String(VERIFIER_VAR_ID)]: astEncoded,
-          },
-  }));
+  const unsignedInputs = [
+    ...preValidatedVaultInputs.map((inp, idx) => ({
+      ...inp,
+      extension:
+        idx === 0
+          ? {
+              "0": encodeSigmaByte(0),
+              "1": encodeSigmaBytes(sig),
+              [String(VERIFIER_VAR_ID)]: astEncoded,
+            }
+          : {
+              "0": encodeSigmaByte(2),
+              [String(VERIFIER_VAR_ID)]: astEncoded,
+            },
+    })),
+    ...preValidatedExtInputs,
+  ];
 
   return {
     vaultKind: "hybrid",
@@ -1828,7 +1953,7 @@ export function buildStatelessSlhDsaHybridMode0Tx({
     unsignedTx: {
       inputs: unsignedInputs,
       dataInputs: formattedDataInputs,
-      outputs: outputs.map((o) => formatNodeOutput(o, "string")),
+      outputs: formattedOutputs,
     },
   };
 }
@@ -1841,29 +1966,32 @@ export function buildStatelessSlhDsaHybridMode0Tx({
  * `escapeColdPk != primaryPqPk`, enforces ERG/token conservation, canonical fee, `<= 858 B`
  * own-stub cap, and post-sign SLH-DSA self-verification.
  */
-export function buildStatelessSlhDsaHybridEscapeTx({
-  escapeColdSeed48,
-  classicalPkHex,
-  primaryPqPkHex,
-  escapeKeyCustody,
-  network = "mainnet",
-  height,
-  vaultInputs,
-  dataInputs = [],
-  outputs,
-  deterministic = false,
-  optRand,
-  amountFormat = "number",
-  allowTokenBurn = [],
-  maxOwnStubOutputBytes = DEFAULT_MAX_OWN_STUB_BOX_BYTES,
-  allowOversizedStub = false,
-  requireFeeOutput = true,
-  minFeeNano = MIN_FEE_BOX_VALUE_NANO,
-  allowExternalFunding = false,
-  maxFeeNano = DEFAULT_MAX_FEE_NANO,
-  allowHighFee = false,
-  minAnchorRemainingBlocks = 0,
-}) {
+export function buildStatelessSlhDsaHybridEscapeTx(params) {
+  assertAllowedOptionKeys(params, HYBRID_ESCAPE_ALLOWED_KEYS, "HybridMode1");
+  const {
+    escapeColdSeed48,
+    classicalPkHex,
+    primaryPqPkHex,
+    escapeKeyCustody,
+    network = "mainnet",
+    height,
+    vaultInputs,
+    externalInputs = [],
+    dataInputs = [],
+    outputs,
+    deterministic = false,
+    optRand,
+    amountFormat = "number",
+    allowTokenBurn = [],
+    maxOwnStubOutputBytes = DEFAULT_MAX_OWN_STUB_BOX_BYTES,
+    allowOversizedStub = false,
+    requireFeeOutput = true,
+    minFeeNano = MIN_FEE_BOX_VALUE_NANO,
+    allowExternalFunding = false,
+    maxFeeNano = DEFAULT_MAX_FEE_NANO,
+    allowHighFee = false,
+    minAnchorRemainingBlocks = 0,
+  } = params;
   if (escapeKeyCustody !== "separate-cold-seed") {
     throw new Error(
       "Hybrid Mode 1 requires explicit escapeKeyCustody='separate-cold-seed' (independent cold mnemonic/device)."
@@ -1888,6 +2016,7 @@ export function buildStatelessSlhDsaHybridEscapeTx({
 
   const { anchorRemainingBlocks } = validateVaultBatchInputs(vaultInputs, stubHex, height, "HybridMode1", minAnchorRemainingBlocks);
   validateSpendOutputsAndConservation(vaultInputs, outputs, stubHex, height, "HybridMode1", {
+    externalInputs,
     allowTokenBurn,
     maxOwnStubOutputBytes,
     allowOversizedStub,
@@ -1897,8 +2026,12 @@ export function buildStatelessSlhDsaHybridEscapeTx({
     maxFeeNano,
     allowHighFee,
   });
+  // Validate amountFormat and formatted outputs BEFORE expensive SLH-DSA signing
+  const formattedOutputs = outputs.map((o) => formatNodeOutput(o, amountFormat));
 
-  const inputIds = vaultInputs.map((b) => assertBoxIdHex(b.boxId, "boxId"));
+  const vaultInputIds = vaultInputs.map((b) => assertBoxIdHex(b.boxId, "boxId"));
+  const externalInputIds = externalInputs.map((b) => assertBoxIdHex(b.boxId, "externalInputs.boxId"));
+  const inputIds = [...vaultInputIds, ...externalInputIds];
   const dataIds = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i).boxId);
 
   const txDigest = computeStatelessSlhDsaTxDigest({
@@ -1918,24 +2051,33 @@ export function buildStatelessSlhDsaHybridEscapeTx({
   }
   const astEncoded = encodeSigmaBytes(astHex);
 
-  const inputs = inputIds.map((boxId, idx) => ({
-    boxId,
-    spendingProof: {
-      proofBytes: "",
-      extension:
-        idx === 0
-          ? {
-              "0": encodeSigmaByte(1),
-              "1": encodeSigmaBytes(sig),
-              "2": encodeSigmaBytes(escKp.pkBytes),
-              [String(VERIFIER_VAR_ID)]: astEncoded,
-            }
-          : {
-              "0": encodeSigmaByte(2),
-              [String(VERIFIER_VAR_ID)]: astEncoded,
-            },
-    },
-  }));
+  const inputs = [
+    ...vaultInputIds.map((boxId, idx) => ({
+      boxId,
+      spendingProof: {
+        proofBytes: "",
+        extension:
+          idx === 0
+            ? {
+                "0": encodeSigmaByte(1),
+                "1": encodeSigmaBytes(sig),
+                "2": encodeSigmaBytes(escKp.pkBytes),
+                [String(VERIFIER_VAR_ID)]: astEncoded,
+              }
+            : {
+                "0": encodeSigmaByte(2),
+                [String(VERIFIER_VAR_ID)]: astEncoded,
+              },
+      },
+    })),
+    ...externalInputIds.map((boxId) => ({
+      boxId,
+      spendingProof: {
+        proofBytes: "",
+        extension: {},
+      },
+    })),
+  ];
 
   return {
     vaultKind: "hybrid",
@@ -1951,11 +2093,11 @@ export function buildStatelessSlhDsaHybridEscapeTx({
     escapePqPkHashHex,
     txDigestHex: Buffer.from(txDigest).toString("hex"),
     signatureHex: Buffer.from(sig).toString("hex"),
-    requiresSchnorrCoSign: false,
+    requiresSchnorrCoSign: externalInputs.length > 0,
     tx: {
       inputs,
       dataInputs: dataIds.map((boxId) => ({ boxId })),
-      outputs: outputs.map((o) => formatNodeOutput(o, amountFormat)),
+      outputs: formattedOutputs,
     },
   };
 }
@@ -1973,15 +2115,20 @@ export function buildStatelessSlhDsaHybridEscapeTx({
  *   - `succ.bytesWithoutRef.length <= self.bytesWithoutRef.length + 1`,
  *   - consensus `ErgoBox.id` recomputation of `vaultBox` (requires `transactionId` and `index`).
  */
-export function buildStatelessSlhDsaRentRefreshTx({
-  vaultKind,
-  network = "mainnet",
-  height,
-  vaultBox,
-  verifierAstBytesHex,
-  feeNano = 1_000_000n,
-  amountFormat = "number",
-}) {
+export function buildStatelessSlhDsaRentRefreshTx(params) {
+  assertAllowedOptionKeys(params, RENT_REFRESH_ALLOWED_KEYS, "Mode3");
+  const {
+    vaultKind,
+    network = "mainnet",
+    height,
+    vaultBox,
+    verifierAstBytesHex,
+    feeNano = 1_000_000n,
+    amountFormat = "number",
+  } = params;
+  if (amountFormat !== "number" && amountFormat !== "string") {
+    throw new Error(`Invalid amountFormat '${amountFormat}' (expected 'number' or 'string')`);
+  }
   const expectedDomainBytes = resolveVaultDomainBytes(vaultKind, network);
   if (!Number.isInteger(height) || height < 0) {
     throw new Error(`Invalid height: ${height}`);
@@ -2175,8 +2322,10 @@ function canonicalExtensionEntries(ext, label) {
 
 /**
  * Assert that a co-signed transaction (EIP-12 `ergo.sign_tx` / sigma-rust / node output) preserved the
- * unsigned envelope: same input order and box IDs, byte-identical `ContextExtension` per input (no key
- * stripped, altered or added), same dataInput order, and byte-identical outputs. Throws on any drift.
+ * unsigned envelope: same input order and box IDs, identical `ContextExtension` key set and byte-identical
+ * values per input (JS plain objects normalize integer keys `0..127` in canonical numeric order; raw wire
+ * key order is checked at the serializer boundary), same dataInput order, and byte-identical outputs.
+ * Throws on any drift.
  */
 export function assertEip12CosignExtensionParity(unsignedTx, signedTx) {
   if (!unsignedTx || !Array.isArray(unsignedTx.inputs) || unsignedTx.inputs.length === 0) {
@@ -2270,14 +2419,15 @@ function inputExtensionOf(inp, label) {
  * sigma-rust before relying on the transaction. Never throws on invalid input; returns `ok: false` and
  * a `reason` instead.
  */
-export function verifyStatelessSlhDsaTx({
-  signedTx,
-  inputBoxes,
-  dataInputBoxes = [],
-  height,
-  vaultKind,
-  network = "mainnet",
-} = {}) {
+export function verifyStatelessSlhDsaTx(params = {}) {
+  const {
+    signedTx,
+    inputBoxes,
+    dataInputBoxes = [],
+    height,
+    vaultKind,
+    network = "mainnet",
+  } = params || {};
   const state = {
     ok: false,
     mode: null,
@@ -2290,9 +2440,11 @@ export function verifyStatelessSlhDsaTx({
     anchorRemainingBlocks: null,
     stubErgoTreeHex: null,
     verifierAstHashHex: null,
+    warnings: [],
     reason: null,
   };
   try {
+    assertAllowedOptionKeys(params, VERIFY_TX_ALLOWED_KEYS, "verifyStatelessSlhDsaTx");
     verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBoxes, height, vaultKind, network });
     state.ok = true;
     state.reason = null;
@@ -2314,6 +2466,11 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   }
   if (!Array.isArray(signedTx.outputs) || signedTx.outputs.length === 0) {
     throw new Error("signedTx.outputs must be a non-empty array");
+  }
+  if (signedTx.id !== undefined) {
+    if (typeof signedTx.id !== "string" || !/^[0-9a-f]{64}$/i.test(signedTx.id)) {
+      throw new Error("signedTx.id must be a 64-character hex string when provided");
+    }
   }
   const n = signedTx.inputs.length;
   state.inputCount = n;
@@ -2342,28 +2499,42 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   const astHexLower = Buffer.from(astBytes).toString("hex");
 
   const modes = [];
+  let vaultInputCount = 0;
   for (let i = 0; i < n; i++) {
     const tree = String(inputBoxes[i].ergoTreeHex || inputBoxes[i].ergoTree || "").trim().toLowerCase();
-    if (tree !== stubHex) throw new Error(`inputBoxes[${i}].ergoTree is not the 64 B stub pinned by the var 7 AST`);
-    const ext = i === 0 ? ext0 : inputExtensionOf(signedTx.inputs[i], `signedTx.inputs[${i}]`);
-    const astI = decodeSigmaCollByteHex(ext[String(VERIFIER_VAR_ID)], `signedTx.inputs[${i}] extension var 7`);
-    if (Buffer.from(astI).toString("hex") !== astHexLower) throw new Error(`signedTx.inputs[${i}] var 7 AST differs from INPUTS(0)`);
-    modes.push(decodeSigmaByteHex(ext["0"], `signedTx.inputs[${i}] extension var 0 (mode)`));
+    if (i === 0) {
+      if (tree !== stubHex) throw new Error("inputBoxes[0].ergoTree is not the 64 B stub pinned by the var 7 AST");
+      modes.push(decodeSigmaByteHex(ext0["0"], "signedTx.inputs[0] extension var 0 (mode)"));
+      vaultInputCount = 1;
+    } else if (tree === stubHex) {
+      if (vaultInputCount !== i) {
+        throw new Error(`signedTx.inputs[${i}] is a vault stub input placed after an external input (vault inputs must be contiguous from index 0)`);
+      }
+      const ext = inputExtensionOf(signedTx.inputs[i], `signedTx.inputs[${i}]`);
+      const astI = decodeSigmaCollByteHex(ext[String(VERIFIER_VAR_ID)], `signedTx.inputs[${i}] extension var 7`);
+      if (Buffer.from(astI).toString("hex") !== astHexLower) throw new Error(`signedTx.inputs[${i}] var 7 AST differs from INPUTS(0)`);
+      modes.push(decodeSigmaByteHex(ext["0"], `signedTx.inputs[${i}] extension var 0 (mode)`));
+      vaultInputCount += 1;
+    }
   }
   const mode = modes[0];
   state.mode = mode;
-  for (let i = 1; i < n; i++) {
+  for (let i = 1; i < vaultInputCount; i++) {
     if (modes[i] !== 2) throw new Error(`signedTx.inputs[${i}] must use Mode 2 batch delegation, got mode ${modes[i]}`);
   }
 
   if (mode === 3) {
+    const proof0 = signedTx.inputs[0].spendingProof && signedTx.inputs[0].spendingProof.proofBytes;
+    if (typeof proof0 === "string" && proof0.length > 0) {
+      throw new Error("Mode 3 rent refresh requires empty proofBytes on INPUTS(0)");
+    }
     verifyMode3Into(state, { inputBox: inputBoxes[0], outputs: signedTx.outputs, stubHex, height, n, maxInputCreationHeight });
     return;
   }
   if (mode !== 0 && mode !== 1) throw new Error(`INPUTS(0) mode must be 0, 1 or 3, got ${mode}`);
   if (mode === 1 && vaultKind !== "hybrid") throw new Error("Mode 1 cold escape is not defined for the pure vault");
 
-  if (n >= 2) {
+  if (vaultInputCount >= 2) {
     const age0 = height - inputBoxes[0].creationHeight;
     if (age0 >= CONSENSUS_STORAGE_PERIOD) {
       throw new Error(`Mode 2 anchor INPUTS(0) is expired (age ${age0} >= ${CONSENSUS_STORAGE_PERIOD})`);
@@ -2391,20 +2562,35 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     for (const a of c.assets) inTokens.set(a.tokenId, (inTokens.get(a.tokenId) || 0n) + a.amount);
   }
   let outErg = 0n;
+  let totalFee = 0n;
   const outTokens = new Map();
   for (let i = 0; i < signedTx.outputs.length; i++) {
-    serializeBoxCandidateBytesWithoutRefForDigest(signedTx.outputs[i]);
+    const bwr = serializeBoxCandidateBytesWithoutRefForDigest(signedTx.outputs[i]);
+    const exactBoxBytes = bwr.length + 32 + (i < 128 ? 1 : 2);
     const c = normalizeCandidateForSerializer(signedTx.outputs[i]);
+    if (c.value < BigInt(exactBoxBytes) * CONSENSUS_MIN_VALUE_PER_BYTE_NANO) {
+      throw new Error(`outputs[${i}].value (${c.value}) is below consensus minValuePerByte dust floor`);
+    }
     if (c.creationHeight > height) throw new Error(`outputs[${i}].creationHeight exceeds height`);
     if (c.creationHeight < maxInputCreationHeight) {
       throw new Error(
         `outputs[${i}].creationHeight (${c.creationHeight}) precedes max input creationHeight (${maxInputCreationHeight})`
       );
     }
+    if (c.ergoTreeHex === MINER_FEE_ERGO_TREE_HEX) totalFee += c.value;
     outErg += c.value;
     for (const a of c.assets) outTokens.set(a.tokenId, (outTokens.get(a.tokenId) || 0n) + a.amount);
   }
   if (outErg !== inErg) throw new Error(`ERG conservation mismatch (inputs=${inErg}, outputs=${outErg})`);
+  if (totalFee > DEFAULT_MAX_FEE_NANO) {
+    state.warnings.push(`high miner fee (${totalFee} nanoERG > ${DEFAULT_MAX_FEE_NANO} nanoERG)`);
+  }
+  for (const [tid, inAmt] of inTokens.entries()) {
+    const outAmt = outTokens.get(tid) || 0n;
+    if (outAmt < inAmt) {
+      state.warnings.push(`token burn detected for ${tid} (in=${inAmt}, out=${outAmt})`);
+    }
+  }
   for (const [tid, amt] of outTokens.entries()) {
     if (amt > (inTokens.get(tid) || 0n) && tid !== ids[0]) throw new Error(`output token ${tid} exceeds input supply`);
   }
@@ -2441,6 +2627,20 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     if (typeof proof !== "string" || !/^[0-9a-f]{112}$/i.test(proof)) {
       throw new Error("Hybrid Mode 0 requires a 56 B classical Schnorr proofBytes on INPUTS(0) (presence-checked here; verify it with a Sigma v6 node or sigma-rust)");
     }
+  } else {
+    const proof0 = signedTx.inputs[0].spendingProof && signedTx.inputs[0].spendingProof.proofBytes;
+    if (typeof proof0 === "string" && proof0.length > 0) {
+      throw new Error(`Mode ${mode} (${vaultKind}) requires empty proofBytes on INPUTS(0)`);
+    }
+  }
+  for (let i = 1; i < vaultInputCount; i++) {
+    const proofI = signedTx.inputs[i].spendingProof && signedTx.inputs[i].spendingProof.proofBytes;
+    if (typeof proofI === "string" && proofI.length > 0) {
+      throw new Error(`Mode 2 delegated vault input signedTx.inputs[${i}] requires empty proofBytes`);
+    }
+  }
+  if (vaultInputCount < n) {
+    state.requiresSchnorrCoSign = true;
   }
 }
 

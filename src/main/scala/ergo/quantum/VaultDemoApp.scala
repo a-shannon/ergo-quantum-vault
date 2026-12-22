@@ -59,16 +59,39 @@ object VaultDemoApp {
     }
   }
 
+  private def readCliPassphrase(argOpt: Option[String]): Array[Char] = {
+    argOpt match {
+      case Some("-") | None =>
+        val envPass = Option(System.getenv("ERGO_PQ_PASSPHRASE")).filter(_.nonEmpty)
+        envPass.map(_.toCharArray).getOrElse {
+          val console = System.console()
+          if (console != null) {
+            val pw = console.readPassword("Passphrase: ")
+            if (pw == null || pw.isEmpty) throw new IllegalArgumentException("Empty passphrase")
+            pw
+          } else {
+            val line = scala.io.StdIn.readLine()
+            if (line == null || line.isEmpty) throw new IllegalArgumentException("Passphrase required via ERGO_PQ_PASSPHRASE or stdin")
+            line.toCharArray
+          }
+        }
+      case Some(raw) =>
+        System.err.println("WARNING: Passing passphrases via CLI arguments exposes them to process listings; prefer ERGO_PQ_PASSPHRASE env var or '-' for interactive/stdin entry.")
+        raw.toCharArray
+    }
+  }
+
   private def runKeygen(args: Array[String]): Unit = {
-    if (args.length != 4) {
-      System.err.println("Usage: keygen <outDir> <L1-128|L3-192|L5-256> <passphrase> <vaultNftHex>")
+    if (args.length != 3 && args.length != 4) {
+      System.err.println("Usage: keygen <outDir> <L1-128|L3-192|L5-256> [<passphrase|->] <vaultNftHex>  (or set ERGO_PQ_PASSPHRASE with 3 args)")
       sys.exit(1)
     }
     val outDir     = Paths.get(args(0))
     val tier       = EncryptedXmssKeystore.parseTier(args(1))
-    val passphrase = args(2).toCharArray
-    require(args(3).matches("[a-fA-F0-9]{64}"), "Expected 32-byte vault NFT ID")
-    val vaultNft = Base16.decode(args(3)).get
+    val (passArg, nftArg) = if (args.length == 4) (Some(args(2)), args(3)) else (None, args(2))
+    val passphrase = readCliPassphrase(passArg)
+    require(nftArg.matches("[a-fA-F0-9]{64}"), "Expected 32-byte vault NFT ID")
+    val vaultNft = Base16.decode(nftArg).get
     val ksPath = outDir.resolve("xmss-keystore.enc.json")
     val descPath = outDir.resolve("vault-descriptor.public.json")
     require(!java.nio.file.Files.exists(ksPath) && !java.nio.file.Files.exists(descPath), "Backup already exists")
@@ -88,22 +111,31 @@ object VaultDemoApp {
   }
 
   private def runVerifyBackup(args: Array[String]): Unit = {
-    if (args.length < 2) {
-      System.err.println("Usage: verify-backup <dir> <passphrase>")
+    if (args.length < 1 || args.length > 2) {
+      System.err.println("Usage: verify-backup <dir> [<passphrase|->]  (or set ERGO_PQ_PASSPHRASE)")
       sys.exit(1)
     }
     val dir  = Paths.get(args(0))
     val ks   = EncryptedXmssKeystore.loadEnvelope(dir.resolve("xmss-keystore.enc.json"))
-    val passphrase = args(1).toCharArray
-    val (seed, tree) = try EncryptedXmssKeystore.decryptAndVerify(ks, passphrase).get
+    val passphrase = readCliPassphrase(args.lift(1))
+    val decrypted = try EncryptedXmssKeystore.decryptAndVerify(ks, passphrase)
       finally java.util.Arrays.fill(passphrase, 0.toChar)
-    try {
-      val expected = EncryptedXmssKeystore.hashVaultDescriptor(tree.tier, tree.depth, tree.vaultNftId, tree.root)
-      val actual = java.nio.file.Files.readString(dir.resolve("vault-descriptor.public.json"))
-      require(ks.signerSlot == 0 && EncryptedXmssKeystore.strictJson(actual) == EncryptedXmssKeystore.strictJson(expected.toJson),
-        "Backup descriptor mismatch")
-      println(s"BACKUP VERIFIED OK! Tier=${ks.tierName}, Depth=${ks.treeDepth} (${tree.numLeaves} keys), MerkleRoot=${Base16.encode(tree.root)}")
-    } finally java.util.Arrays.fill(seed, 0.toByte)
+    decrypted match {
+      case scala.util.Failure(_: javax.crypto.AEADBadTagException) =>
+        System.err.println("BACKUP VERIFICATION FAILED: wrong passphrase or corrupted keystore ciphertext (AES-GCM tag mismatch).")
+        sys.exit(1)
+      case scala.util.Failure(err) =>
+        System.err.println(s"BACKUP VERIFICATION FAILED: ${Option(err.getMessage).getOrElse(err.getClass.getSimpleName)}")
+        sys.exit(1)
+      case scala.util.Success((seed, tree)) =>
+        try {
+          val expected = EncryptedXmssKeystore.hashVaultDescriptor(tree.tier, tree.depth, tree.vaultNftId, tree.root)
+          val actual = java.nio.file.Files.readString(dir.resolve("vault-descriptor.public.json"))
+          require(ks.signerSlot == 0 && EncryptedXmssKeystore.strictJson(actual) == EncryptedXmssKeystore.strictJson(expected.toJson),
+            "Backup descriptor mismatch")
+          println(s"BACKUP VERIFIED OK! Tier=${ks.tierName}, Depth=${ks.treeDepth} (${tree.numLeaves} keys), MerkleRoot=${Base16.encode(tree.root)}")
+        } finally java.util.Arrays.fill(seed, 0.toByte)
+    }
   }
 
   private def runNodeParity(args: Array[String]): Unit = {
@@ -1024,6 +1056,7 @@ object VaultDemoApp {
       .get
       .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
     } finally {
+      java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + s".rescue-${Base16.encode(trappedBox.id).toLowerCase(java.util.Locale.ROOT)}-leaf-0.json"))
       java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
       java.nio.file.Files.deleteIfExists(path)
     }

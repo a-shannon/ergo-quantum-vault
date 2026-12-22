@@ -17,8 +17,12 @@
  */
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { isUint8Array } from "node:util/types";
+import vm from "node:vm";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { validateDescriptorSchemaV1 } from "./ergo-pq-rule-b.mjs";
+export { validateDescriptorSchemaV1 };
 
 const require = createRequire(import.meta.url);
 const pq = require("../docs/ergo-pq-blake2b.js");
@@ -49,6 +53,14 @@ export function deriveRoot(seed64) {
 
 export function deriveHardenedChild(parent, index) {
   assert.ok(
+    parent &&
+      Buffer.isBuffer(parent.key) &&
+      parent.key.length === 32 &&
+      isUint8Array(parent.chainCode) &&
+      parent.chainCode.length === 32,
+    "Expected parent node with 32-byte key and 32-byte chainCode"
+  );
+  assert.ok(
     Number.isInteger(index) && index >= 0 && index < HARDENED_BIT,
     `Invalid hardened child index: ${index}`
   );
@@ -64,6 +76,10 @@ export function deriveHardenedChild(parent, index) {
 }
 
 export function deriveLeaf(seed64, account, scheme, use, index) {
+  assert.ok(
+    Number.isInteger(scheme) && scheme >= 1 && scheme <= 255,
+    "Rule B scheme must be an integer in 1..255"
+  );
   const k0 = deriveRoot(seed64);
   const k1 = deriveHardenedChild(k0, ERGO_COIN_TYPE);
   const k2 = deriveHardenedChild(k1, account);
@@ -219,115 +235,6 @@ const SCHEME_100_TIER_ROOT_HEX_LEN = {
   "L5-256": 64,
 };
 
-/**
- * Schema-only validation for `ergo-pq-descriptor/v1` (syntax, scheme allocation, hardened
- * index range, mutual-exclusion rules, and stub AST hash format/match).
- *
- * Does NOT perform full Section 5 wallet-import script-hash derivation or stub ErgoTree
- * reconstruction.
- */
-export function validateDescriptorSchemaV1(d) {
-  const fail = (reason) => ({ ok: false, scope: "schema-only", reason });
-  if (!d || typeof d !== "object" || Array.isArray(d)) return fail("Descriptor must be a JSON object");
-  if (d.format !== "ergo-pq-descriptor/v1") return fail("Invalid format");
-  if (d.ruleVersion !== "ergo-pq/v1") return fail("Invalid ruleVersion");
-  if (d.network !== "mainnet" && d.network !== "testnet") return fail("Invalid network");
-  if (!Number.isInteger(d.schemeId) || d.schemeId <= 0 || d.schemeId > 255) {
-    return fail("Invalid schemeId");
-  }
-  const isRecognizedScheme = d.schemeId === 1 || d.schemeId === 2 || d.schemeId === 3 || (d.schemeId >= 100 && d.schemeId <= 255);
-  if (!isRecognizedScheme) {
-    return fail("Reserved or unassigned schemeId (4..99) is not admitted");
-  }
-  if (
-    !Number.isInteger(d.account) || d.account < 0 || d.account >= HARDENED_BIT ||
-    !Number.isInteger(d.index) || d.index < 0 || d.index >= HARDENED_BIT
-  ) {
-    return fail("Account and index must be integers in 0 .. 2^31 - 1");
-  }
-  if (typeof d.stateful !== "boolean") {
-    return fail("stateful must be a boolean");
-  }
-  if (typeof d.isStubWrapped !== "boolean") {
-    return fail("isStubWrapped must be a boolean");
-  }
-  if (d.vaultNftId !== null && !isHexOfLengths(d.vaultNftId, [64])) {
-    return fail("vaultNftId must be null or 64-char hex");
-  }
-  if (!isHexOfLengths(d.expectedErgoTreeHashHex, [64])) {
-    return fail("expectedErgoTreeHashHex must be 64-char hex");
-  }
-
-  const merkle = d.expectedMerkleRootHex ?? null;
-  const commit = d.expectedCommitmentHex ?? null;
-  const pubkey = d.expectedPublicKeyHex ?? null;
-  const presentCount = [merkle, commit, pubkey].filter((x) => x !== null).length;
-  if (presentCount !== 1) {
-    return fail("Exactly one key-material field must be non-null");
-  }
-
-  if (d.schemeParams !== undefined && d.schemeParams !== null && (typeof d.schemeParams !== "object" || Array.isArray(d.schemeParams))) {
-    return fail("schemeParams must be a plain JSON object or null");
-  }
-  if (d.schemeId >= 100 && d.schemeId <= 255) {
-    if (!d.schemeParams || typeof d.schemeParams !== "object" || Array.isArray(d.schemeParams) || Object.keys(d.schemeParams).length === 0) {
-      return fail("Experimental schemeId 100..255 requires non-empty schemeParams");
-    }
-  }
-
-  if (d.schemeId === 1) {
-    if (!isHexOfLengths(commit, [64])) return fail("Scheme 1 requires 64-hex expectedCommitmentHex");
-  } else if (d.schemeId === 2) {
-    if (!isHexOfLengths(pubkey, [64])) return fail("Scheme 2 requires 64-hex expectedPublicKeyHex");
-    if (d.stateful !== false) return fail("Scheme 2 must have stateful=false");
-    if (d.vaultNftId !== null) return fail("Scheme 2 must have vaultNftId=null");
-  } else if (d.schemeId === 3) {
-    if (!isHexOfLengths(merkle, [64])) return fail("Scheme 3 requires 64-hex expectedMerkleRootHex");
-  } else if (d.schemeId === 100) {
-    const tier = d.schemeParams.tier;
-    if (typeof tier !== "string" || !Object.prototype.hasOwnProperty.call(SCHEME_100_TIER_ROOT_HEX_LEN, tier)) {
-      return fail("Scheme 100 requires string schemeParams.tier in {L1-128, L3-192, L5-256}");
-    }
-    const tierLen = SCHEME_100_TIER_ROOT_HEX_LEN[tier];
-    if (!isHexOfLengths(merkle, [tierLen])) {
-      return fail(`Scheme 100 ${tier} requires ${tierLen}-hex expectedMerkleRootHex`);
-    }
-  } else {
-    // Experimental 101..255: require valid hex length on whichever single key-material field is set
-    const validAny =
-      (merkle !== null && isHexOfLengths(merkle, [32, 48, 64])) ||
-      (commit !== null && isHexOfLengths(commit, [64])) ||
-      (pubkey !== null && isHexOfLengths(pubkey, [64]));
-    if (!validAny) return fail("Invalid key-material hex length for experimental scheme");
-  }
-
-  if (d.isStubWrapped === true) {
-    if (!Number.isInteger(d.verifierVarId) || d.verifierVarId < 0 || d.verifierVarId > 126) {
-      return fail("Stub-wrapped descriptor requires valid verifierVarId in 0..126");
-    }
-    if (typeof d.verifierAstBytesHex !== "string" || !/^([0-9a-f]{2})+$/i.test(d.verifierAstBytesHex)) {
-      return fail("Stub-wrapped descriptor requires non-empty even-length hex verifierAstBytesHex");
-    }
-    if (!isHexOfLengths(d.verifierAstHashHex, [64])) {
-      return fail("Stub-wrapped descriptor requires 64-hex verifierAstHashHex");
-    }
-    const actualHash = pq.toHex(pq.blake2b256(pq.fromHex(d.verifierAstBytesHex)));
-    if (actualHash !== d.verifierAstHashHex.toLowerCase()) {
-      return fail("verifierAstHashHex mismatch");
-    }
-  } else {
-    if (
-      d.verifierVarId !== null ||
-      d.verifierAstBytesHex !== null ||
-      d.verifierAstHashHex !== null
-    ) {
-      return fail("Non-stub descriptor must have explicit null stub verifier fields");
-    }
-  }
-
-  return { ok: true, scope: "schema-only" };
-}
-
 function readJsonFile(path) {
   const raw = fs.readFileSync(path, "utf8");
   const start = raw.indexOf("{");
@@ -355,12 +262,21 @@ function main() {
   assert.equal(root1.chainCode.toString("hex"), set1.rootChainCodeHex, "Set 1 rootChainCode mismatch");
 
   const n429 = deriveHardenedChild(root1, ERGO_COIN_TYPE);
+  for (const field of ["key", "chainCode"]) {
+    for (const width of [31, 33]) {
+      assert.throws(() => deriveHardenedChild({ ...root1, [field]: Buffer.alloc(width) }, 0), /32-byte/);
+    }
+  }
+  const foreignChain = vm.runInNewContext("Uint8Array.from(bytes)", { bytes: root1.chainCode });
+  assert.deepEqual(deriveHardenedChild({ ...root1, chainCode: foreignChain }, ERGO_COIN_TYPE), n429);
   assert.equal(n429.key.toString("hex"), set1.path429KeyHex, "Set 1 path429 key mismatch");
   assert.equal(n429.chainCode.toString("hex"), set1.path429ChainCodeHex, "Set 1 path429 chainCode mismatch");
 
   const nAcc0 = deriveHardenedChild(n429, 0);
   assert.equal(nAcc0.key.toString("hex"), set1.path429Account0KeyHex, "Set 1 account 0 key mismatch");
   assert.equal(nAcc0.chainCode.toString("hex"), set1.path429Account0ChainCodeHex, "Set 1 account 0 chainCode mismatch");
+  for (const scheme of [0, 256]) assert.throws(() => deriveLeaf(seed1, 0, scheme, 0, 0), /scheme/);
+  assert.equal(deriveLeaf(seed1, 0, 255, 0, 0).length, 32);
 
   assert.equal(deriveLeaf(seed1, 0, 1, 0, 0).toString("hex"), set1.scheme1.leaf_0_1_0_0_hex);
   assert.equal(deriveLeaf(seed1, 0, 1, 1, 0).toString("hex"), set1.scheme1.leaf_0_1_1_0_hex);

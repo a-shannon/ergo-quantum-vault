@@ -1199,6 +1199,18 @@ export function assertValidSigmaConstantBytes(regBytes, label = "register") {
   }
 }
 
+function normalizeHex(value, label) {
+  if (typeof value !== "string") throw new TypeError(`${label} must be a hex string`);
+  return value.trim().toLowerCase();
+}
+
+/** Script of a box, given as `ergoTree`, `ergoTreeHex` or both with the same value. */
+function ergoTreeHexOf(box) {
+  const [tree, alias] = [box.ergoTree, box.ergoTreeHex].map((v) => normalizeHex(v ?? "", "ergoTree"));
+  if (tree && alias && tree !== alias) throw new Error("ergoTree and ergoTreeHex differ");
+  return tree || alias;
+}
+
 function normalizeCandidateForSerializer(out) {
   if (!out || typeof out !== "object") {
     throw new TypeError("Box candidate must be an object");
@@ -1210,10 +1222,10 @@ function normalizeCandidateForSerializer(out) {
   }
   return {
     value: parseNonNegativeBigInt(out.value, "box.value"),
-    ergoTreeHex: String(out.ergoTreeHex || out.ergoTree || "").trim().toLowerCase(),
+    ergoTreeHex: ergoTreeHexOf(out),
     creationHeight: parseStrictCreationHeight(out.creationHeight),
     assets: (out.assets || []).map((a, idx) => ({
-      tokenId: String(a.tokenId).trim().toLowerCase(),
+      tokenId: normalizeHex(a.tokenId, `assets[${idx}].tokenId`),
       amount: parseNonNegativeBigInt(a.amount, `assets[${idx}].amount`),
     })),
     additionalRegisters: normalizedRegs,
@@ -1459,7 +1471,7 @@ function validateVaultBatchInputs(vaultInputs, expectedStubHex, height, modeLabe
     const boxId = assertConsensusInputBox(b, `${modeLabel}: vaultInputs[${i}]`);
     if (seen.has(boxId)) throw new Error(`${modeLabel}: duplicate input boxId ${boxId}`);
     seen.add(boxId);
-    const tree = String(b.ergoTreeHex || b.ergoTree || "").trim().toLowerCase();
+    const tree = ergoTreeHexOf(b);
     if (tree !== expectedStubHex) {
       throw new Error(`${modeLabel}: input[${i}] ergoTree does not match expected 64 B stub vault`);
     }
@@ -2150,7 +2162,7 @@ export function buildStatelessSlhDsaRentRefreshTx(params) {
   const stubHex = buildStubErgoTreeHex(astHashHex, VERIFIER_VAR_ID);
 
   const boxId = assertConsensusInputBox(vaultBox, "vaultBox");
-  const boxTree = String(vaultBox.ergoTreeHex || vaultBox.ergoTree || "").trim().toLowerCase();
+  const boxTree = ergoTreeHexOf(vaultBox);
   if (boxTree !== stubHex) {
     throw new Error("vaultBox.ergoTree does not match 64 B stub derived from verifierAstBytesHex");
   }
@@ -2417,7 +2429,8 @@ function inputExtensionOf(inp, label) {
  *   input count/order and consensus `ErgoBox.id` of every input (and of every supplied dataInput box),
  *   canonical verifier AST template + 64 B stub on every input, per-input mode layout (`0/1` anchor,
  *   `2` delegated, `3` solo), Mode 2 anchor non-expiry, ERG conservation and no token creation,
- *   every output `creationHeight` in `maxInputCreationHeight .. height` (consensus monotonic height),
+ *   exact size (at most 4,096 B), dust floor and `creationHeight` in `maxInputCreationHeight .. height`
+ *   (consensus monotonic height) of every output,
  *   recomputed `txDigest`, and the `SLH-DSA-SHA2-128s` signature (Mode 1 also checks
  *   `blake2b256(escapeColdPk) == escapePqPkHash`). Mode 3 checks every on-chain refresh invariant.
  *
@@ -2460,6 +2473,31 @@ export function verifyStatelessSlhDsaTx(params = {}) {
     state.reason = e && e.message ? e.message : String(e);
   }
   return state;
+}
+
+function assertEmptyProof(input, message) {
+  const proof = input.spendingProof && input.spendingProof.proofBytes;
+  if (proof !== undefined && proof !== "") throw new Error(message);
+}
+
+/** Consensus rules which every output has to follow in every mode: exact size, dust floor and creation height. */
+function assertConsensusOutput(output, i, height, maxInputCreationHeight) {
+  const bwr = serializeBoxCandidateBytesWithoutRefForDigest(output);
+  const exactBoxBytes = bwr.length + 32 + (i < 128 ? 1 : 2);
+  if (exactBoxBytes > CONSENSUS_MAX_BOX_SIZE_BYTES) {
+    throw new Error(`outputs[${i}] is ${exactBoxBytes} B, exceeding the consensus MaxBoxSize (${CONSENSUS_MAX_BOX_SIZE_BYTES} B)`);
+  }
+  const c = normalizeCandidateForSerializer(output);
+  if (c.value < BigInt(exactBoxBytes) * CONSENSUS_MIN_VALUE_PER_BYTE_NANO) {
+    throw new Error(`outputs[${i}].value (${c.value}) is below consensus minValuePerByte dust floor`);
+  }
+  if (c.creationHeight > height) throw new Error(`outputs[${i}].creationHeight exceeds height`);
+  if (c.creationHeight < maxInputCreationHeight) {
+    throw new Error(
+      `outputs[${i}].creationHeight (${c.creationHeight}) precedes max input creationHeight (${maxInputCreationHeight})`
+    );
+  }
+  return c;
 }
 
 function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBoxes, height, vaultKind, network }) {
@@ -2508,7 +2546,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   const modes = [];
   let vaultInputCount = 0;
   for (let i = 0; i < n; i++) {
-    const tree = String(inputBoxes[i].ergoTreeHex || inputBoxes[i].ergoTree || "").trim().toLowerCase();
+    const tree = ergoTreeHexOf(inputBoxes[i]);
     if (i === 0) {
       if (tree !== stubHex) throw new Error("inputBoxes[0].ergoTree is not the 64 B stub pinned by the var 7 AST");
       modes.push(decodeSigmaByteHex(ext0["0"], "signedTx.inputs[0] extension var 0 (mode)"));
@@ -2530,11 +2568,20 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     if (modes[i] !== 2) throw new Error(`signedTx.inputs[${i}] must use Mode 2 batch delegation, got mode ${modes[i]}`);
   }
 
-  if (mode === 3) {
-    const proof0 = signedTx.inputs[0].spendingProof && signedTx.inputs[0].spendingProof.proofBytes;
-    if (typeof proof0 === "string" && proof0.length > 0) {
-      throw new Error("Mode 3 rent refresh requires empty proofBytes on INPUTS(0)");
+  const dataIds = (signedTx.dataInputs || []).map((d, i) =>
+    assertBoxIdHex(typeof d === "string" ? d : d && d.boxId, `signedTx.dataInputs[${i}]`)
+  );
+  if (!Array.isArray(dataInputBoxes)) throw new Error("dataInputBoxes must be an array");
+  if (dataInputBoxes.length > 0) {
+    if (dataInputBoxes.length !== dataIds.length) throw new Error("dataInputBoxes must match signedTx.dataInputs one-to-one");
+    for (let i = 0; i < dataIds.length; i++) {
+      const id = assertConsensusInputBox(dataInputBoxes[i], `dataInputBoxes[${i}]`);
+      if (id !== dataIds[i]) throw new Error(`dataInputBoxes[${i}] does not match signedTx.dataInputs[${i}]`);
     }
+  }
+
+  if (mode === 3) {
+    assertEmptyProof(signedTx.inputs[0], "Mode 3 rent refresh requires empty proofBytes on INPUTS(0)");
     verifyMode3Into(state, { inputBox: inputBoxes[0], outputs: signedTx.outputs, stubHex, height, n, maxInputCreationHeight });
     return;
   }
@@ -2549,18 +2596,6 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     state.anchorRemainingBlocks = CONSENSUS_STORAGE_PERIOD - age0;
   }
 
-  const dataIds = (signedTx.dataInputs || []).map((d, i) =>
-    assertBoxIdHex(typeof d === "string" ? d : d && d.boxId, `signedTx.dataInputs[${i}]`)
-  );
-  if (!Array.isArray(dataInputBoxes)) throw new Error("dataInputBoxes must be an array");
-  if (dataInputBoxes.length > 0) {
-    if (dataInputBoxes.length !== dataIds.length) throw new Error("dataInputBoxes must match signedTx.dataInputs one-to-one");
-    for (let i = 0; i < dataIds.length; i++) {
-      const id = assertConsensusInputBox(dataInputBoxes[i], `dataInputBoxes[${i}]`);
-      if (id !== dataIds[i]) throw new Error(`dataInputBoxes[${i}] does not match signedTx.dataInputs[${i}]`);
-    }
-  }
-
   let inErg = 0n;
   const inTokens = new Map();
   for (const b of inputBoxes) {
@@ -2572,18 +2607,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   let totalFee = 0n;
   const outTokens = new Map();
   for (let i = 0; i < signedTx.outputs.length; i++) {
-    const bwr = serializeBoxCandidateBytesWithoutRefForDigest(signedTx.outputs[i]);
-    const exactBoxBytes = bwr.length + 32 + (i < 128 ? 1 : 2);
-    const c = normalizeCandidateForSerializer(signedTx.outputs[i]);
-    if (c.value < BigInt(exactBoxBytes) * CONSENSUS_MIN_VALUE_PER_BYTE_NANO) {
-      throw new Error(`outputs[${i}].value (${c.value}) is below consensus minValuePerByte dust floor`);
-    }
-    if (c.creationHeight > height) throw new Error(`outputs[${i}].creationHeight exceeds height`);
-    if (c.creationHeight < maxInputCreationHeight) {
-      throw new Error(
-        `outputs[${i}].creationHeight (${c.creationHeight}) precedes max input creationHeight (${maxInputCreationHeight})`
-      );
-    }
+    const c = assertConsensusOutput(signedTx.outputs[i], i, height, maxInputCreationHeight);
     if (c.ergoTreeHex === MINER_FEE_ERGO_TREE_HEX) totalFee += c.value;
     outErg += c.value;
     for (const a of c.assets) outTokens.set(a.tokenId, (outTokens.get(a.tokenId) || 0n) + a.amount);
@@ -2635,16 +2659,10 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
       throw new Error("Hybrid Mode 0 requires a 56 B classical Schnorr proofBytes on INPUTS(0) (presence-checked here; verify it with a Sigma v6 node or sigma-rust)");
     }
   } else {
-    const proof0 = signedTx.inputs[0].spendingProof && signedTx.inputs[0].spendingProof.proofBytes;
-    if (typeof proof0 === "string" && proof0.length > 0) {
-      throw new Error(`Mode ${mode} (${vaultKind}) requires empty proofBytes on INPUTS(0)`);
-    }
+    assertEmptyProof(signedTx.inputs[0], `Mode ${mode} (${vaultKind}) requires empty proofBytes on INPUTS(0)`);
   }
   for (let i = 1; i < vaultInputCount; i++) {
-    const proofI = signedTx.inputs[i].spendingProof && signedTx.inputs[i].spendingProof.proofBytes;
-    if (typeof proofI === "string" && proofI.length > 0) {
-      throw new Error(`Mode 2 delegated vault input signedTx.inputs[${i}] requires empty proofBytes`);
-    }
+    assertEmptyProof(signedTx.inputs[i], `Mode 2 delegated vault input signedTx.inputs[${i}] requires empty proofBytes`);
   }
   if (vaultInputCount < n) {
     state.requiresSchnorrCoSign = true;
@@ -2678,13 +2696,6 @@ function verifyMode3Into(state, { inputBox, outputs, stubHex, height, n, maxInpu
     }
     outErg += fee.value;
   }
-  for (let i = 0; i < outputs.length; i++) {
-    const ch = normalizeCandidateForSerializer(outputs[i]).creationHeight;
-    if (ch < maxInputCreationHeight) {
-      throw new Error(
-        `outputs[${i}].creationHeight (${ch}) precedes max input creationHeight (${maxInputCreationHeight})`
-      );
-    }
-  }
+  for (let i = 0; i < outputs.length; i++) assertConsensusOutput(outputs[i], i, height, maxInputCreationHeight);
   if (outErg !== self.value) throw new Error(`ERG conservation mismatch (input=${self.value}, outputs=${outErg})`);
 }

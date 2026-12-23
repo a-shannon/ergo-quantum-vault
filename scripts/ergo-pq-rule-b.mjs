@@ -897,6 +897,10 @@ export function validateDescriptorSchemaV1(d) {
   ) {
     return fail("schemeParams must be a plain JSON object without unsafe keys or null");
   }
+  for (const label of ["vaultType", "templateId"]) {
+    const value = d.schemeParams?.[label] ?? null;
+    if (value !== null && typeof value !== "string") return fail(`schemeParams.${label} must be a string when provided`);
+  }
   if (d.schemeId >= 100 && d.schemeId <= 255) {
     if (
       !d.schemeParams ||

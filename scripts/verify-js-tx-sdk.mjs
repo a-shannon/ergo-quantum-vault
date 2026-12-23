@@ -179,6 +179,15 @@ assert.throws(() => sdk.verifyStubDescriptor({ ...template, vaultNftHex: "bb".re
 for (const field of ["templateId", "vaultNftHex", "verifierAstHex", "verifierHashHex", "stubErgoTreeHex"]) {
   assert.throws(() => sdk.verifyStubDescriptor({ ...template, [field]: [template[field]] }), new RegExp(`string: ${field}`));
 }
+for (const prefix of ["0x", "  "]) {
+  assert.throws(() => sdk.verifyStubDescriptor({ ...template, vaultNftHex: prefix + template.vaultNftHex }), /mismatch: vaultNftHex/);
+}
+for (const field of ["mainnetP2s", "testnetP2s"]) {
+  for (const value of ["", null, false, 0]) {
+    assert.throws(() => sdk.verifyStubDescriptor({ ...template, [field]: value }), /P2S mismatch/);
+  }
+  assert.equal(sdk.verifyStubDescriptor({ ...template, [field]: undefined }).ok, true);
+}
 const ks = await sdk.encryptKeystoreV1({ ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256" }, "fixture-passphrase");
 assert.equal(ks.kdf.iterations, 310000, "default browser keystore PBKDF2 iterations must match 310,000");
 await assert.rejects(
@@ -278,7 +287,21 @@ try {
   assert.deepEqual(hybrid.tx.outputs[0].assets, extraTokens);
   assert.equal(fs.readFileSync(hwmPath, "utf8"), String(leafCount));
   assert.deepEqual(sdk.buildAndSignHybridEscapeTx(hybridClosing).tx, hybrid.tx);
+  // The vault NFT can not be moved to a box with the root retired by the same spend.
+  const registersWith = (rootHex) => ({ R4: pq.toHex(sdk.encodeIntConst(4)), R5: `0e20${rootHex}` });
+  const moveNftTo = (rootHex) => ({ ...hybridClosing, carryNftToRecipient: true, recipientRegisters: registersWith(rootHex) });
+  for (const rootHex of [fixture.merkleRootHex.toLowerCase(), fixture.merkleRootHex.toUpperCase()]) {
+    assert.throws(() => sdk.buildAndSignHybridEscapeTx(moveNftTo(rootHex)), /distinct XMSS root/);
+  }
+  for (const isTerminal of ["false", "true", 0, 1, null]) {
+    assert.throws(() => sdk.buildAndSignHybridEscapeTx({ ...hybridClosing, isTerminal }), /isTerminal must be a boolean/);
+    assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, isTerminal }), /isTerminal must be a boolean/);
+  }
   assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 4 }), /STOP-on-rollback/);
+  for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
+  const moved = sdk.buildAndSignHybridEscapeTx(moveNftTo("ab".repeat(32))).tx.outputs[0];
+  assert.deepEqual(moved.assets, [{ tokenId: params.vaultNftHex, amount: 1 }, ...extraTokens]);
+  assert.deepEqual(moved.additionalRegisters, registersWith("ab".repeat(32)));
   for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
   const closed = sdk.buildAndSignHashVaultTx(closeAt(1));
   assert.equal(fs.readFileSync(hwmPath, "utf8"), String(leafCount));

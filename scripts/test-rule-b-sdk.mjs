@@ -898,6 +898,15 @@ async function main() {
   });
   expectFail(scheme102Res, "schemeId 102 native/v4 refused pre-activation");
   assert.match(scheme102Res.reason || "", /pre-activation.*0xBA/i);
+  // A label which is not a string can not hide the native template from this check.
+  for (const [label, value] of Object.entries(nativeV4Desc.schemeParams)) {
+    const arrayLabelRes = verifyDescriptorImportV1(
+      { ...scheme102V4Desc, schemeParams: { [label]: [value] } },
+      { expectedErgoTreeHex: dummyV4InlineTreeHex }
+    );
+    assert.equal(arrayLabelRes.ok, false, `array ${label} must be rejected`);
+    assert.match(arrayLabelRes.reason, new RegExp(`schemeParams\\.${label} must be a string when provided`));
+  }
 
   // Bypass 4: Hash-only inline Scheme 2 import (header version uninspectable) MUST fail closed pre-activation
   const hashOnlyS2Res = verifyDescriptorImportV1(unlabeledV4Desc, {

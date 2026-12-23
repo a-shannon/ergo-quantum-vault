@@ -1610,6 +1610,51 @@ function main() {
     new RegExp(`outputs\\[1\\]\\.creationHeight \\(${jsOld.creationHeight - 1}\\) precedes max input creationHeight \\(${jsOld.creationHeight}\\)`),
     "Mode 3 fee output creationHeight below the input creationHeight"
   );
+  // The other consensus rules for outputs and the shape of data inputs hold in Mode 3 as in the other modes.
+  const refreshWith = (change) => {
+    const tx = JSON.parse(JSON.stringify(pureRefresh.tx));
+    change(tx);
+    return verifyStatelessSlhDsaTx({ signedTx: tx, inputBoxes: [jsOld], height: H, vaultKind: "pure" });
+  };
+  const setFee = (value) => (tx) => {
+    tx.outputs[0].value = Number(BigInt(tx.outputs[0].value) + BigInt(tx.outputs[1].value) - BigInt(value));
+    tx.outputs[1].value = value;
+  };
+  for (const [change, reason, label] of [
+    [setFee(0), /value/, "Mode 3 zero fee output"],
+    [setFee(1), /outputs\[1\]\.value \(1\) is below consensus minValuePerByte dust floor/, "Mode 3 dust fee output"],
+    [(tx) => { tx.outputs[1].creationHeight = H + 10; }, /outputs\[1\]\.creationHeight exceeds height/, "Mode 3 fee output from the future"],
+    [(tx) => { tx.outputs[1].additionalRegisters = { R4: "deadbeef" }; }, /R4/, "Mode 3 malformed fee register"],
+    [(tx) => { tx.dataInputs = [{ boxId: "not-even-hex" }]; }, /signedTx\.dataInputs\[0\]/, "Mode 3 malformed data input"],
+  ]) mustFail(refreshWith(change), reason, label);
+  // So is a value which a node can not decode, or which is given twice with a different content.
+  for (const [change, reason, label] of [
+    [(tx) => { tx.outputs[0].ergoTree = [tx.outputs[0].ergoTree]; }, /ergoTree must be a hex string/, "ergoTree in an array"],
+    [(tx) => { tx.outputs[0].ergoTreeHex = payTreeHex; }, /ergoTree and ergoTreeHex differ/, "two different scripts"],
+    [(tx) => { tx.outputs[0].assets[0].tokenId = [tx.outputs[0].assets[0].tokenId]; }, /assets\[0\]\.tokenId must be a hex string/, "token id in an array"],
+    [(tx) => { tx.inputs[0].spendingProof.proofBytes = ["ab"]; }, /Mode 3 rent refresh requires empty proofBytes/, "Mode 3 proof in an array"],
+  ]) mustFail(refreshWith(change), reason, label);
+  for (const [built, boxes, index, reason] of [
+    [pureSingle, [jsPure0], 0, /Mode 0 \(pure\) requires empty proofBytes/],
+    [pureBatch, [jsMt0, jsMt1, jsMt2], 1, /inputs\[1\] requires empty proofBytes/],
+  ]) {
+    const tx = JSON.parse(JSON.stringify(built.tx));
+    tx.inputs[index].spendingProof.proofBytes = ["ab"];
+    mustFail(verifyStatelessSlhDsaTx({ signedTx: tx, inputBoxes: boxes, height: H, vaultKind: "pure" }), reason, `proof of input ${index} in an array`);
+  }
+  // An output of exactly 4,096 B (transaction id and 1 B index included) is accepted, one byte more is not.
+  const outsOfSize = (size) => {
+    const outs = heightOuts(inH, inH);
+    const withRegister = (length) => ({ ...outs[0], additionalRegisters: { R4: `0e${(length & 0x7f | 0x80).toString(16)}${(length >> 7).toString(16)}${"00".repeat(length)}` } });
+    const sizeOf = (out) => slhDsaWalletModule.serializeBoxCandidateBytesWithoutRefForDigest(out).length + 33;
+    outs[0] = withRegister(3000 + size - sizeOf(withRegister(3000)));
+    assert.equal(sizeOf(outs[0]), size);
+    return outs;
+  };
+  const verifyOfSize = (size) => verifyStatelessSlhDsaTx({ signedTx: signPureTxManually([jsPure0], outsOfSize(size)), inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  const vMaxSize = verifyOfSize(4096);
+  assert.equal(vMaxSize.ok, true, vMaxSize.reason);
+  mustFail(verifyOfSize(4097), /outputs\[0\] is 4097 B, exceeding the consensus MaxBoxSize \(4096 B\)/, "output above the consensus box size");
   guardCount += 1;
 
   // G31: allowExternalFunding is a strict boolean and never permits under-conserving vault ERG

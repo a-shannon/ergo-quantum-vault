@@ -315,6 +315,7 @@
       if (typeof desc[field] !== "string") throw new Error("Stub descriptor field must be a string: " + field);
     }
     const trusted = deriveStubVault(desc.templateId, desc.vaultNftHex);
+    if (trusted.vaultNftHex !== desc.vaultNftHex.toLowerCase()) throw new Error("Stub descriptor mismatch: vaultNftHex");
     if (trusted.verifierAstHex !== desc.verifierAstHex.toLowerCase() ||
         trusted.stubErgoTreeHex !== desc.stubErgoTreeHex.toLowerCase())
       throw new Error("Stub verifier AST or tree hash mismatch with compiled template");
@@ -333,10 +334,10 @@
     }
     const mainnetP2s = encodeP2SAddress(expectedStub, "mainnet");
     const testnetP2s = encodeP2SAddress(expectedStub, "testnet");
-    if (desc.mainnetP2s && desc.mainnetP2s !== mainnetP2s) {
+    if (desc.mainnetP2s !== undefined && desc.mainnetP2s !== mainnetP2s) {
       throw new Error(`Mainnet P2S mismatch: computed ${mainnetP2s} !== ${desc.mainnetP2s}`);
     }
-    if (desc.testnetP2s && desc.testnetP2s !== testnetP2s) {
+    if (desc.testnetP2s !== undefined && desc.testnetP2s !== testnetP2s) {
       throw new Error(`Testnet P2S mismatch: computed ${testnetP2s} !== ${desc.testnetP2s}`);
     }
     return {
@@ -690,6 +691,11 @@
     }
   }
 
+  function parseTerminalFlag(value) {
+    if (value !== undefined && typeof value !== "boolean") throw new Error("isTerminal must be a boolean");
+    return value === true;
+  }
+
   // A terminal spend closes the vault: `retireRemaining` moves the durable high-water mark to the leaf count,
   // so no later leaf of this tree can be signed.
   function withReservedLeaf(tree, index, digest, retireRemaining, sign) {
@@ -822,7 +828,7 @@
     const vaultNft = pq.fromHex(vaultNftHex);
     const leafIndex = parseNonNegInt(params.leafIndex, "leafIndex");
     const treeDepth = parseNonNegInt(params.treeDepth, "treeDepth");
-    const isTerminal = Boolean(params.isTerminal);
+    const isTerminal = parseTerminalFlag(params.isTerminal);
     const maxLeaves = 1 << treeDepth;
     if (leafIndex >= maxLeaves) {
       throw new Error(`leafIndex (${leafIndex}) out of range for maxLeaves=${maxLeaves}.`);
@@ -1222,7 +1228,7 @@
     const vaultNft = pq.fromHex(vaultNftHex);
     const leafIndex = parseNonNegInt(params.leafIndex, "leafIndex");
     const treeDepth = parseNonNegInt(params.treeDepth, "treeDepth");
-    const isTerminal = Boolean(params.isTerminal);
+    const isTerminal = parseTerminalFlag(params.isTerminal);
     const maxLeaves = 1 << treeDepth;
     if (leafIndex >= maxLeaves) {
       throw new Error(`leafIndex (${leafIndex}) out of range for maxLeaves=${maxLeaves}.`);
@@ -1271,12 +1277,17 @@
     } else {
       const sweepNano = params.sendAmount !== undefined ? parseNonNegBigInt(params.sendAmount, "sendAmount") : (inputVal - feeNano);
       if (sweepNano <= 0n) throw new Error("Sweep amount must be positive");
+      const recipientRegisters = params.recipientRegisters || {};
+      const retiredRootHex = pq.toHex(tree.root);
+      if (Object.values(recipientRegisters).some((v) => String(v).toLowerCase().includes(retiredRootHex))) {
+        throw new Error("Terminal escape destination must use a distinct XMSS root: this spend retires every leaf of the current tree");
+      }
       outputs.push({
         value: toSafeNanoNumber(sweepNano, "sweepNano"),
         ergoTreeHex: params.recipientErgoTreeHex,
         creationHeight: height,
         assets: params.carryNftToRecipient ? [{ tokenId: vaultNftHex, amount: 1 }] : [],
-        additionalRegisters: params.recipientRegisters || {}
+        additionalRegisters: recipientRegisters
       });
     }
 

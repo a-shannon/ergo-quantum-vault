@@ -118,7 +118,7 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
 - **ContextExtension (2 vars):** `0 -> R || sigFlat`, `1 -> swapPreimage` (`32 B` for Claim, `0 B` for Refund).
 - **Resolving the `SELF.id` chicken-and-egg dependency:** Because `R5` and `R6` are hashed inside `SELF.id`, key derivation (`seedPrefix = swapHash ++ Coll(roleSlot) ++ be64(0)`) anchors to `swapHash` (known pre-funding), while the spend-time message digest additionally binds `SELF.id`:
   $$M = H_n(\text{"ERGO\_PQ\_WOTS\_V2"} \parallel R \parallel \text{SELF.id} \parallel \text{seedPrefix} \parallel \text{outsDigest})$$
-  This guarantees cross-HTLC replay is impossible when two HTLC boxes carry different `SELF.id`s. **Mandatory one-time key discipline:** each HTLC box MUST still use a strictly unique one-time key (fresh `secretSeed` or unique per-HTLC `swapAnchor`); signing two distinct HTLC boxes that share the same `(secretSeed, swapAnchor, roleSlot)` exposes overlapping WOTS+ chains and leaks forgery preimages (enforced off-chain by `WotsPlus.OneTimeLeafGuard`).
+  This guarantees cross-HTLC replay is impossible when two HTLC boxes carry different `SELF.id`s. **Mandatory one-time key discipline:** each HTLC box MUST still use a strictly unique one-time key (fresh `secretSeed` or unique per-HTLC `swapAnchor`); signing two distinct HTLC boxes that share the same `(secretSeed, swapAnchor, roleSlot)` exposes overlapping WOTS+ chains and leaks forgery preimages (`WotsPlus.OneTimeLeafGuard` enforces this within one process only; production signers must also persist each reservation before signing).
 
 ### 2.8 Dynamic Unlimited DAO (`AvlTree 0x07`)
 - **Singleton anchor:** `tokens(0) == (vaultNftId, 1L)`

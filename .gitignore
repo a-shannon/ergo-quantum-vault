@@ -10,3 +10,4 @@ project/project/
 *.class
 .DS_Store
 Thumbs.db
+*.local.json

@@ -89,12 +89,12 @@ object VaultDemoApp {
     val outDir     = Paths.get(args(0))
     val tier       = EncryptedXmssKeystore.parseTier(args(1))
     val (passArg, nftArg) = if (args.length == 4) (Some(args(2)), args(3)) else (None, args(2))
-    val passphrase = readCliPassphrase(passArg)
     require(nftArg.matches("[a-fA-F0-9]{64}"), "Expected 32-byte vault NFT ID")
     val vaultNft = Base16.decode(nftArg).get
     val ksPath = outDir.resolve("xmss-keystore.enc.json")
     val descPath = outDir.resolve("vault-descriptor.public.json")
     require(!java.nio.file.Files.exists(ksPath) && !java.nio.file.Files.exists(descPath), "Backup already exists")
+    val passphrase = readCliPassphrase(passArg)
     val seed = WotsPlus.secureRandomBytes(32)
     val (env, tree) = try EncryptedXmssKeystore.encryptSeed(seed, tier, TreeDepth, vaultNft, 0.toByte, passphrase)
       finally { java.util.Arrays.fill(seed, 0.toByte); java.util.Arrays.fill(passphrase, 0.toChar) }

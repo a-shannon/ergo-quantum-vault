@@ -253,8 +253,9 @@ object WotsPlus {
     * SECURITY INVARIANT: Each HTLC MUST use a strictly unique one-time key (fresh `secretSeed`
     * or unique per-HTLC `swapAnchor`). Even though `signOneTimeLeaf` binds `boxId` into the
     * message digest, signing TWO distinct HTLC boxes that share the same `(secretSeed, swapAnchor, roleSlot)`
-    * reuses the same WOTS+ one-time secret chains and leaks forgery preimages. Use `OneTimeLeafGuard`
-    * (backed by persistent storage in production) to enforce single-use per public key.
+    * reuses the same WOTS+ one-time secret chains and leaks forgery preimages. `OneTimeLeafGuard`
+    * enforces single use within one process only; production signers MUST also persist each
+    * (public key, boxId, outsDigest) reservation durably before signing.
     */
   def computeOneTimeLeafPk(
       tier: SecurityTier,
@@ -268,6 +269,7 @@ object WotsPlus {
     * Per-public-key single-use reservation guard for `signOneTimeLeaf`.
     * Refuses signing a second distinct `(boxId, outsDigest)` under the same one-time public key
     * (closing cross-HTLC WOTS+ one-time key reuse when two swaps share a `swapHash`).
+    * Reservations live in memory: a restart or a second instance does not see them.
     */
   final class OneTimeLeafGuard {
     private val reserved = scala.collection.mutable.Map.empty[String, String]
@@ -280,6 +282,7 @@ object WotsPlus {
         roleSlot: Byte,
         outsDigest: Array[Byte]
     ): Array[Byte] = synchronized {
+      require(boxId.length == 32 && outsDigest.length == 32, "Expected 32-byte boxId and 32-byte outsDigest")
       val pkHex = Base16.encode(computeOneTimeLeafPk(tier, secretSeed, swapAnchor, roleSlot))
       val bindingHex = Base16.encode(Blake2b256.hash(boxId ++ outsDigest))
       reserved.get(pkHex) match {

@@ -1454,6 +1454,79 @@ async function main() {
   expectThrows(() => browserHd.encodeP2SAddress("abc", "mainnet"), "browserHd encodeP2SAddress rejects odd hex");
   assert.equal(browserHd.verifyRestoreEquivalence([null], [null]).ok, false);
 
+  // 11j. Parity & hardening regressions: null Scheme 2 inference, optional Scheme 101 path,
+  //      Scheme 1 allowlist/cap/exhaustion/flagNftId=undefined, size-bit/v1 Pay2SH, nibble-shifted inline key
+  assert.equal(
+    validateDescriptorSchemaV1({ ...validPure, schemeParams: { vaultType: null, templateId: "ergo-slhdsa-pure-v1" } }).ok,
+    true
+  );
+  assert.equal(
+    validateDescriptorSchemaV1({ ...validPure, schemeParams: { vaultType: "stateless-slhdsa-pure", templateId: null } }).ok,
+    true
+  );
+  const hybNoPathParams = { ...descLegacyRoot.schemeParams };
+  delete hybNoPathParams.classicalDerivationPath;
+  assert.equal(validateDescriptorSchemaV1({ ...descLegacyRoot, schemeParams: hybNoPathParams }).ok, true);
+  assert.equal(
+    validateDescriptorSchemaV1({ ...descLegacyRoot, schemeParams: { ...descLegacyRoot.schemeParams, classicalDerivationPath: null } }).ok,
+    true
+  );
+  assert.equal(
+    validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { ownerKeyHex: generatorG, successorHashHex: "ab".repeat(32) } }).ok,
+    true
+  );
+  assert.equal(
+    verifyDescriptorImportV1({ ...s1Desc, schemeParams: { flagNftId: undefined } }, { expectedErgoTreeHex: s1InlineTreeHex, seed64: seed1 }).displayAddressAllowed,
+    true
+  );
+  // Exhausted stateful descriptors remain authenticated for recovery but withhold new receive-address display.
+  const s1Exhausted = verifyDescriptorImportV1({ ...s1Desc, highWaterLeafIndex: 1 }, { expectedErgoTreeHex: s1InlineTreeHex, seed64: seed1 });
+  assert.equal(s1Exhausted.ok, true);
+  assert.equal(s1Exhausted.authenticated, true);
+  assert.equal(s1Exhausted.displayAddressAllowed, false);
+  const s3Exhausted = verifyDescriptorImportV1({ ...s3Desc, highWaterLeafIndex: 8 }, { expectedErgoTreeHex: s3InlineTreeHex, seed64: seed1 });
+  assert.equal(s3Exhausted.ok, true);
+  assert.equal(s3Exhausted.authenticated, true);
+  assert.equal(s3Exhausted.displayAddressAllowed, false);
+  const s100Capacity = 1 << stubDesc.schemeParams.treeDepth;
+  const s100Import = (highWaterLeafIndex) =>
+    verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex }, { expectedVerifierAstHashHex: stubDesc.verifierAstHashHex, singletonEvidence });
+  assert.equal(s100Import(s100Capacity - 1).displayAddressAllowed, true);
+  assert.equal(s100Import(s100Capacity).authenticated, true);
+  assert.equal(s100Import(s100Capacity).displayAddressAllowed, false);
+  // Byte arrays from another realm must give the same result as local ones.
+  const foreignBytes = (bytes) => vm.runInNewContext("Uint8Array.from(b)", { b: bytes });
+  const localAst = fromHexStrict(buildStatelessSlhDsaPureAstHex(s2.publicKeyHex));
+  assert.equal(pq.toHex(pq.blake2b256(foreignBytes(localAst))), pq.toHex(pq.blake2b256(localAst)));
+  assert.deepEqual(parseStatelessSlhDsaVerifierAst(foreignBytes(localAst), { vaultKind: "pure" }), parseStatelessSlhDsaVerifierAst(localAst, { vaultKind: "pure" }));
+  assert.equal(verifyDescriptorImportV1(s1Desc, { expectedErgoTreeHex: s1InlineTreeHex, seed64: foreignBytes(seed1) }).seedVerified, true);
+  // Negative guards: Scheme 1 capacity & schemeParams allowlist/validation, 192-bit Pay2SH encodings, nibble-shifted key.
+  expectFail(validateDescriptorSchemaV1({ ...s1Desc, highWaterLeafIndex: 2 }), "Scheme 1 highWaterLeafIndex > 1 rejected");
+  expectFail(validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { flagNftID: "ab".repeat(32) } }), "Scheme 1 unknown schemeParams key typo rejected");
+  expectFail(validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { ownerKeyHex: "zz" } }), "Scheme 1 invalid ownerKeyHex rejected");
+  expectFail(validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { successorHashHex: 5 } }), "Scheme 1 invalid successorHashHex rejected");
+  for (const p2shVarTree of [
+    `082bea02d193b4cbe4e37e0e040004300e18${"aa".repeat(24)}d4087e`,
+    `0b2bea02d193b4cbe4e37e0e040004300e18${"bb".repeat(24)}d4087e`,
+    `1003040004300e18${"aa".repeat(24)}ea02d193b4cbe4e37e0e730073017302d4087e`,
+    `1b3203040004300e18${"bb".repeat(24)}ea02d193b4cbe4e37e0e730073017302d4087e`,
+  ]) {
+    const p2shVarHash = pq.toHex(pq.blake2b256(fromHexStrict(p2shVarTree)));
+    // Scheme 102 has no key-embedding check, so only the Pay2SH guard can reject this tree.
+    const p2shVarResult = verifyDescriptorImportV1(
+      { ...s2Desc, schemeId: 102, schemeParams: { note: "x" }, expectedErgoTreeHashHex: p2shVarHash },
+      { expectedErgoTreeHex: p2shVarTree }
+    );
+    expectFail(p2shVarResult, "size-bit / non-v0 / segregated 192-bit Pay2SH rejected");
+    assert.match(p2shVarResult.reason, /192-bit Pay2SHAddress/);
+  }
+  const nibbleShiftedTree = "00080e20f" + s2Desc.expectedPublicKeyHex + "0";
+  const nibbleShiftedHash = pq.toHex(pq.blake2b256(fromHexStrict(nibbleShiftedTree)));
+  expectFail(
+    verifyDescriptorImportV1({ ...s2Desc, expectedErgoTreeHashHex: nibbleShiftedHash }, { expectedErgoTreeHex: nibbleShiftedTree, seed64: seed1 }),
+    "nibble-shifted inline Scheme 2 key rejected"
+  );
+
   console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8DigestAndHashRouteWiring=PASS pinnedVectors=6/6 classicalDialectVectors=${classicalDialectVectors}/9 scheme101Recovery=PASS secretLeakCheck=CLEAN negativeCases=${negativeCases})`);
 }
 

@@ -390,6 +390,9 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       }
       val allowed = Set(Base16.encode(nft).toUpperCase(java.util.Locale.ROOT))
       assert(EscapeWatchtower.evaluateAndProtect(box, height, allowed, path, pass, config).get.isInstanceOf[EscapeWatchtower.AuthorizedPendingWithdrawal])
+      // A wrong passphrase MUST leave neither a reservation nor a retry sidecar that pins fee and shelter
+      assert(EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, "wrong".toCharArray, config.copy(feeNanoErg = 2000000L)).isFailure)
+      assert(EncryptedXmssKeystore.loadEnvelope(path) == env)
       val rescue = EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, pass, config).get
         .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
       val outputs = rescue.signedEscapeTx.outputCandidates
@@ -397,11 +400,32 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       assert(outputs(1).ergoTree == CanonicalMinerFeeErgoTree && outputs(1).value == config.feeNanoErg)
       assert(EncryptedXmssKeystore.signedLeaves(EncryptedXmssKeystore.loadEnvelope(path), pass).contains(0))
 
-      // Retry 1 block later MUST succeed idempotently with identical signed rescue tx (no leaf-conflict error)
+      // Retry 1 block and 500 blocks later MUST succeed idempotently with identical signed rescue tx (no leaf-conflict error)
       val retry = EscapeWatchtower.evaluateAndProtect(box, height + 1, Set.empty, path, pass, config).get
         .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
       assert(retry.signedEscapeTx.id == rescue.signedEscapeTx.id)
       assert(retry.blocksRemainingBeforeTheft == rescue.blocksRemainingBeforeTheft - 1)
+      val retry500 = EscapeWatchtower.evaluateAndProtect(box, height + 500, Set.empty, path, pass, config).get
+        .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
+      assert(retry500.signedEscapeTx.id == rescue.signedEscapeTx.id)
+
+      // Tampering with sidecar outputsDigestHex MUST fail closed on reload
+      val boxIdHex = Base16.encode(box.id).toLowerCase(java.util.Locale.ROOT)
+      val sidecarPath = path.toAbsolutePath.resolveSibling(path.getFileName.toString + s".rescue-$boxIdHex-leaf-0.json")
+      val origSidecar = java.nio.file.Files.readString(sidecarPath, java.nio.charset.StandardCharsets.UTF_8)
+      try {
+        val badSidecar = origSidecar.replaceFirst(""""outputsDigestHex":"[0-9a-f]{64}"""", s""""outputsDigestHex":"${"00" * 32}"""")
+        assert(badSidecar != origSidecar)
+        EncryptedXmssKeystore.writeAtomic(sidecarPath, badSidecar)
+        assert(EscapeWatchtower.evaluateAndProtect(box, height + 2, Set.empty, path, pass, config).isFailure)
+      } finally {
+        EncryptedXmssKeystore.writeAtomic(sidecarPath, origSidecar)
+      }
+
+      // OneTimeLeafGuard MUST enforce 32-byte boxId and outsDigest widths
+      val htlcWidthGuard = new WotsPlus.OneTimeLeafGuard()
+      assertThrows[IllegalArgumentException](htlcWidthGuard.signGuarded(tier, WotsPlus.randomBytes(32, 77L), WotsPlus.randomBytes(32, 78L), new Array[Byte](31), 0.toByte, new Array[Byte](32)))
+      assertThrows[IllegalArgumentException](htlcWidthGuard.signGuarded(tier, WotsPlus.randomBytes(32, 77L), WotsPlus.randomBytes(32, 78L), new Array[Byte](32), 0.toByte, new Array[Byte](31)))
 
       // Shelter reusing the watched hybrid vault's own XMSS root MUST be rejected (prevents R4=0 leaf-0 reuse)
       val sameRootShell = EncryptedXmssKeystore.hashVaultDescriptor(tier, 1, nft, owner.root)

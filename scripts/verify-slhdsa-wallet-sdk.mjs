@@ -789,8 +789,9 @@ function main() {
   const flippedByte = (parseInt(origExt1.slice(-2), 16) ^ 0x01).toString(16).padStart(2, "0");
   tamperedTx.inputs[0].spendingProof.extension["1"] = origExt1.slice(0, -2) + flippedByte;
 
-  // 6. Comprehensive negative & >2^53 builder guards (31 guards: G1-G15 baseline + G16-G27 hardening
-  //    + G28-G31: strict register constants, allowOversizedStub, verifier monotonic heights, allowExternalFunding)
+  // 6. Comprehensive negative & >2^53 builder guards (33 guards: G1-G15 baseline + G16-G27 hardening
+  //    + G28-G33: strict register constants, allowOversizedStub, verifier monotonic heights, allowExternalFunding,
+  //    unknown option/dust/fee-warning checks, and rejecting vault stub boxes in externalInputs)
   let guardCount = 0;
 
   // G1: Values & token amounts > 2^53 rejected in default number mode, preserved bit-exact in string mode
@@ -1691,6 +1692,49 @@ function main() {
   const highFeeVer = verifyStatelessSlhDsaTx({ signedTx: highFeeTx.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
   assert.equal(highFeeVer.ok, true, highFeeVer.reason);
   assert.ok(highFeeVer.warnings.some((w) => /high miner fee/i.test(w)), "verifier must warn on high miner fee");
+  guardCount += 1;
+
+  // G33: Vault stub boxes MUST NOT be passed in externalInputs (would omit Mode 2 delegation and var 7 AST)
+  const jsPureExtStub = makeBox(8 * ERG, pureStubHex, H - 8, "js_pure_ext_stub");
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({
+      ...fundArgs,
+      vaultInputs: [jsPure0],
+      externalInputs: [jsPureExtStub],
+      outputs: [{ value: 18 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut],
+      allowExternalFunding: true,
+    }),
+    /externalInputs\[0\] matches this vault's 64 B stub script/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaHybridMode0Tx({
+      primarySeed48: hybPrimMat.seed48Hex,
+      classicalPkHex,
+      escapePqPkHashHex: hybEscMat.publicKeyHashHex,
+      height: H,
+      vaultInputs: [jsHyb0],
+      externalInputs: [jsHyb1],
+      outputs: [{ value: 18 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut],
+      allowExternalFunding: true,
+      deterministic: true,
+    }),
+    /externalInputs\[0\] matches this vault's 64 B stub script/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaHybridEscapeTx({
+      escapeColdSeed48: hybEscMat.seed48Hex,
+      classicalPkHex,
+      primaryPqPkHex: hybPrimMat.publicKeyHex,
+      escapeKeyCustody: "separate-cold-seed",
+      height: H,
+      vaultInputs: [jsHyb0],
+      externalInputs: [jsHyb1],
+      outputs: [{ value: 18 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut],
+      allowExternalFunding: true,
+      deterministic: true,
+    }),
+    /externalInputs\[0\] matches this vault's 64 B stub script/
+  );
   guardCount += 1;
 
   // Mode 3 strips third-party R4..R9 on the incoming box into an empty-register successor (no bricking)

@@ -1562,6 +1562,18 @@ for (const filePath of trackedTextFiles) {
   });
 }
 
+// Scheme 2 frozen template printed in the EIP text must equal the SDK template byte for byte.
+{
+  const { buildStatelessSlhDsaPureAstHex } = await import("./ergo-pq-rule-b.mjs");
+  const doc = fs.readFileSync(path.join(repoRoot, "docs/EIP-DRAFT-ERGO-PQ-RULE-B-SUBMISSION.md"), "utf8");
+  const parts = /^\s*(d805d601[0-9a-f]+)\r?\n[^\n]*\n\s*([0-9a-f]+)\r?\n[^\n]*\n\s*([0-9a-f]+)\s*$/m.exec(doc);
+  const domainHex = Buffer.from("ergo-slhdsa-pure-vault/v1/mainnet", "ascii").toString("hex");
+  const printed = parts ? parts[1] + "00".repeat(32) + parts[2] + domainHex + parts[3] : null;
+  if (printed !== buildStatelessSlhDsaPureAstHex("00".repeat(32), "mainnet")) {
+    errors.push("docs/EIP-DRAFT-ERGO-PQ-RULE-B-SUBMISSION.md: printed Scheme 2 template differs from the SDK frozen template");
+  }
+}
+
 if (errors.length > 0) {
   console.error("DOCS_CONSISTENCY_CHECK=FAIL");
   for (const e of errors) console.error("  -", e);

@@ -11,6 +11,7 @@
  */
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
+import { isUint8Array } from "node:util/types";
 
 const require = createRequire(import.meta.url);
 const pq = require("../docs/ergo-pq-blake2b.js");
@@ -183,8 +184,9 @@ const FORBIDDEN_SECRET_KEYS_LOWER = new Set([
   "masterseedhex",
 ]);
 
-const PAY2SH_192_UNSEG_RE = /^00ea02d193b4cbe4e3([0-9a-f]{2})0e040004300e18[0-9a-f]{48}d408\1$/;
-const PAY2SH_192_SEG_RE = /^1[0-9a-f](?:[0-9a-f]{2}){0,2}010e18[0-9a-f]{48}ea02d193b4cbe4e3([0-9a-f]{2})0e040004307300d408\1$/;
+const PAY2SH_192_UNSEG_RE = /^0[0-9a-f](?:[0-9a-f]{2}){0,2}ea02d193b4cbe4e3([0-9a-f]{2})0e040004300e18[0-9a-f]{48}d408\1$/;
+// Second branch: `ErgoTree.withSegregation` moves all three constants (slice bounds and hash) out of the body.
+const PAY2SH_192_SEG_RE = /^1[0-9a-f](?:[0-9a-f]{2}){0,2}(?:010e18[0-9a-f]{48}ea02d193b4cbe4e3([0-9a-f]{2})0e040004307300d408\1|03040004300e18[0-9a-f]{48}ea02d193b4cbe4e3([0-9a-f]{2})0e730073017302d408\2)$/;
 
 function isPay2SH192ErgoTreeHex(treeHexLower) {
   return PAY2SH_192_UNSEG_RE.test(treeHexLower) || PAY2SH_192_SEG_RE.test(treeHexLower);
@@ -540,7 +542,7 @@ export function bip39Seed(mnemonic, passphrase = "") {
 
 /** Rule B master root node: `HMAC-SHA512("ergo-pq/v1", seed64)`. */
 export function deriveRoot(seed64) {
-  if (!(seed64 instanceof Uint8Array) || seed64.length !== 64) {
+  if (!isUint8Array(seed64) || seed64.length !== 64) {
     throw new Error("Expected 64-byte BIP39 seed");
   }
   const out = hmacSha512(DOMAIN_KEY, seed64);
@@ -554,9 +556,9 @@ export function deriveRoot(seed64) {
 export function deriveHardenedChild(parent, index) {
   if (
     !parent ||
-    !(parent.key instanceof Uint8Array) ||
+    !isUint8Array(parent.key) ||
     parent.key.length !== 32 ||
-    !(parent.chainCode instanceof Uint8Array) ||
+    !isUint8Array(parent.chainCode) ||
     parent.chainCode.length !== 32
   ) {
     throw new Error("Expected parent node with 32-byte key and 32-byte chainCode");
@@ -595,7 +597,7 @@ export function deriveLeaf(seed64, account, scheme, use, index) {
 
 /** Rule B v1 length expansion (`1 <= lengthBytes <= 64`): `HMAC-SHA512(leaf32, ASCII(label))[0..len)`. */
 export function expand(leaf32, labelAscii, lengthBytes) {
-  if (!(leaf32 instanceof Uint8Array) || leaf32.length !== 32) {
+  if (!isUint8Array(leaf32) || leaf32.length !== 32) {
     throw new Error("Expected 32-byte leaf");
   }
   if (typeof labelAscii !== "string" || labelAscii.length === 0) {
@@ -646,7 +648,7 @@ export function deriveScheme1FlagVault(seed64, account = 0, vaultIdx = 0) {
  * 48-byte seed (`SK.seed[0..15] || SK.prf[16..31] || PK.seed[32..47]`).
  */
 export function deriveSlhDsaSha2_128sPkFromSeed48(seed48) {
-  if (!(seed48 instanceof Uint8Array) || seed48.length !== 48) {
+  if (!isUint8Array(seed48) || seed48.length !== 48) {
     throw new Error("Expected 48-byte SLH-DSA-SHA2-128s seed");
   }
   const s48 = Buffer.from(seed48);
@@ -909,7 +911,13 @@ export function validateDescriptorSchemaV1(d) {
   if (d.schemeId === 1) {
     if (d.stateful !== true) return fail("Scheme 1 must have stateful=true");
     if (!isHexOfLengths(commit, [64])) return fail("Scheme 1 requires 64-hex expectedCommitmentHex");
+    if (d.highWaterLeafIndex > 1) return fail("Scheme 1 highWaterLeafIndex exceeds its single one-time key");
     if (d.schemeParams !== undefined && d.schemeParams !== null) {
+      for (const k of Object.keys(d.schemeParams)) {
+        if (!["flagNftId", "backstopHeight", "ownerKeyHex", "successorHashHex"].includes(k)) {
+          return fail(`Scheme 1 schemeParams contains unrecognized key '${k}'`);
+        }
+      }
       if (d.schemeParams.flagNftId !== undefined && !isHexOfLengths(d.schemeParams.flagNftId, [64])) {
         return fail("Scheme 1 schemeParams.flagNftId must be 64-char hex when provided");
       }
@@ -921,6 +929,12 @@ export function validateDescriptorSchemaV1(d) {
       ) {
         return fail("Scheme 1 schemeParams.backstopHeight must be a positive 32-bit integer when provided");
       }
+      if (d.schemeParams.ownerKeyHex !== undefined && !isValidCompressedSecp256k1Hex(d.schemeParams.ownerKeyHex)) {
+        return fail("Scheme 1 schemeParams.ownerKeyHex must be a valid 66-hex compressed secp256k1 point when provided");
+      }
+      if (d.schemeParams.successorHashHex !== undefined && !isHexOfLengths(d.schemeParams.successorHashHex, [64])) {
+        return fail("Scheme 1 schemeParams.successorHashHex must be 64-char hex when provided");
+      }
     }
   } else if (d.schemeId === 2) {
     if (!isHexOfLengths(pubkey, [64])) return fail("Scheme 2 requires 64-hex expectedPublicKeyHex");
@@ -929,8 +943,8 @@ export function validateDescriptorSchemaV1(d) {
     if (d.highWaterLeafIndex !== null) return fail("Scheme 2 must have highWaterLeafIndex=null");
     if (d.isStubWrapped === true) {
       // EIP-0055 Section 7: stub-wrapped Scheme 2 defaults to the canonical Layer 0
-      // `ergo-slhdsa-pure-v1` template (`vaultType: "stateless-slhdsa-pure"`). Omitted
-      // `schemeParams` / `vaultType` / `templateId` infer those canonical values; explicit
+      // `ergo-slhdsa-pure-v1` template (`vaultType: "stateless-slhdsa-pure"`). Omitted or
+      // null `schemeParams` / `vaultType` / `templateId` infer those canonical values; explicit
       // contradictory values or unknown keys are rejected.
       if (d.schemeParams !== undefined && d.schemeParams !== null) {
         for (const k of Object.keys(d.schemeParams)) {
@@ -940,12 +954,14 @@ export function validateDescriptorSchemaV1(d) {
         }
         if (
           d.schemeParams.vaultType !== undefined &&
+          d.schemeParams.vaultType !== null &&
           d.schemeParams.vaultType !== "stateless-slhdsa-pure"
         ) {
           return fail("Stub-wrapped Scheme 2 requires schemeParams.vaultType='stateless-slhdsa-pure'");
         }
         if (
           d.schemeParams.templateId !== undefined &&
+          d.schemeParams.templateId !== null &&
           d.schemeParams.templateId !== STATELESS_SLHDSA_PURE_TEMPLATE_ID
         ) {
           return fail(`Stub-wrapped Scheme 2 requires schemeParams.templateId='${STATELESS_SLHDSA_PURE_TEMPLATE_ID}'`);
@@ -1009,8 +1025,12 @@ export function validateDescriptorSchemaV1(d) {
     if (!isValidCompressedSecp256k1Hex(d.schemeParams.classicalPkHex)) {
       return fail("Scheme 101 requires valid on-curve 66-hex compressed secp256k1 schemeParams.classicalPkHex");
     }
-    if (!isValidBip32Path(d.schemeParams.classicalDerivationPath)) {
-      return fail("Scheme 101 requires bounded BIP-32/EIP-3 schemeParams.classicalDerivationPath (indices < 2^31, depth 0..10)");
+    if (
+      d.schemeParams.classicalDerivationPath !== undefined &&
+      d.schemeParams.classicalDerivationPath !== null &&
+      !isValidBip32Path(d.schemeParams.classicalDerivationPath)
+    ) {
+      return fail("Scheme 101 schemeParams.classicalDerivationPath must be null or a bounded BIP-32/EIP-3 path (indices < 2^31, depth 0..10)");
     }
     if (
       d.schemeParams.classicalDerivationDialect !== undefined &&
@@ -1176,11 +1196,11 @@ export function verifyDescriptorImportV1(d, options = {}) {
     if (d.schemeId !== 101) {
       return fail("options.coldSeed64 is only valid for Scheme 101 descriptors");
     }
-    if (!(options.coldSeed64 instanceof Uint8Array) || options.coldSeed64.length !== 64) {
+    if (!isUint8Array(options.coldSeed64) || options.coldSeed64.length !== 64) {
       return fail("options.coldSeed64 must be a 64-byte Uint8Array or Buffer");
     }
     if (
-      options.seed64 instanceof Uint8Array &&
+      isUint8Array(options.seed64) &&
       options.seed64.length === 64 &&
       Buffer.compare(Buffer.from(options.coldSeed64), Buffer.from(options.seed64)) === 0
     ) {
@@ -1330,14 +1350,15 @@ export function verifyDescriptorImportV1(d, options = {}) {
           `Refusing pre-activation ErgoTree v${treeVersion} (>= 4, e.g. Layer 2 0xBA) address before explicit nativeSlhDsaActivated=true opt-in`
         );
       }
-      // Verify the inline ErgoTree actually embeds the descriptor's key commitment for standardized schemes.
-      if (d.schemeId === 1 && !treeHexLower.includes(d.expectedCommitmentHex.toLowerCase())) {
+      // Verify the inline ErgoTree actually embeds the descriptor's key commitment on a byte boundary for standardized schemes.
+      const treeBuf = Buffer.from(treeBytes);
+      if (d.schemeId === 1 && !treeBuf.includes(fromHexStrict(d.expectedCommitmentHex, "expectedCommitmentHex"))) {
         return fail("Inline Scheme 1 ErgoTree does not embed expectedCommitmentHex");
       }
-      if (d.schemeId === 2 && !treeHexLower.includes(d.expectedPublicKeyHex.toLowerCase())) {
+      if (d.schemeId === 2 && !treeBuf.includes(fromHexStrict(d.expectedPublicKeyHex, "expectedPublicKeyHex"))) {
         return fail("Inline Scheme 2 ErgoTree does not embed expectedPublicKeyHex");
       }
-      if (d.schemeId === 3 && !treeHexLower.includes(d.expectedMerkleRootHex.toLowerCase())) {
+      if (d.schemeId === 3 && !treeBuf.includes(fromHexStrict(d.expectedMerkleRootHex, "expectedMerkleRootHex"))) {
         return fail("Inline Scheme 3 ErgoTree does not embed expectedMerkleRootHex");
       }
       derivedHashFromTree = pq.toHex(pq.blake2b256(treeBytes));
@@ -1369,7 +1390,7 @@ export function verifyDescriptorImportV1(d, options = {}) {
 
   let seedVerified = false;
   if (options.seed64 !== undefined) {
-    if (!(options.seed64 instanceof Uint8Array) || options.seed64.length !== 64) {
+    if (!isUint8Array(options.seed64) || options.seed64.length !== 64) {
       return fail("options.seed64 must be a 64-byte Uint8Array or Buffer");
     }
     if (d.schemeId === 1) {
@@ -1450,11 +1471,15 @@ export function verifyDescriptorImportV1(d, options = {}) {
   }
 
   const legacyStubSlot = d.isStubWrapped === true && d.verifierVarId > 124;
+  const keysExhausted =
+    (d.schemeId === 1 && d.highWaterLeafIndex >= 1) ||
+    (d.schemeId === 3 && d.highWaterLeafIndex >= 8) ||
+    (d.schemeId === 100 && d.highWaterLeafIndex >= (1 << d.schemeParams.treeDepth));
   const authenticated = scope === "section-5-full-authenticated";
   const result = {
     ok: true,
     authenticated,
-    displayAddressAllowed: authenticated && !legacyStubSlot && verifiedErgoTreeHex !== null,
+    displayAddressAllowed: authenticated && !legacyStubSlot && !keysExhausted && verifiedErgoTreeHex !== null,
     scope,
     network: d.network,
     schemeId: d.schemeId,
@@ -1475,7 +1500,12 @@ export function verifyDescriptorImportV1(d, options = {}) {
 // infer these facts from the imported descriptor or from an unspent box balance.
 function hasFlagSingleton(d) {
   // Other profiles may use the same extension name; their wallet must check any additional roles.
-  return d.schemeId === 1 && isPlainObject(d.schemeParams) && Object.hasOwn(d.schemeParams, "flagNftId");
+  return (
+    d.schemeId === 1 &&
+    isPlainObject(d.schemeParams) &&
+    Object.hasOwn(d.schemeParams, "flagNftId") &&
+    d.schemeParams.flagNftId !== undefined
+  );
 }
 
 function singletonReadyForDisplay(d, options) {
@@ -1550,7 +1580,7 @@ function compressedPubFromScalar(k) {
 }
 
 function bip32MasterNode(seed64) {
-  if (!(seed64 instanceof Uint8Array) || seed64.length !== 64) {
+  if (!isUint8Array(seed64) || seed64.length !== 64) {
     throw new Error("Expected 64-byte BIP39 seed");
   }
   const i = hmacSha512(BIP32_SEED_KEY, seed64);
@@ -1666,7 +1696,8 @@ function parseCollByteConstantHex(hex) {
  * Throws on wrong length, wrong domain tag, or any non-template byte.
  */
 export function parseStatelessSlhDsaVerifierAst(astBytesOrHex, { vaultKind, network = "mainnet" } = {}) {
-  const ast = astBytesOrHex instanceof Uint8Array ? astBytesOrHex : fromHexStrict(astBytesOrHex, "verifierAstBytesHex");
+  // Copy into this realm: a foreign-realm array fails `instanceof Uint8Array`.
+  const ast = isUint8Array(astBytesOrHex) ? Uint8Array.from(astBytesOrHex) : fromHexStrict(astBytesOrHex, "verifierAstBytesHex");
   if (network !== "mainnet" && network !== "testnet") {
     throw new Error(`Invalid Ergo network: ${network}`);
   }
@@ -1718,7 +1749,7 @@ export function parseStatelessSlhDsaVerifierAst(astBytesOrHex, { vaultKind, netw
 
 function resolveEscapeHashLookup(coldSeed64, escapePqPkHashHexByPath) {
   if (coldSeed64 !== undefined && coldSeed64 !== null) {
-    if (!(coldSeed64 instanceof Uint8Array) || coldSeed64.length !== 64) {
+    if (!isUint8Array(coldSeed64) || coldSeed64.length !== 64) {
       throw new Error("coldSeed64 must be a 64-byte Uint8Array or Buffer");
     }
     return (account, index) => deriveScheme101SlhDsaColdEscape(coldSeed64, account, index).publicKeyHashHex;
@@ -1757,10 +1788,10 @@ export function recoverScheme101Candidates({
   dialects = [...CLASSICAL_ERGO_DIALECTS],
   changes = [0],
 } = {}) {
-  if (!(hotSeed64 instanceof Uint8Array) || hotSeed64.length !== 64) {
+  if (!isUint8Array(hotSeed64) || hotSeed64.length !== 64) {
     throw new Error("hotSeed64 must be a 64-byte Uint8Array or Buffer");
   }
-  if (coldSeed64 instanceof Uint8Array && Buffer.compare(Buffer.from(coldSeed64), Buffer.from(hotSeed64)) === 0) {
+  if (isUint8Array(coldSeed64) && Buffer.compare(Buffer.from(coldSeed64), Buffer.from(hotSeed64)) === 0) {
     throw new Error("coldSeed64 must differ from hotSeed64 (single-seed Scheme 101 custody is forbidden)");
   }
   if (network !== "mainnet" && network !== "testnet") {

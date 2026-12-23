@@ -87,7 +87,10 @@
   }
 
   function blake2b256(input) {
-    const data = input instanceof Uint8Array ? input : new TextEncoder().encode(String(input));
+    const isByteArray =
+      input instanceof Uint8Array ||
+      (ArrayBuffer.isView(input) && Object.prototype.toString.call(input) === "[object Uint8Array]");
+    const data = isByteArray ? input : new TextEncoder().encode(String(input));
     const h = new BigUint64Array(IV);
     h[0] ^= 0x01010020n;
     const block = new Uint8Array(128);

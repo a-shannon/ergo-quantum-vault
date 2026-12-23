@@ -54,7 +54,7 @@ export function deriveRoot(seed64) {
 export function deriveHardenedChild(parent, index) {
   assert.ok(
     parent &&
-      Buffer.isBuffer(parent.key) &&
+      isUint8Array(parent.key) &&
       parent.key.length === 32 &&
       isUint8Array(parent.chainCode) &&
       parent.chainCode.length === 32,
@@ -66,7 +66,7 @@ export function deriveHardenedChild(parent, index) {
   );
   const data = Buffer.alloc(37);
   data[0] = 0x00;
-  parent.key.copy(data, 1, 0, 32);
+  data.set(parent.key, 1);
   data.writeUInt32BE((index | HARDENED_BIT) >>> 0, 33);
   const out = hmacSha512(parent.chainCode, data);
   return {
@@ -222,18 +222,6 @@ export function deriveSlhDsaSha2_128sPkFromSeed48(seed48) {
   }
   return Buffer.concat([pkSeed, level[0]]);
 }
-
-function isHexOfLengths(val, allowedLengths) {
-  if (typeof val !== "string") return false;
-  if (!allowedLengths.includes(val.length)) return false;
-  return /^[0-9a-f]+$/i.test(val);
-}
-
-const SCHEME_100_TIER_ROOT_HEX_LEN = {
-  "L1-128": 32,
-  "L3-192": 48,
-  "L5-256": 64,
-};
 
 function readJsonFile(path) {
   const raw = fs.readFileSync(path, "utf8");

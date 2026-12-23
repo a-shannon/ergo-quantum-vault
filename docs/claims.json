@@ -355,12 +355,12 @@
     },
     {
       "id": "wallet-sdk-guards-and-scorecard",
-      "value": "Pure-JS SLH-DSA SDK passes 4/4 ACVP, 8/8 spend vectors, 32 builder negative guards, and fips205Mod15Oracle=10/10 alongside 21/21 Wallet Readiness Scorecard CLI tests",
-      "anchorTokens": ["4/4", "8/8", "32", "fips205Mod15Oracle=10/10", "21/21"],
+      "value": "Pure-JS SLH-DSA SDK passes 4/4 ACVP, 8/8 spend vectors, 33 builder negative guards, and fips205Mod15Oracle=10/10 alongside 21/21 Wallet Readiness Scorecard CLI tests",
+      "anchorTokens": ["4/4", "8/8", "33", "fips205Mod15Oracle=10/10", "21/21"],
       "tier": "node-test",
       "sourceArtifact": "scripts/verify-slhdsa-wallet-sdk.mjs",
       "checks": [
-        { "file": "README.md", "substring": "4/4 ACVP, 8/8 spend vectors, 32 guards" },
+        { "file": "README.md", "substring": "4/4 ACVP, 8/8 spend vectors, 33 guards" },
         { "file": "docs/WALLET-QUICKSTART-CHECKLIST.md", "substring": "21/21" },
         { "file": "SECURITY_AUDIT_PACK.md", "substring": "fips205Mod15Oracle=10/10" },
         { "file": "docs/MAINTAINER-DECISION-BRIEF.md", "substring": "`21/21` Scorecard tests" }

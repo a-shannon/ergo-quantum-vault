@@ -196,7 +196,7 @@ object EscapeWatchtower {
         val sidecarPath = keystorePath.toAbsolutePath.resolveSibling(
           keystorePath.getFileName.toString + s".rescue-$boxIdHex-leaf-$leafIndex.json"
         )
-        val rescueCreationHeight: Int =
+        val (rescueCreationHeight: Int, expectedOutputsDigestOpt: Option[String]) =
           if (java.nio.file.Files.exists(sidecarPath)) {
             val raw = java.nio.file.Files.readString(sidecarPath, java.nio.charset.StandardCharsets.UTF_8)
             val obj = EncryptedXmssKeystore.strictJson(raw).asObject.getOrElse(
@@ -207,18 +207,20 @@ object EscapeWatchtower {
             val recRoot  = obj("shelterRootHex").flatMap(_.asString).getOrElse("")
             val recFee   = obj("feeNanoErg").flatMap(_.asNumber).flatMap(_.toLong).getOrElse(-1L)
             val recH     = obj("creationHeight").flatMap(_.asNumber).flatMap(_.toInt).getOrElse(-1)
+            val recDig   = obj("outputsDigestHex").flatMap(_.asString).getOrElse("")
             require(
               recBoxId.equalsIgnoreCase(boxIdHex) &&
                 recLeaf == leafIndex &&
                 recRoot.equalsIgnoreCase(desc.merkleRootHex) &&
                 recFee == config.feeNanoErg &&
                 recH >= vaultBox.creationHeight &&
-                recH <= currentHeight,
-              "Rescue retry sidecar does not match current vault box, shelter root, fee, or height bounds"
+                recH <= currentHeight &&
+                recDig.matches("[a-fA-F0-9]{64}"),
+              "Rescue retry sidecar does not match current vault box, shelter root, fee, height bounds, or digest format"
             )
-            recH
+            (recH, Some(recDig))
           } else {
-            currentHeight
+            (currentHeight, None)
           }
 
         val shelterCand = new ErgoBoxCandidate(
@@ -233,17 +235,24 @@ object EscapeWatchtower {
         )
         val outs = IndexedSeq(shelterCand, new ErgoBoxCandidate(config.feeNanoErg, QuantumVaultContracts.CanonicalMinerFeeErgoTree, rescueCreationHeight))
         val dig  = WotsPlus.outputsDigest(outs)
+        val digHex = Base16.encode(dig).toLowerCase(java.util.Locale.ROOT)
+        expectedOutputsDigestOpt.foreach { recDig =>
+          require(recDig.equalsIgnoreCase(digHex), "Rescue retry sidecar outputsDigestHex does not match recomputed rescue outputs digest")
+        }
+        val sidecarJson =
+          s"""{"vaultBoxIdHex":"$boxIdHex","leafIndex":$leafIndex,"shelterRootHex":"${desc.merkleRootHex.toLowerCase(java.util.Locale.ROOT)}","feeNanoErg":${config.feeNanoErg},"creationHeight":$rescueCreationHeight,"outputsDigestHex":"$digHex"}"""
         val (bundle, updatedKeystore) =
           EncryptedXmssKeystore.signAndPersistWithReuseGuard(keystorePath, passphrase, leafIndex, dig, env => {
             require(env.vaultNftIdHex.equalsIgnoreCase(config.nftHex) && env.merkleRootHex.equalsIgnoreCase(config.rootHex) && env.signerSlot == 0,
               "Rescue keystore identity mismatch")
+            // Persist retry sidecar atomically under the keystore lock before the leaf reservation is committed.
+            if (!java.nio.file.Files.exists(sidecarPath)) {
+              // Open the ledger first: a wrong passphrase or a leaf reserved for another digest must not leave a sidecar.
+              require(EncryptedXmssKeystore.signedLeaves(env, passphrase).get(leafIndex).forall(_ == digHex),
+                "Leaf already reserved for another digest")
+              EncryptedXmssKeystore.writeAtomic(sidecarPath, sidecarJson)
+            } else require(expectedOutputsDigestOpt.isDefined, "Rescue retry sidecar appeared concurrently; retry")
           }).get
-
-        if (!java.nio.file.Files.exists(sidecarPath)) {
-          val sidecarJson =
-            s"""{"vaultBoxIdHex":"$boxIdHex","leafIndex":$leafIndex,"shelterRootHex":"${desc.merkleRootHex.toLowerCase(java.util.Locale.ROOT)}","feeNanoErg":${config.feeNanoErg},"creationHeight":$rescueCreationHeight,"outputsDigestHex":"${Base16.encode(dig).toLowerCase(java.util.Locale.ROOT)}"}"""
-          EncryptedXmssKeystore.writeAtomic(sidecarPath, sidecarJson)
-        }
 
         val ext = ContextExtension(
           Map(

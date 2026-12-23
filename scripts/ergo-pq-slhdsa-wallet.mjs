@@ -1599,6 +1599,11 @@ function validateSpendOutputsAndConservation(
     }
     seenBoxIds.add(extId);
     const c = normalizeCandidateForSerializer(externalInputs[i]);
+    if (c.ergoTreeHex === expectedStubHex) {
+      throw new Error(
+        `${modeLabel}: externalInputs[${i}] matches this vault's 64 B stub script; pass vault boxes in vaultInputs so Mode 2 delegation and var 7 AST are attached`
+      );
+    }
     if (c.creationHeight > height) {
       throw new Error(`${modeLabel}: externalInputs[${i}].creationHeight (${c.creationHeight}) exceeds height (${height})`);
     }

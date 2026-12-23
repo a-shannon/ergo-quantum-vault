@@ -125,6 +125,7 @@ export interface DescriptorImportResult {
    * issuance of exactly `1`, and `backupConfirmed === true`. The wallet verifies the selected template
    * and any additional singleton roles before offering a deposit.
    * Authenticated legacy `125..126` stub descriptors return `authenticated: true` with `displayAddressAllowed: false`.
+   * So do Scheme 1, 3 and 100 descriptors whose `highWaterLeafIndex` has reached key capacity (`1`, `8`, `2^treeDepth`).
    */
   displayAddressAllowed: boolean;
   scope:

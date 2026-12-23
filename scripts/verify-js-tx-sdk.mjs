@@ -206,6 +206,17 @@ try {
   // even if leaf 0's individual reservation file is cleared.
   fs.unlinkSync(path.join(dir, leaf0Files[0]));
   assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 0, height: params.height + 2 }), /STOP-on-rollback/);
+  // Corrupted/unreadable HWM file MUST also fail closed without signing or overwriting the HWM file.
+  const hwmFiles = fs.readdirSync(dir).filter((name) => name.startsWith("xmss-hwm-"));
+  assert.equal(hwmFiles.length, 1);
+  const hwmPath = path.join(dir, hwmFiles[0]);
+  const savedHwmText = fs.readFileSync(hwmPath, "utf8");
+  for (const badHwm of ["corrupt", "", "-1", "2x"]) {
+    fs.writeFileSync(hwmPath, badHwm, "utf8");
+    assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 0, height: params.height + 3 }), /STOP-on-rollback/);
+    assert.equal(fs.readFileSync(hwmPath, "utf8"), badHwm);
+  }
+  fs.writeFileSync(hwmPath, savedHwmText, "utf8");
   const refresh = { ...params, kind: "hash", merkleRootHex: fixture.merkleRootHex,
     height: params.inputCreationHeight + 800000, storageRentRefreshAge: 800000,
     topUpAmount: 0, feeAmount: 0, extraTokens };

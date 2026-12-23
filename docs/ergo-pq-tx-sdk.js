@@ -692,6 +692,17 @@
     const key = "xmss-" + pq.toHex(tree.layers[0][index]);
     const hwmKey = "xmss-hwm-" + pq.toHex(tree.root);
     const intent = pq.toHex(digest);
+    const parseStrictHwm = (raw) => {
+      const text = String(raw).trim();
+      if (!/^(0|[1-9][0-9]*)$/.test(text)) {
+        throw new Error("STOP-on-rollback: durable high-water mark is unreadable; refusing to sign");
+      }
+      const n = Number(text);
+      if (!Number.isSafeInteger(n) || n < 0) {
+        throw new Error("STOP-on-rollback: durable high-water mark is out of range; refusing to sign");
+      }
+      return n;
+    };
     if (typeof module !== "undefined" && module.exports) {
       const fs = require("node:fs");
       const path = require("node:path");
@@ -707,8 +718,8 @@
       } else {
         // STOP-on-rollback: refuse signing any unreserved leaf below the durable high-water mark
         if (fs.existsSync(hwmFile)) {
-          const hwmVal = parseInt(fs.readFileSync(hwmFile, "utf8").trim(), 10);
-          if (Number.isInteger(hwmVal) && index < hwmVal) {
+          const hwmVal = parseStrictHwm(fs.readFileSync(hwmFile, "utf8"));
+          if (index < hwmVal) {
             throw new Error(`STOP-on-rollback: leafIndex ${index} is below durable high-water mark ${hwmVal}; refusing OTS key reuse`);
           }
         }
@@ -728,8 +739,7 @@
       // Advance durable high-water mark to max(existingHwm, index + 1)
       let prevHwm = 0;
       if (fs.existsSync(hwmFile)) {
-        const parsed = parseInt(fs.readFileSync(hwmFile, "utf8").trim(), 10);
-        if (Number.isInteger(parsed) && parsed > prevHwm) prevHwm = parsed;
+        prevHwm = parseStrictHwm(fs.readFileSync(hwmFile, "utf8"));
       }
       const nextHwm = Math.max(prevHwm, index + 1);
       if (nextHwm > prevHwm || !fs.existsSync(hwmFile)) {
@@ -770,7 +780,12 @@
           }
           const getHwm = leaves.get(hwmKey);
           getHwm.onsuccess = () => {
-            const prevHwm = typeof getHwm.result === "number" ? getHwm.result : 0;
+            const prevHwm = getHwm.result === undefined ? 0 : getHwm.result;
+            if (!Number.isSafeInteger(prevHwm) || prevHwm < 0) {
+              abortReason = new Error("STOP-on-rollback: durable high-water mark is unreadable; refusing to sign");
+              tx.abort();
+              return;
+            }
             if (index < prevHwm) {
               abortReason = new Error(`STOP-on-rollback: leafIndex ${index} is below durable high-water mark ${prevHwm}; refusing OTS key reuse`);
               tx.abort();

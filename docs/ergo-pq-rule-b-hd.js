@@ -383,8 +383,18 @@
   // --- Rule B (`ergo-pq/v1`) Derivation ---
   const DOMAIN_KEY_BYTES = asciiBytes(RULE_B_DOMAIN_KEY_ASCII);
 
+  // A Uint8Array from another window/realm has a different constructor.
+  function isBytesOfLength(value, length) {
+    return (
+      ArrayBuffer.isView(value) &&
+      value.byteLength === length &&
+      value.length === length &&
+      Object.prototype.toString.call(value) === "[object Uint8Array]"
+    );
+  }
+
   function deriveRoot(seed64) {
-    if (!(seed64 instanceof Uint8Array) || seed64.length !== 64) {
+    if (!isBytesOfLength(seed64, 64)) {
       throw new Error("Expected 64-byte BIP39 seed");
     }
     const out = hmacSha512(DOMAIN_KEY_BYTES, seed64);
@@ -394,18 +404,8 @@
     };
   }
 
-  // A Uint8Array from another window/realm has a different constructor.
-  function isNodeBytes(value) {
-    return (
-      ArrayBuffer.isView(value) &&
-      value.byteLength === 32 &&
-      value.length === 32 &&
-      Object.prototype.toString.call(value) === "[object Uint8Array]"
-    );
-  }
-
   function deriveHardenedChild(parent, index) {
-    if (!parent || !isNodeBytes(parent.key) || !isNodeBytes(parent.chainCode)) {
+    if (!parent || !isBytesOfLength(parent.key, 32) || !isBytesOfLength(parent.chainCode, 32)) {
       throw new Error("Expected parent node with 32-byte key and 32-byte chainCode");
     }
     if (!Number.isInteger(index) || index < 0 || index >= HARDENED_BIT) {
@@ -441,7 +441,7 @@
   }
 
   function expand(leaf32, labelAscii, lengthBytes) {
-    if (!(leaf32 instanceof Uint8Array) || leaf32.length !== 32) {
+    if (!isBytesOfLength(leaf32, 32)) {
       throw new Error("Expected 32-byte leaf");
     }
     if (typeof labelAscii !== "string" || labelAscii.length === 0 || !/^[\x20-\x7e]+$/.test(labelAscii)) {
@@ -455,7 +455,7 @@
 
   // --- FIPS 205 `SLH-DSA-SHA2-128s` Public-Key Derivation (Midstate-Cached SHA-256) ---
   function deriveSlhDsaSha2_128sPkFromSeed48(seed48) {
-    if (!(seed48 instanceof Uint8Array) || seed48.length !== 48) {
+    if (!isBytesOfLength(seed48, 48)) {
       throw new Error("Expected 48-byte SLH-DSA-SHA2-128s seed");
     }
     const skSeed = seed48.subarray(0, 16);

@@ -86,11 +86,16 @@
     for (let i = 0; i < 8; i++) h[i] ^= v[i] ^ v[i + 8];
   }
 
+  // A Uint8Array from another window/realm has a different constructor.
+  function isByteArray(value) {
+    return (
+      value instanceof Uint8Array ||
+      (ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Uint8Array]")
+    );
+  }
+
   function blake2b256(input) {
-    const isByteArray =
-      input instanceof Uint8Array ||
-      (ArrayBuffer.isView(input) && Object.prototype.toString.call(input) === "[object Uint8Array]");
-    const data = isByteArray ? input : new TextEncoder().encode(String(input));
+    const data = isByteArray(input) ? input : new TextEncoder().encode(String(input));
     const h = new BigUint64Array(IV);
     h[0] ^= 0x01010020n;
     const block = new Uint8Array(128);
@@ -319,7 +324,7 @@
       return toHex(bs.subarray(1));
     },
     encodeByteArray(bytesOrHex) {
-      const bs = bytesOrHex instanceof Uint8Array ? bytesOrHex : fromHex(bytesOrHex);
+      const bs = isByteArray(bytesOrHex) ? bytesOrHex : fromHex(bytesOrHex);
       return toHex(concatBytes(new Uint8Array([0x0e]), putULongVlq(bs.length), bs));
     },
     decodeByteArray(hex) {
@@ -374,7 +379,7 @@
     encodeByteArrayColl(hexArray) {
       const parts = [new Uint8Array([0x1a]), putULongVlq(hexArray.length)];
       for (const item of hexArray) {
-        const bs = item instanceof Uint8Array ? item : fromHex(item);
+        const bs = isByteArray(item) ? item : fromHex(item);
         parts.push(putULongVlq(bs.length), bs);
       }
       return toHex(concatBytes(...parts));

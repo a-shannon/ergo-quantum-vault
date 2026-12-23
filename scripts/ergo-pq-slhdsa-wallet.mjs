@@ -26,6 +26,7 @@ import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isUint8Array } from "node:util/types";
 
 import {
   STATELESS_SLHDSA_HYBRID_TEMPLATE_ID,
@@ -499,13 +500,19 @@ function buildForsSignAndPk(eng, skSeed16, treeBig, keyPair, mdBytes21, sigOut, 
   return forsPk;
 }
 
+/** Bytes or hex to a `Uint8Array` of this realm. A foreign-realm array fails `instanceof Uint8Array`. */
+function bytesFrom(bytesOrHex, label) {
+  if (!isUint8Array(bytesOrHex)) return fromHexStrict(bytesOrHex, label);
+  return bytesOrHex instanceof Uint8Array ? bytesOrHex : Uint8Array.from(bytesOrHex);
+}
+
 /**
  * Derive full FIPS 205 `SLH-DSA-SHA2-128s` keypair from a 48-byte seed (`SK.seed || SK.prf || PK.seed`).
  * Note: the returned object contains secret material (`skSeed`, `skPrf`, `seed48`); keep it inside the
  * signer boundary and never serialize it into UI/log/descriptor outputs.
  */
 export function keygenSlhDsaSha2_128s(seed48) {
-  const s = seed48 instanceof Uint8Array ? seed48 : fromHexStrict(seed48, "seed48");
+  const s = bytesFrom(seed48, "seed48");
   if (s.length !== SLHDSA_SEED_BYTES) {
     throw new Error(`Expected 48-byte SLH-DSA-SHA2-128s seed, got ${s.length}`);
   }
@@ -555,19 +562,18 @@ export function keygenSlhDsaSha2_128s(seed48) {
 }
 
 function parseMsgBytes(msg, label = "msg") {
-  if (msg instanceof Uint8Array) return msg;
   if (typeof msg === "string" && msg.length === 0) return new Uint8Array(0);
-  return fromHexStrict(msg, label);
+  return bytesFrom(msg, label);
 }
 
 function validateKeyPair(kp) {
   if (
     !kp ||
-    !(kp.skSeed instanceof Uint8Array) || kp.skSeed.length !== SLHDSA_N ||
-    !(kp.skPrf instanceof Uint8Array) || kp.skPrf.length !== SLHDSA_N ||
-    !(kp.pkSeed instanceof Uint8Array) || kp.pkSeed.length !== SLHDSA_N ||
-    !(kp.pkRoot instanceof Uint8Array) || kp.pkRoot.length !== SLHDSA_N ||
-    !(kp.pkBytes instanceof Uint8Array) || kp.pkBytes.length !== SLHDSA_PK_BYTES
+    !isUint8Array(kp.skSeed) || kp.skSeed.length !== SLHDSA_N ||
+    !isUint8Array(kp.skPrf) || kp.skPrf.length !== SLHDSA_N ||
+    !isUint8Array(kp.pkSeed) || kp.pkSeed.length !== SLHDSA_N ||
+    !isUint8Array(kp.pkRoot) || kp.pkRoot.length !== SLHDSA_N ||
+    !isUint8Array(kp.pkBytes) || kp.pkBytes.length !== SLHDSA_PK_BYTES
   ) {
     throw new Error("Invalid SlhDsaKeyPair: expected 16-byte skSeed/skPrf/pkSeed/pkRoot and 32-byte pkBytes");
   }
@@ -588,7 +594,7 @@ function validateKeyPair(kp) {
  */
 export function signSlhDsaSha2_128s(seed48OrKp, msg, options = {}) {
   const kp =
-    seed48OrKp && typeof seed48OrKp === "object" && !(seed48OrKp instanceof Uint8Array)
+    seed48OrKp && typeof seed48OrKp === "object" && !isUint8Array(seed48OrKp)
       ? seed48OrKp
       : keygenSlhDsaSha2_128s(seed48OrKp);
   validateKeyPair(kp);
@@ -596,10 +602,7 @@ export function signSlhDsaSha2_128s(seed48OrKp, msg, options = {}) {
 
   let optRand;
   if (options.optRand !== undefined) {
-    optRand =
-      options.optRand instanceof Uint8Array
-        ? options.optRand
-        : fromHexStrict(options.optRand, "optRand");
+    optRand = bytesFrom(options.optRand, "optRand");
     if (optRand.length !== SLHDSA_N) {
       throw new Error(`optRand must be 16 bytes, got ${optRand.length}`);
     }
@@ -645,8 +648,8 @@ export function verifySlhDsaSha2_128s(pk32, msg, sig7856) {
   let sig;
   let msgBytes;
   try {
-    pk = pk32 instanceof Uint8Array ? pk32 : fromHexStrict(pk32, "pk32");
-    sig = sig7856 instanceof Uint8Array ? sig7856 : fromHexStrict(sig7856, "sig7856");
+    pk = bytesFrom(pk32, "pk32");
+    sig = bytesFrom(sig7856, "sig7856");
     msgBytes = parseMsgBytes(msg, "msg");
   } catch {
     return false;
@@ -1179,7 +1182,7 @@ function readSigmaData(r, t, depth) {
  * zero trailing bytes and no truncated payload. Throws with `label` in the message otherwise.
  */
 export function assertValidSigmaConstantBytes(regBytes, label = "register") {
-  if (!(regBytes instanceof Uint8Array) || regBytes.length === 0) {
+  if (!isUint8Array(regBytes) || regBytes.length === 0) {
     throw new TypeError(`${label}: register constant must be a non-empty Uint8Array`);
   }
   const r = makeSigmaConstReader(regBytes, label);
@@ -1439,8 +1442,7 @@ function encodeSigmaByte(b) {
 }
 
 function encodeSigmaBytes(bytesOrHex) {
-  const bytes = bytesOrHex instanceof Uint8Array ? bytesOrHex : fromHexStrict(bytesOrHex, "bytes");
-  return pq.toHex(txSdk.encodeByteArrayConst(bytes));
+  return pq.toHex(txSdk.encodeByteArrayConst(bytesFrom(bytesOrHex, "bytes")));
 }
 
 function validateVaultBatchInputs(vaultInputs, expectedStubHex, height, modeLabel, minAnchorRemainingBlocks = 0) {

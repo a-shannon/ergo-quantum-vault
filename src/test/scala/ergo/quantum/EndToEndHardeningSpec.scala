@@ -264,7 +264,13 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
     val rescued = v4.asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
     rescued.blocksRemainingBeforeTheft shouldBe 716
     rescued.signedEscapeTx.inputs.head.spendingProof.proof.length shouldBe 0 // ZERO Schnorr proof!
-    EncryptedXmssKeystore.signedLeaves(rescued.updatedKeystore, pass).contains(0) shouldBe true
+    EncryptedXmssKeystore.signedLeaves(rescued.updatedKeystore, pass).keySet shouldBe Set(0, (1 << TreeDepth) - 1)
+    // The rescue closes this vault: a later leaf of its tree is refused and leaves no retry sidecar.
+    val lateBox = new ErgoBox(armedRogue.value, vaultCTree, armedRogue.additionalTokens,
+      armedRogue.additionalRegisters ++ Map(R6 -> IntConstant(1)), DummyTxId, 1.toShort, h0)
+    EscapeWatchtower.evaluateAndProtect(lateBox, h0 + 4, Set.empty, path, pass, config).failed.get shouldBe a[SecurityException]
+    Files.exists(path.toAbsolutePath.resolveSibling(
+      path.getFileName.toString + s".rescue-${Base16.encode(lateBox.id)}-leaf-1.json")) shouldBe false
     rescued.nodeTxJson should include(Base16.encode(vaultBTree.bytes))
     rescued.signedEscapeTx.outputCandidates.map(_.value).sum shouldBe armedRogue.value
     rescued.signedEscapeTx.outputCandidates.last.ergoTree shouldBe QuantumVaultContracts.CanonicalMinerFeeErgoTree

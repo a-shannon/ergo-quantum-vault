@@ -23,6 +23,7 @@ import scala.util.Try
   *   - Persistent same-leaf double-signing guard: remembers the exact outputsDigest signed for each leafIndex
   *     and refuses to sign a conflicting outputsDigest at an already-used leafIndex (eliminating the unconfirmed
   *     mempool double-signing hazard for stateful WOTS+/XMSS!).
+  *   - Leaf order: a leaf below the highest reserved one is refused, and a terminal spend retires all remaining leaves.
   */
 object EncryptedXmssKeystore {
 
@@ -224,9 +225,20 @@ object EncryptedXmssKeystore {
     catch { case scala.util.control.NonFatal(e) => java.util.Arrays.fill(seed, 0.toByte); throw e }
   }
 
+  /** Marks a leaf that was retired without a signature. It is never accepted as an outputs digest. */
+  val RetiredLeaf: String = "00" * 32
+
+  /** Reserved leaves and their outputs digests. After a terminal spend, the last leaf holds [[RetiredLeaf]]. */
   def signedLeaves(env: KeystoreEnvelope, passphrase: Array[Char]): Map[Int, String] = {
     val (seed, ledger) = open(env, passphrase)
     try ledger finally java.util.Arrays.fill(seed, 0.toByte)
+  }
+
+  /** Refuses a leaf that is reserved for another digest, or that is unreserved below the highest reserved leaf. */
+  private[quantum] def requireLeafAvailable(ledger: Map[Int, String], leafIndex: Int, digestHex: String): Unit = {
+    if (ledger.get(leafIndex).exists(_ != digestHex)) throw new SecurityException("Leaf already reserved for another digest")
+    if (!ledger.contains(leafIndex) && ledger.keys.exists(_ > leafIndex))
+      throw new SecurityException("Leaf is below the highest reserved leaf")
   }
 
   // The by-name argument keeps the signer unevaluated until a changed reservation has been saved.
@@ -236,18 +248,26 @@ object EncryptedXmssKeystore {
     (sign, updated)
   }
 
-  /** A retry with the same digest signs again. The v2 ledger stores no signed transaction. */
+  /**
+    * A retry with the same digest signs again. The v2 ledger stores no signed transaction.
+    * Set `retireRemaining` for a spend that closes the vault: the last leaf is then reserved too, so no later leaf can sign.
+    */
   private[quantum] def signWithReuseGuard(envelope: KeystoreEnvelope, passphrase: Array[Char], leafIndex: Int,
-      outsDigest: Array[Byte], persist: KeystoreEnvelope => Unit = _ => ()): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try {
-    require(outsDigest.length == 32 && leafIndex >= 0 && leafIndex < (1 << envelope.treeDepth))
+      outsDigest: Array[Byte], persist: KeystoreEnvelope => Unit = _ => (),
+      retireRemaining: Boolean = false): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try {
+    val lastLeaf = (1 << envelope.treeDepth) - 1
+    require(outsDigest.length == 32 && leafIndex >= 0 && leafIndex <= lastLeaf)
     // The caller owns the mutable input. Reserve and sign the same snapshot across the save.
     val digest = outsDigest.clone()
     val digestHex = Base16.encode(digest)
+    require(digestHex != RetiredLeaf, "Invalid outputs digest")
     val (seed, ledger) = open(envelope, passphrase)
     try {
-      if (ledger.get(leafIndex).exists(_ != digestHex)) throw new SecurityException("Leaf already reserved for another digest")
+      requireLeafAvailable(ledger, leafIndex, digestHex)
       val tree = verifiedTree(envelope, seed)
-      val updated = if (ledger.contains(leafIndex)) envelope else seal(envelope, passphrase, seed, ledger.updated(leafIndex, digestHex))
+      val reserved = ledger.updated(leafIndex, digestHex)
+      val next = if (retireRemaining && !reserved.contains(lastLeaf)) reserved.updated(lastLeaf, RetiredLeaf) else reserved
+      val updated = if (next == ledger) envelope else seal(envelope, passphrase, seed, next)
       persistThenSign(envelope, updated, persist) {
         tree.signOutputs(leafIndex, digest)
       }
@@ -255,7 +275,8 @@ object EncryptedXmssKeystore {
   }
 
   def signAndPersistWithReuseGuard(path: Path, passphrase: Array[Char], leafIndex: Int, digest: Array[Byte],
-      checkIdentity: KeystoreEnvelope => Unit = _ => ()): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try(synchronized {
+      checkIdentity: KeystoreEnvelope => Unit = _ => (),
+      retireRemaining: Boolean = false): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try(synchronized {
     val file = path.toRealPath()
     val channel = FileChannel.open(file.resolveSibling(file.getFileName.toString + ".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
     try {
@@ -263,7 +284,7 @@ object EncryptedXmssKeystore {
       try {
         val env = loadEnvelope(file)
         checkIdentity(env)
-        signWithReuseGuard(env, passphrase, leafIndex, digest, saveEnvelope(file, _)).get
+        signWithReuseGuard(env, passphrase, leafIndex, digest, saveEnvelope(file, _), retireRemaining).get
       } finally lock.release()
     } finally channel.close()
   })

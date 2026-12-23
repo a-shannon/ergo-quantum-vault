@@ -37,6 +37,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
@@ -599,6 +600,20 @@ function main() {
   assert.equal(verifySlhDsaSha2_128s("not-hex", "", emptySig), false, "Malformed pk hex must return false");
   assert.equal(verifySlhDsaSha2_128s(pureKp.pkBytes, "zzz", emptySig), false, "Malformed msg hex must return false");
   assert.equal(verifySlhDsaSha2_128s(pureKp.pkBytes, "", "deadbeef"), false, "Short/bad sig hex must return false");
+
+  // Byte arrays from another realm must give the same result as local ones.
+  const foreignBytes = (bytes) => vm.runInNewContext("Uint8Array.from(b)", { b: bytes });
+  const foreignKp = Object.fromEntries(
+    Object.entries(pureKp).map(([k, v]) => [k, v instanceof Uint8Array ? foreignBytes(v) : v])
+  );
+  const realmMsg = Uint8Array.of(1, 2, 3);
+  const realmSig = signSlhDsaSha2_128s(pureKp, realmMsg, { deterministic: true });
+  assert.deepEqual(keygenSlhDsaSha2_128s(foreignBytes(pureKp.seed48)), pureKp);
+  assert.deepEqual(signSlhDsaSha2_128s(foreignBytes(pureKp.seed48), realmMsg, { deterministic: true }), realmSig);
+  assert.deepEqual(signSlhDsaSha2_128s(foreignKp, foreignBytes(realmMsg), { optRand: foreignBytes(pureKp.pkSeed) }), realmSig);
+  assert.equal(verifySlhDsaSha2_128s(foreignBytes(pureKp.pkBytes), foreignBytes(realmMsg), foreignBytes(realmSig)), true);
+  assert.equal(verifySlhDsaSha2_128s(foreignBytes(hybPrimKp.pkBytes), foreignBytes(realmMsg), foreignBytes(realmSig)), false);
+  slhDsaWalletModule.assertValidSigmaConstantBytes(foreignBytes([0x04, 0x02]), "R4");
 
   let verifiedSpendVectors = 0;
   let verifiedSigCases = 0;
@@ -1692,6 +1707,81 @@ function main() {
   const highFeeVer = verifyStatelessSlhDsaTx({ signedTx: highFeeTx.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
   assert.equal(highFeeVer.ok, true, highFeeVer.reason);
   assert.ok(highFeeVer.warnings.some((w) => /high miner fee/i.test(w)), "verifier must warn on high miner fee");
+  // externalInputs boundary negatives
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts, externalInputs: [extBox] }),
+    /externalInputs requires allowExternalFunding: true/
+  );
+  for (const badValue of [12 * ERG + 1, 12 * ERG - 1]) {
+    assert.throws(
+      () => buildStatelessSlhDsaPureSpendTx({
+        ...fundArgs,
+        outputs: [{ value: badValue, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut],
+        allowExternalFunding: true,
+        externalInputs: [extBox],
+      }),
+      /ERG conservation mismatch with externalInputs/
+    );
+  }
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: overOuts, allowExternalFunding: true, externalInputs: [extBox, extBox] }),
+    /duplicate input boxId/
+  );
+  // verifier boundary negatives
+  const stubAfterExt = makeBox(8 * ERG, pureStubHex, H - 8, "js_pure_after_ext");
+  mustFail(
+    verifyStatelessSlhDsaTx({
+      signedTx: {
+        ...extBuilt.tx,
+        inputs: [
+          ...extBuilt.tx.inputs,
+          { boxId: stubAfterExt.boxId, spendingProof: { proofBytes: "", extension: { 0: "0202", 7: extBuilt.tx.inputs[0].spendingProof.extension["7"] } } },
+        ],
+      },
+      inputBoxes: [jsPure0, extBox, stubAfterExt],
+      height: H,
+      vaultKind: "pure",
+    }),
+    /vault inputs must be contiguous from index 0/,
+    "vault stub input after an external input"
+  );
+  mustFail(
+    verifyStatelessSlhDsaTx({
+      signedTx: { ...pureBatch.tx, inputs: pureBatch.tx.inputs.map((inp, i) => (i === 1 ? { ...inp, spendingProof: { ...inp.spendingProof, proofBytes: "aa" } } : inp)) },
+      inputBoxes: [jsMt0, jsMt1, jsMt2],
+      height: H,
+      vaultKind: "pure",
+    }),
+    /Mode 2 delegated vault input signedTx\.inputs\[1\] requires empty proofBytes/,
+    "stray proofBytes on Mode 2 follower"
+  );
+  mustFail(
+    verifyStatelessSlhDsaTx({
+      signedTx: { ...pureRefresh.tx, inputs: [{ ...pureRefresh.tx.inputs[0], spendingProof: { ...pureRefresh.tx.inputs[0].spendingProof, proofBytes: "aa" } }] },
+      inputBoxes: [jsOld],
+      height: H,
+      vaultKind: "pure",
+    }),
+    /Mode 3 rent refresh requires empty proofBytes/,
+    "stray proofBytes on Mode 3"
+  );
+  mustFail(
+    verifyStatelessSlhDsaTx({
+      signedTx: {
+        ...spacedRegTx.tx,
+        outputs: [
+          { value: 1, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} },
+          { value: 10 * ERG - 2_000_001, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} },
+          feeOut,
+        ],
+      },
+      inputBoxes: [jsPure0],
+      height: H,
+      vaultKind: "pure",
+    }),
+    /below consensus minValuePerByte dust floor/,
+    "dust output"
+  );
   guardCount += 1;
 
   // G33: Vault stub boxes MUST NOT be passed in externalInputs (would omit Mode 2 delegation and var 7 AST)

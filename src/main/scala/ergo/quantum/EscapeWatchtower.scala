@@ -247,12 +247,11 @@ object EscapeWatchtower {
               "Rescue keystore identity mismatch")
             // Persist retry sidecar atomically under the keystore lock before the leaf reservation is committed.
             if (!java.nio.file.Files.exists(sidecarPath)) {
-              // Open the ledger first: a wrong passphrase or a leaf reserved for another digest must not leave a sidecar.
-              require(EncryptedXmssKeystore.signedLeaves(env, passphrase).get(leafIndex).forall(_ == digHex),
-                "Leaf already reserved for another digest")
+              // Open the ledger first: a wrong passphrase or an unavailable leaf must not leave a sidecar.
+              EncryptedXmssKeystore.requireLeafAvailable(EncryptedXmssKeystore.signedLeaves(env, passphrase), leafIndex, digHex)
               EncryptedXmssKeystore.writeAtomic(sidecarPath, sidecarJson)
             } else require(expectedOutputsDigestOpt.isDefined, "Rescue retry sidecar appeared concurrently; retry")
-          }).get
+          }, retireRemaining = true).get
 
         val ext = ContextExtension(
           Map(

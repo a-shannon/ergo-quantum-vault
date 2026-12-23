@@ -55,6 +55,9 @@ for (const hex of ["0e01", "0e0000"]) assert.throws(() => kit.Sigma.decodeByteAr
 for (const hex of ["110280", "110001"]) assert.throws(() => kit.Sigma.decodeLongArray(hex));
 assert.throws(() => kit.Sigma.decodeGroupElementArray("130100"));
 assert.equal(kit.Sigma.decodeByteArray(kit.Sigma.encodeByteArray("ab")), "ab");
+const foreignBytes = vm.runInNewContext("Uint8Array.of(0xab, 0xcd)");
+assert.equal(kit.Sigma.encodeByteArray(foreignBytes), kit.Sigma.encodeByteArray("abcd"));
+assert.equal(kit.Sigma.encodeByteArrayColl([foreignBytes]), kit.Sigma.encodeByteArrayColl(["abcd"]));
 assert.throws(() => kit.fromHex("0z"));
 const box = { value: 1000000, ergoTreeHex: "00", creationHeight: 1 };
 for (const invalid of [{ value: 999999 }, { additionalRegisters: { R5: "0400" } },
@@ -173,6 +176,9 @@ assert.equal(ui.importedVerifierAstHex, null);
 const template = sdk.deriveStubVault("STUB_HASH_L5_D4", fixture.vaultNftHex);
 assert.equal(sdk.verifyStubDescriptor(template).ok, true);
 assert.throws(() => sdk.verifyStubDescriptor({ ...template, vaultNftHex: "bb".repeat(32) }));
+for (const field of ["templateId", "vaultNftHex", "verifierAstHex", "verifierHashHex", "stubErgoTreeHex"]) {
+  assert.throws(() => sdk.verifyStubDescriptor({ ...template, [field]: [template[field]] }), new RegExp(`string: ${field}`));
+}
 const ks = await sdk.encryptKeystoreV1({ ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256" }, "fixture-passphrase");
 assert.equal(ks.kdf.iterations, 310000, "default browser keystore PBKDF2 iterations must match 310,000");
 await assert.rejects(
@@ -186,6 +192,40 @@ for (const badNet of ["devnet", "regtest", "invalid"]) {
 for (const kdf of [{ ...ks.kdf, iterations: 99999 }, { ...ks.kdf, iterations: 2000001 }, { ...ks.kdf, saltHex: "00" }])
   await assert.rejects(sdk.decryptKeystoreV1({ ...ks, kdf }, "fixture-passphrase"));
 await assert.rejects(sdk.decryptKeystoreV1({ ...ks, cipher: { ...ks.cipher, ivHex: "00" } }, "fixture-passphrase"));
+// Enough of IndexedDB for the reservations: writes reach `records` when the transaction completes.
+function fakeIndexedDb(records) {
+  const transaction = () => {
+    const writes = new Map();
+    let pending = 0;
+    let aborted = false;
+    const write = (value, key) => { writes.set(key, value); };
+    const get = (key) => {
+      const request = {};
+      pending += 1;
+      queueMicrotask(() => {
+        request.result = records.get(key);
+        request.onsuccess();
+        pending -= 1;
+        if (pending > 0 || aborted) return;
+        for (const [k, v] of writes) records.set(k, v);
+        tx.oncomplete();
+      });
+      return request;
+    };
+    const tx = {
+      objectStore: () => ({ get, add: write, put: write }),
+      abort: () => { aborted = true; queueMicrotask(() => tx.onabort()); },
+    };
+    return tx;
+  };
+  return {
+    open: () => {
+      const request = { result: { createObjectStore() {}, close() {}, transaction } };
+      queueMicrotask(() => { request.onupgradeneeded(); request.onsuccess(); });
+      return request;
+    },
+  };
+}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-reservations-"));
 process.env.ERGO_XMSS_RESERVATIONS = dir;
 try {
@@ -227,10 +267,37 @@ try {
   const merge = sdk.buildDepositMergeTx({ ...params, leafIndex: 2, extraTokens,
     depositInputs: [{ value: 1000000, boxIdHex: "bc".repeat(32) }] });
   assert.deepEqual(merge.tx.outputs[0].assets.slice(1), extraTokens);
-  const hybrid = sdk.buildAndSignHybridEscapeTx({ ...params, leafIndex: 3, isTerminal: true,
-    vaultErgoTreeHex: sdk.patchTemplateErgoTree(params.tierName === "L1-128" ? "HYBRID_L1_D4" : "HYBRID_L5_D4", params.vaultNftHex),
-    sendAmount: BigInt(params.inputValue) - BigInt(params.feeAmount), extraTokens });
+  // A terminal spend retires all the remaining leaves before it is signed (EIP-0055 Section 7).
+  const leafCount = 1 << params.treeDepth;
+  const closeAt = (leafIndex) => ({ ...params, leafIndex, isTerminal: true, extraTokens,
+    sendAmount: BigInt(params.inputValue) - BigInt(params.feeAmount) });
+  assert.equal(fs.readFileSync(hwmPath, "utf8"), "3");
+  const hybridClosing = { ...closeAt(3),
+    vaultErgoTreeHex: sdk.patchTemplateErgoTree(params.tierName === "L1-128" ? "HYBRID_L1_D4" : "HYBRID_L5_D4", params.vaultNftHex) };
+  const hybrid = sdk.buildAndSignHybridEscapeTx(hybridClosing);
   assert.deepEqual(hybrid.tx.outputs[0].assets, extraTokens);
+  assert.equal(fs.readFileSync(hwmPath, "utf8"), String(leafCount));
+  assert.deepEqual(sdk.buildAndSignHybridEscapeTx(hybridClosing).tx, hybrid.tx);
+  assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 4 }), /STOP-on-rollback/);
+  for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
+  const closed = sdk.buildAndSignHashVaultTx(closeAt(1));
+  assert.equal(fs.readFileSync(hwmPath, "utf8"), String(leafCount));
+  assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 2 }), /STOP-on-rollback/);
+  // The browser build keeps the same reservations in IndexedDB.
+  const records = new Map();
+  const browser = vm.createContext({ indexedDB: fakeIndexedDb(records), TextEncoder });
+  for (const name of ["ergo-pq-blake2b.js", "ergo-pq-tx-sdk.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(repoRoot, "docs", name), "utf8"), browser);
+  }
+  const browserHwm = () => [...records].filter(([key]) => key.startsWith("xmss-hwm-")).map(([, value]) => value);
+  const inBrowser = async (request) => JSON.stringify((await browser.ErgoPqTxSdk.buildAndSignHashVaultTx(request)).tx);
+  assert.equal(await inBrowser(params), JSON.stringify(built.tx));
+  assert.deepEqual(browserHwm(), [1]);
+  await assert.rejects(inBrowser({ ...params, height: params.height + 1 }), /reserved/);
+  assert.equal(await inBrowser(closeAt(1)), JSON.stringify(closed.tx));
+  assert.deepEqual(browserHwm(), [leafCount]);
+  assert.equal(await inBrowser(closeAt(1)), JSON.stringify(closed.tx));
+  await assert.rejects(inBrowser({ ...params, leafIndex: 2 }), /STOP-on-rollback/);
   assert.equal(built.merkleRootHex, fixture.merkleRootHex, "JS merkleRoot mismatch with Scala fixture!");
   if (outPath) fs.writeFileSync(outPath, JSON.stringify(built, null, 2), "utf8");
   console.log(`JS_TX_BUILT tier=${fixture.tierName} outsDigest=${built.outsDigestHex.slice(0, 16)}... outputs=${built.tx.outputs.length}`);

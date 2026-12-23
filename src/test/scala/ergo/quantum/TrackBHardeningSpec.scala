@@ -569,6 +569,23 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       assert(signedLeaves(loadEnvelope(path), pass).contains(0))
       assert(signAndPersistWithReuseGuard(path, pass, 0, nft.reverse).isFailure)
       assert(signAndPersistWithReuseGuard(path, pass, 0, nft).get._1.sigFlat.sameElements(first._1.sigFlat))
+
+      // A leaf below the highest reserved one is refused, and a terminal spend retires all remaining leaves.
+      val fresh = encryptSeed(nft, tier, 2, nft, 0, pass, 100000)._1
+      val (digestA, digestB) = (nft, nft.reverse)
+      def sign(from: KeystoreEnvelope, leaf: Int, digest: Array[Byte], terminal: Boolean = false) =
+        signWithReuseGuard(from, pass, leaf, digest, retireRemaining = terminal).map(_._2)
+      def ledger(of: KeystoreEnvelope) = signedLeaves(of, pass)
+      def refused(attempt: Try[KeystoreEnvelope]) = assert(attempt.failed.get.isInstanceOf[SecurityException])
+      val skipped = sign(fresh, 1, digestA).get
+      refused(sign(skipped, 0, digestB))
+      assert(ledger(sign(skipped, 2, digestB).get).keySet == Set(1, 2))
+      val closed = sign(skipped, 1, digestA, terminal = true).get
+      assert(ledger(closed) == Map(1 -> Base16.encode(digestA), 3 -> RetiredLeaf))
+      for (leaf <- 0 to 3; digest <- Seq(digestB, digestA) if leaf != 1 || digest == digestB) refused(sign(closed, leaf, digest))
+      assert(sign(closed, 1, digestA, terminal = true).get == closed)
+      assert(sign(closed, 3, new Array[Byte](32)).isFailure)
+      assert(ledger(sign(fresh, 3, digestA, terminal = true).get) == Map(3 -> Base16.encode(digestA)))
     } finally {
       Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
       Files.deleteIfExists(path)

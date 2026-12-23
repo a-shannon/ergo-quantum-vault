@@ -1883,7 +1883,10 @@ function extractVar7Hex(rec) {
  * `(vaultKind, network)`, and accepted only if `buildStubErgoTreeHex(blake2b256(ast)) === expectedStubHex`.
  */
 export function recoverAstFromChain(expectedStubHex, spentInputs, { vaultKind, network = "mainnet" } = {}) {
-  const stub = String(expectedStubHex || "").trim().toLowerCase();
+  if (typeof expectedStubHex !== "string") {
+    return { found: false, reason: "expectedStubHex must be a string" };
+  }
+  const stub = expectedStubHex.trim().toLowerCase();
   if (!STUB_ERGO_TREE_HEX_RE.test(stub)) {
     return { found: false, reason: "expectedStubHex is not a canonical 64 B verifierVarId=7 stub ErgoTree" };
   }
@@ -1970,42 +1973,26 @@ export function buildScheme101RecoveryCard(descriptor) {
       descriptor.schemeParams.templateId !== STATELESS_SLHDSA_HYBRID_TEMPLATE_ID) {
     throw new Error(`Recovery cards are defined only for Scheme 101 '${STATELESS_SLHDSA_HYBRID_TEMPLATE_ID}' descriptors`);
   }
-  if (descriptor.isStubWrapped !== true || descriptor.verifierVarId !== 7) {
-    throw new Error("Scheme 101 recovery card requires a stub-wrapped descriptor with verifierVarId = 7");
-  }
-  const network = descriptor.network;
-  if (network !== "mainnet" && network !== "testnet") throw new Error(`Invalid Ergo network: ${network}`);
-  const { account, index } = descriptor;
-  if (!Number.isInteger(account) || account < 0 || account >= HARDENED_BIT ||
-      !Number.isInteger(index) || index < 0 || index >= HARDENED_BIT) {
-    throw new Error("descriptor account/index must be integers in 0..2^31-1");
-  }
-  const classicalPkHex = String(descriptor.schemeParams.classicalPkHex || "").toLowerCase();
-  const escapePqPkHashHex = String(descriptor.schemeParams.escapePqPkHashHex || "").toLowerCase();
-  const primaryPqPkHex = String(descriptor.expectedPublicKeyHex || "").toLowerCase();
+  const schema = validateDescriptorSchemaV1(descriptor);
+  if (!schema.ok) throw new Error(`Invalid Scheme 101 descriptor: ${schema.reason}`);
+  const { network, account, index } = descriptor;
+  const classicalPkHex = descriptor.schemeParams.classicalPkHex.toLowerCase();
+  const escapePqPkHashHex = descriptor.schemeParams.escapePqPkHashHex.toLowerCase();
+  const primaryPqPkHex = descriptor.expectedPublicKeyHex.toLowerCase();
   const astHex = buildStatelessSlhDsaHybridAstHex(classicalPkHex, primaryPqPkHex, escapePqPkHashHex, network);
   const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(astHex, "astHex")));
   const stubErgoTreeHex = buildStubErgoTreeHex(verifierAstHashHex, 7);
-  if (typeof descriptor.verifierAstBytesHex !== "string" || descriptor.verifierAstBytesHex.toLowerCase() !== astHex) {
+  if (descriptor.verifierAstBytesHex.toLowerCase() !== astHex) {
     throw new Error("descriptor.verifierAstBytesHex does not match the AST rebuilt from its public parameters");
   }
-  if (String(descriptor.verifierAstHashHex || "").toLowerCase() !== verifierAstHashHex) {
+  if (descriptor.verifierAstHashHex.toLowerCase() !== verifierAstHashHex) {
     throw new Error("descriptor.verifierAstHashHex does not match blake2b256(rebuilt AST)");
   }
-  if (String(descriptor.expectedErgoTreeHashHex || "").toLowerCase() !== pq.toHex(pq.blake2b256(fromHexStrict(stubErgoTreeHex)))) {
+  if (descriptor.expectedErgoTreeHashHex.toLowerCase() !== pq.toHex(pq.blake2b256(fromHexStrict(stubErgoTreeHex)))) {
     throw new Error("descriptor.expectedErgoTreeHashHex does not match the rebuilt 64 B stub");
   }
   const classicalDerivationPath = descriptor.schemeParams.classicalDerivationPath ?? null;
-  if (classicalDerivationPath !== null && !isValidBip32Path(classicalDerivationPath)) {
-    throw new Error("descriptor classicalDerivationPath must be a bounded BIP-32 path or null");
-  }
   const classicalDerivationDialect = descriptor.schemeParams.classicalDerivationDialect ?? null;
-  if (
-    classicalDerivationDialect !== null &&
-    !CLASSICAL_ERGO_DIALECTS.includes(classicalDerivationDialect)
-  ) {
-    throw new Error(`descriptor classicalDerivationDialect must be null or one of ${CLASSICAL_ERGO_DIALECTS.join(", ")}`);
-  }
   return {
     format: RECOVERY_CARD_FORMAT_V1,
     network,
@@ -2070,13 +2057,19 @@ export function verifyScheme101RecoveryCard(card) {
     ) {
       return { ok: false, reason: `card classicalDerivationDialect must be null or one of ${CLASSICAL_ERGO_DIALECTS.join(", ")}` };
     }
+    if (!isHexOfLengths(card.verifierAstHashHex, [64])) {
+      return { ok: false, reason: "card verifierAstHashHex must be 64-char hex" };
+    }
+    if (!isHexOfLengths(card.stubErgoTreeHex, [128])) {
+      return { ok: false, reason: "card stubErgoTreeHex must be 128-char hex" };
+    }
     const astHex = buildStatelessSlhDsaHybridAstHex(card.classicalPkHex, card.primaryPqPkHex, card.escapePqPkHashHex, card.network);
     const verifierAstHashHex = pq.toHex(pq.blake2b256(fromHexStrict(astHex, "astHex")));
     const stubErgoTreeHex = buildStubErgoTreeHex(verifierAstHashHex, 7);
-    if (String(card.verifierAstHashHex || "").toLowerCase() !== verifierAstHashHex) {
+    if (card.verifierAstHashHex.toLowerCase() !== verifierAstHashHex) {
       return { ok: false, reason: "card verifierAstHashHex does not match the rebuilt AST" };
     }
-    if (String(card.stubErgoTreeHex || "").toLowerCase() !== stubErgoTreeHex) {
+    if (card.stubErgoTreeHex.toLowerCase() !== stubErgoTreeHex) {
       return { ok: false, reason: "card stubErgoTreeHex does not match the rebuilt stub" };
     }
     const p2sAddress = encodeP2SAddress(stubErgoTreeHex, card.network);

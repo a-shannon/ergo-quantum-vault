@@ -311,9 +311,12 @@
     if (!desc || desc.format !== "ergo-pq-stub-descriptor-v1") {
       throw new Error("Invalid descriptor format (expected ergo-pq-stub-descriptor-v1).");
     }
+    for (const field of ["templateId", "vaultNftHex", "verifierAstHex", "verifierHashHex", "stubErgoTreeHex"]) {
+      if (typeof desc[field] !== "string") throw new Error("Stub descriptor field must be a string: " + field);
+    }
     const trusted = deriveStubVault(desc.templateId, desc.vaultNftHex);
-    if (trusted.verifierAstHex !== String(desc.verifierAstHex).toLowerCase() ||
-        trusted.stubErgoTreeHex !== String(desc.stubErgoTreeHex).toLowerCase())
+    if (trusted.verifierAstHex !== desc.verifierAstHex.toLowerCase() ||
+        trusted.stubErgoTreeHex !== desc.stubErgoTreeHex.toLowerCase())
       throw new Error("Stub verifier AST or tree hash mismatch with compiled template");
     for (const field of ["templateVersion", "tierName", "treeDepth", "maxLeaves", "verifierVarId",
                          "verifierAstByteLength", "stubErgoTreeByteLength", "stubErgoTreeHashHex"]) {
@@ -321,11 +324,11 @@
     }
     const astBytes = pq.fromHex(desc.verifierAstHex);
     const actualHash = pq.toHex(pq.blake2b256(astBytes));
-    if (actualHash !== String(desc.verifierHashHex || "").toLowerCase()) {
+    if (actualHash !== desc.verifierHashHex.toLowerCase()) {
       throw new Error(`Stub verifier AST hash mismatch: computed ${actualHash} !== expected ${desc.verifierHashHex}`);
     }
     const expectedStub = replaceUniqueSentinel(STUB_WRAPPER_V7_HEX, SENTINEL_HASH_HEX, actualHash, "verifyStubDescriptor");
-    if (expectedStub !== String(desc.stubErgoTreeHex || "").toLowerCase()) {
+    if (expectedStub !== desc.stubErgoTreeHex.toLowerCase()) {
       throw new Error("Stub ErgoTree hex does not match derived 64 B hash-pinned wrapper.");
     }
     const mainnetP2s = encodeP2SAddress(expectedStub, "mainnet");
@@ -687,8 +690,11 @@
     }
   }
 
-  function withReservedLeaf(tree, index, digest, sign) {
+  // A terminal spend closes the vault: `retireRemaining` moves the durable high-water mark to the leaf count,
+  // so no later leaf of this tree can be signed.
+  function withReservedLeaf(tree, index, digest, retireRemaining, sign) {
     const pq = getPq();
+    const minNextHwm = retireRemaining ? tree.numLeaves : index + 1;
     const key = "xmss-" + pq.toHex(tree.layers[0][index]);
     const hwmKey = "xmss-hwm-" + pq.toHex(tree.root);
     const intent = pq.toHex(digest);
@@ -736,12 +742,12 @@
           fs.fsyncSync(fd);
         } finally { if (fd !== undefined) fs.closeSync(fd); }
       }
-      // Advance durable high-water mark to max(existingHwm, index + 1)
+      // Advance durable high-water mark to max(existingHwm, index + 1), or to the leaf count on a terminal spend
       let prevHwm = 0;
       if (fs.existsSync(hwmFile)) {
         prevHwm = parseStrictHwm(fs.readFileSync(hwmFile, "utf8"));
       }
-      const nextHwm = Math.max(prevHwm, index + 1);
+      const nextHwm = Math.max(prevHwm, minNextHwm);
       if (nextHwm > prevHwm || !fs.existsSync(hwmFile)) {
         const tmpHwm = hwmFile + ".tmp." + process.pid;
         let hfd;
@@ -771,11 +777,10 @@
         const leaves = tx.objectStore("leaves");
         const getLeaf = leaves.get(key);
         getLeaf.onsuccess = () => {
-          if (getLeaf.result !== undefined) {
-            if (getLeaf.result !== intent) {
-              abortReason = new Error("Leaf reserved for another digest");
-              tx.abort();
-            }
+          const retry = getLeaf.result !== undefined;
+          if (retry && getLeaf.result !== intent) {
+            abortReason = new Error("Leaf reserved for another digest");
+            tx.abort();
             return;
           }
           const getHwm = leaves.get(hwmKey);
@@ -786,13 +791,15 @@
               tx.abort();
               return;
             }
-            if (index < prevHwm) {
-              abortReason = new Error(`STOP-on-rollback: leafIndex ${index} is below durable high-water mark ${prevHwm}; refusing OTS key reuse`);
-              tx.abort();
-              return;
+            if (!retry) {
+              if (index < prevHwm) {
+                abortReason = new Error(`STOP-on-rollback: leafIndex ${index} is below durable high-water mark ${prevHwm}; refusing OTS key reuse`);
+                tx.abort();
+                return;
+              }
+              leaves.add(intent, key);
             }
-            leaves.add(intent, key);
-            leaves.put(Math.max(prevHwm, index + 1), hwmKey);
+            leaves.put(Math.max(prevHwm, minNextHwm), hwmKey);
           };
         };
         tx.onabort = () => { db.close(); reject(abortReason || tx.error || new Error("Leaf reserved for another digest")); };
@@ -871,7 +878,7 @@
     const verifierExtension = {};
     maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
     const outsDigest = computeOutputsDigest(outputs);
-    return withReservedLeaf(tree, leafIndex, outsDigest, () => {
+    return withReservedLeaf(tree, leafIndex, outsDigest, isTerminal, () => {
       const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
       const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
 
@@ -997,7 +1004,7 @@
     const verifierExtension = {};
     maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
     const outsDigest = computeOutputsDigest(outputs);
-    return withReservedLeaf(tree, leafIndex, outsDigest, () => {
+    return withReservedLeaf(tree, leafIndex, outsDigest, false, () => {
       const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
       const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
 
@@ -1289,7 +1296,7 @@
     const verifierExtension = {};
     maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
     const outsDigest = computeOutputsDigest(outputs);
-    return withReservedLeaf(tree, leafIndex, outsDigest, () => {
+    return withReservedLeaf(tree, leafIndex, outsDigest, isTerminal, () => {
       const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
       const rAndSig = concatBytes(bundle.randomizerR, bundle.sigFlat);
 

@@ -1304,6 +1304,25 @@ async function main() {
   expectFail(verifyScheme101RecoveryCard({ ...card, p2sAddress: encodeP2SAddress(stubLegacy, "mainnet") }), "recovery card with substituted address");
   expectFail(verifyScheme101RecoveryCard({ ...card, primaryPqPkHex: hotPrimary2.publicKeyHex }), "recovery card with substituted primary PQ key");
   expectFail(verifyScheme101RecoveryCard({ ...card, format: "ergo-pq-recovery-card/v0" }), "recovery card with unknown format");
+  // A one-element JSON array converts to the same text as its string, but it is not a valid field.
+  for (const field of ["verifierAstHashHex", "stubErgoTreeHex"]) {
+    const result = verifyScheme101RecoveryCard({ ...card, [field]: [card[field]] });
+    assert.equal(result.ok, false, `recovery card accepted an array as ${field}`);
+    assert.match(result.reason, new RegExp(`card ${field} must be`));
+  }
+  for (const field of ["expectedPublicKeyHex", "verifierAstHashHex", "expectedErgoTreeHashHex"]) {
+    assert.throws(() => buildScheme101RecoveryCard({ ...descPre1627, [field]: [descPre1627[field]] }), new RegExp(field));
+  }
+  for (const field of ["classicalPkHex", "escapePqPkHashHex"]) {
+    const schemeParams = { ...descPre1627.schemeParams, [field]: [descPre1627.schemeParams[field]] };
+    assert.throws(() => buildScheme101RecoveryCard({ ...descPre1627, schemeParams }), new RegExp(field));
+  }
+  assert.throws(() => buildScheme101RecoveryCard({ ...descPre1627, stateful: "no" }), /stateful/);
+  assert.throws(() => buildScheme101RecoveryCard({ ...descPre1627, unknownExtraKey: 1 }), /unknownExtraKey/);
+  assert.equal(
+    recoverAstFromChain([hybStub], upCase.tx.inputs, { vaultKind: "hybrid" }).reason,
+    "expectedStubHex must be a string"
+  );
   const nonCanonical = fromHexStrict(descPre1627.verifierAstBytesHex);
   nonCanonical[0] ^= 0x01;
   expectThrows(() => parseStatelessSlhDsaVerifierAst(nonCanonical, { vaultKind: "hybrid" }), "non-canonical template byte");
@@ -1326,6 +1345,20 @@ async function main() {
   assert.equal(validateDescriptorSchemaV1(s2UndefinedParams).ok, true);
   assert.equal(verifyDescriptorImportV1(s2UndefinedParams, { expectedNetwork: "mainnet", seed64: seed1 }).authenticated, true);
   expectFail(validateDescriptorSchemaV1({ ...validPure, schemeParams: { templateId: STATELESS_SLHDSA_PURE_TEMPLATE_ID, extra: 1 } }), "stub Scheme 2 unknown schemeParams key");
+  for (const [contradictoryParams, contradictoryReason] of [
+    [{ vaultType: "stateless-slhdsa-hybrid-escape" }, /requires schemeParams\.vaultType/],
+    [{ templateId: "ergo-slhdsa-hybrid-v1" }, /requires schemeParams\.templateId/],
+  ]) {
+    const contradictoryRes = validateDescriptorSchemaV1({ ...validPure, schemeParams: contradictoryParams });
+    assert.equal(contradictoryRes.ok, false, "stub Scheme 2 contradictory schemeParams value must be rejected");
+    assert.match(contradictoryRes.reason, contradictoryReason);
+  }
+  const s3OverCapacityRes = validateDescriptorSchemaV1({ ...s3Desc, highWaterLeafIndex: 9 });
+  assert.equal(s3OverCapacityRes.ok, false, "Scheme 3 highWaterLeafIndex 9 must be rejected");
+  assert.match(s3OverCapacityRes.reason, /8-leaf schedule capacity/);
+  const statelessHighWaterRes = validateDescriptorSchemaV1({ ...s2Desc, schemeId: 102, schemeParams: { note: "x" }, highWaterLeafIndex: 0 });
+  assert.equal(statelessHighWaterRes.ok, false, "stateless descriptor with highWaterLeafIndex 0 must be rejected");
+  assert.match(statelessHighWaterRes.reason, /Stateless descriptor must have highWaterLeafIndex=null/);
 
   // 11b. Reject secret fields (top-level & nested) and unknown top-level keys in descriptors and recovery cards
   for (const [k, v] of [
@@ -1344,6 +1377,20 @@ async function main() {
     validateDescriptorSchemaV1({ ...validHyb, schemeParams: { ...validHyb.schemeParams, skSeedHex: "11".repeat(16) } }),
     "descriptor rejects nested schemeParams.skSeedHex"
   );
+  assert.equal(validateDescriptorSchemaV1({ ...validHyb, schemeParams: { ...validHyb.schemeParams, notes: [{ label: "x" }] } }).ok, true);
+  for (const secretName of [
+    "bip39SeedHex", "seed64", "seed64Hex", "coldSeed64", "coldSeed64Hex", "mnemonic", "passphrase", "leafHex", "leafHexes",
+    "leaf", "secretHex", "vaultSeedHex", "seed48Hex", "skSeedHex", "skPrfHex", "privateKeyHex", "xprv", "masterSeedHex",
+  ]) {
+    for (const nestedParams of [
+      { ...validHyb.schemeParams, [secretName]: "aa" },
+      { ...validHyb.schemeParams, notes: [{ [secretName.toUpperCase()]: "aa" }] },
+    ]) {
+      const nestedSecretRes = validateDescriptorSchemaV1({ ...validHyb, schemeParams: nestedParams });
+      assert.equal(nestedSecretRes.ok, false, `descriptor must reject nested secret field ${secretName}`);
+      assert.match(nestedSecretRes.reason, /secret or unsafe field/);
+    }
+  }
   expectThrows(
     () => buildScheme101RecoveryCard({ ...descPre1627, mnemonic: set1.mnemonic }),
     "buildScheme101RecoveryCard rejects secret field"
@@ -1354,9 +1401,11 @@ async function main() {
   const pay2shVar1 = pay2shVar126.replace("e4e37e0e", "e4e3010e").replace(/d4087e$/, "d40801");
   for (const p2shTree of [pay2shVar126, pay2shVar1]) {
     const p2shHash = pq.toHex(pq.blake2b256(fromHexStrict(p2shTree)));
-    expectFail(verifyDescriptorImportV1({ ...s1Desc, expectedErgoTreeHashHex: p2shHash }, { expectedErgoTreeHex: p2shTree, seed64: seed1 }), "Pay2SH rejected for Scheme 1");
-    expectFail(verifyDescriptorImportV1({ ...s2Desc, expectedErgoTreeHashHex: p2shHash }, { expectedErgoTreeHex: p2shTree, seed64: seed1 }), "Pay2SH rejected for Scheme 2");
-    expectFail(verifyDescriptorImportV1({ ...s3Desc, expectedErgoTreeHashHex: p2shHash }, { expectedErgoTreeHex: p2shTree, seed64: seed1 }), "Pay2SH rejected for Scheme 3");
+    for (const [p2shDesc, p2shLabel] of [[s1Desc, "Pay2SH rejected for Scheme 1"], [s2Desc, "Pay2SH rejected for Scheme 2"], [s3Desc, "Pay2SH rejected for Scheme 3"]]) {
+      const p2shRes = verifyDescriptorImportV1({ ...p2shDesc, expectedErgoTreeHashHex: p2shHash }, { expectedErgoTreeHex: p2shTree, seed64: seed1 });
+      expectFail(p2shRes, p2shLabel);
+      assert.match(p2shRes.reason, /192-bit Pay2SHAddress/);
+    }
     expectFail(
       verifyDescriptorImportV1(
         { ...s2Desc, schemeId: 102, schemeParams: { note: "x" }, expectedErgoTreeHashHex: p2shHash },
@@ -1365,6 +1414,12 @@ async function main() {
       "Pay2SH rejected for Scheme 102"
     );
   }
+  const inlineHashMismatchRes = verifyDescriptorImportV1(
+    { ...s2Desc, schemeId: 102, schemeParams: { note: "x" }, expectedErgoTreeHashHex: "00".repeat(32) },
+    { expectedErgoTreeHex: dummyInlineTreeHex }
+  );
+  assert.equal(inlineHashMismatchRes.ok, false, "inline tree whose hash differs from expectedErgoTreeHashHex must be rejected");
+  assert.match(inlineHashMismatchRes.reason, /Wallet-derived ErgoTree hash/);
   const unrelatedP2pk = "0008cd" + generatorG;
   const unrelatedP2pkHash = pq.toHex(pq.blake2b256(fromHexStrict(unrelatedP2pk)));
   expectFail(verifyDescriptorImportV1({ ...s1Desc, expectedErgoTreeHashHex: unrelatedP2pkHash }, { expectedErgoTreeHex: unrelatedP2pk, seed64: seed1 }), "Scheme 1 inline rejects tree without commitment");
@@ -1386,6 +1441,22 @@ async function main() {
     schemeParams: { templateId: "ergo-slhdsa-native-v1" },
   };
   expectFail(verifyDescriptorImportV1(s102NativeStub, { expectedVerifierAstHashHex: validPure.verifierAstHashHex }), "stub Scheme 102 pre-activation native label refused");
+  assert.equal(
+    verifyDescriptorImportV1({ ...validPure, schemeId: 102, schemeParams: { vaultType: "other" } }, { expectedVerifierAstHashHex: validPure.verifierAstHashHex }).ok,
+    true
+  );
+  for (const nativeParams of [
+    { vaultType: "stateless-slhdsa-native" },
+    { vaultType: "Stateless-SLHDSA-Native" },
+    { templateId: "Ergo-SLHDSA-Native-V1" },
+  ]) {
+    const nativeLabelRes = verifyDescriptorImportV1(
+      { ...validPure, schemeId: 102, schemeParams: nativeParams },
+      { expectedVerifierAstHashHex: validPure.verifierAstHashHex }
+    );
+    assert.equal(nativeLabelRes.ok, false, `native label ${JSON.stringify(nativeParams)} must be refused pre-activation`);
+    assert.match(nativeLabelRes.reason, /pre-activation Layer 2 native/);
+  }
 
   // 11f. Scheme 1 optional schemeParams validation (flagNftId & backstopHeight)
   assert.equal(validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { flagNftId: "ab".repeat(32), backstopHeight: 2000000 } }).ok, true);
@@ -1500,6 +1571,17 @@ async function main() {
   assert.equal(pq.toHex(pq.blake2b256(foreignBytes(localAst))), pq.toHex(pq.blake2b256(localAst)));
   assert.deepEqual(parseStatelessSlhDsaVerifierAst(foreignBytes(localAst), { vaultKind: "pure" }), parseStatelessSlhDsaVerifierAst(localAst, { vaultKind: "pure" }));
   assert.equal(verifyDescriptorImportV1(s1Desc, { expectedErgoTreeHex: s1InlineTreeHex, seed64: foreignBytes(seed1) }).seedVerified, true);
+  const hdLeaf = browserHd.deriveLeaf(seed1, 0, 2, 0, 0);
+  const hdSeed48 = browserHd.expand(hdLeaf, "slh-dsa-sha2-128s", 48);
+  assert.deepEqual(browserHd.deriveScheme2SlhDsaAddressAt(foreignBytes(seed1), 0), browserHd.deriveScheme2SlhDsaAddressAt(seed1, 0));
+  assert.deepEqual(browserHd.expand(foreignBytes(hdLeaf), "slh-dsa-sha2-128s", 48), hdSeed48);
+  assert.deepEqual(
+    browserHd.deriveSlhDsaSha2_128sPkFromSeed48(foreignBytes(hdSeed48)),
+    browserHd.deriveSlhDsaSha2_128sPkFromSeed48(hdSeed48)
+  );
+  for (const notBytes of [new Uint8ClampedArray(64), new Uint8Array(63), Array(64).fill(0)]) {
+    assert.throws(() => browserHd.deriveRoot(notBytes), /64-byte/);
+  }
   // Negative guards: Scheme 1 capacity & schemeParams allowlist/validation, 192-bit Pay2SH encodings, nibble-shifted key.
   expectFail(validateDescriptorSchemaV1({ ...s1Desc, highWaterLeafIndex: 2 }), "Scheme 1 highWaterLeafIndex > 1 rejected");
   expectFail(validateDescriptorSchemaV1({ ...s1Desc, schemeParams: { flagNftID: "ab".repeat(32) } }), "Scheme 1 unknown schemeParams key typo rejected");
@@ -1519,6 +1601,17 @@ async function main() {
     );
     expectFail(p2shVarResult, "size-bit / non-v0 / segregated 192-bit Pay2SH rejected");
     assert.match(p2shVarResult.reason, /192-bit Pay2SHAddress/);
+  }
+  for (const p2shSeg1Tree of [
+    `10010e18${"aa".repeat(24)}ea02d193b4cbe4e37e0e040004307300d4087e`,
+    `1b21010e18${"bb".repeat(24)}ea02d193b4cbe4e37e0e040004307300d4087e`,
+  ]) {
+    const p2shSeg1Result = verifyDescriptorImportV1(
+      { ...s2Desc, schemeId: 102, schemeParams: { note: "x" }, expectedErgoTreeHashHex: pq.toHex(pq.blake2b256(fromHexStrict(p2shSeg1Tree))) },
+      { expectedErgoTreeHex: p2shSeg1Tree }
+    );
+    assert.equal(p2shSeg1Result.ok, false, "1-constant segregated 192-bit Pay2SH must be rejected");
+    assert.match(p2shSeg1Result.reason, /192-bit Pay2SHAddress/);
   }
   const nibbleShiftedTree = "00080e20f" + s2Desc.expectedPublicKeyHex + "0";
   const nibbleShiftedHash = pq.toHex(pq.blake2b256(fromHexStrict(nibbleShiftedTree)));

@@ -472,17 +472,17 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
     }.drop(3).next().value
 
     /** The rescue of an armed vault of this value at `height`, and whether it left the keystore and its folder unchanged */
-    def rescue(value: Long, fee: Long, created: Int = height): (Try[EscapeWatchtower.WatchtowerVerdict], Boolean) = {
+    def rescue(value: Long, fee: Long, created: Int = height, script: ErgoTree = tree): (Try[EscapeWatchtower.WatchtowerVerdict], Boolean) = {
       val dir = Files.createTempDirectory(Paths.get("target"), "rescue-limits-")
       val path = dir.resolve("keystore.json")
       def files = dir.toFile.list().toSet - "keystore.json.lock"
       try {
         EncryptedXmssKeystore.saveEnvelope(path, env)
         val before = files
-        val box = new ErgoBox(value, tree, tokens, Map(R4 -> GroupElementConstant(pk), R5 -> IntConstant(1), R6 -> IntConstant(0),
+        val box = new ErgoBox(value, script, tokens, Map(R4 -> GroupElementConstant(pk), R5 -> IntConstant(1), R6 -> IntConstant(0),
           R7 -> ByteArrayConstant(owner.root), R8 -> IntConstant(height + 720), R9 -> ByteArrayConstant(nft)), DummyTxId, 0, created)
         assert(box.bytes.length <= ErgoBox.MaxBoxSize)
-        val config = EscapeWatchtower.TrustedVault(Base16.encode(Blake2b256.hash(tree.bytes)), Base16.encode(nft), Base16.encode(owner.root), shell, fee)
+        val config = EscapeWatchtower.TrustedVault(Base16.encode(Blake2b256.hash(script.bytes)), Base16.encode(nft), Base16.encode(owner.root), shell, fee)
         val verdict = EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, pass, config)
         (verdict, files == before && EncryptedXmssKeystore.loadEnvelope(path) == env)
       } finally {
@@ -495,8 +495,8 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       assert(!unchanged)
       verdict.get.asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued].signedEscapeTx.outputCandidates
     }
-    def assertRefused(message: String, value: Long, fee: Long, created: Int = height): Unit = {
-      val (verdict, unchanged) = rescue(value, fee, created)
+    def assertRefused(message: String, value: Long, fee: Long, created: Int = height, script: ErgoTree = tree): Unit = {
+      val (verdict, unchanged) = rescue(value, fee, created, script)
       assert(verdict.failed.get.getMessage.contains(message) && unchanged)
     }
 
@@ -509,6 +509,7 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
     assertRefused("Rescue output 0", leastShelter + leastFee - 1, leastFee)
     assertRefused("Rescue output 1", OneErg, leastFee - 1)
     assertRefused("creation height", OneErg, 1000000L, created = height + 1)
+    assertRefused("is a stub", OneErg, 1000000L, script = StatelessSlhDsaVaults.buildStubTreeForAst(tree.bytes)._1)
   }
 
   test("Depth-16 deployed state boxes remain below 4096 serialized bytes at every WOTS tier") {

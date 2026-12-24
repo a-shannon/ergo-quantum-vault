@@ -29,6 +29,7 @@ import {
   classicalDerivationPathFor,
   deriveClassicalErgoPublicKeyHex,
   deriveHardenedChild,
+  deriveHardenedPath,
   deriveLeaf,
   deriveRoot,
   deriveScheme100VaultSeed,
@@ -37,6 +38,7 @@ import {
   deriveScheme1FlagVault,
   deriveScheme2SlhDsaSha2_128s,
   deriveScheme3Schedule,
+  deriveSlhDsaSha2_128sPkFromSeed48,
   encodeP2SAddress,
   expand,
   fromHexStrict,
@@ -207,6 +209,11 @@ async function main() {
     assert.equal(r.displayAddressAllowed, false);
     assert.equal(r.p2sAddress, stubDerived.mainnetP2s);
   }
+  // only a plain object with keys of its own is evidence
+  const unsafeEvidence = JSON.parse(`{"__proto__":{},${JSON.stringify(singletonEvidence).slice(1)}`);
+  for (const evidence of [undefined, null, [], "yes", Object.create(singletonEvidence), Object.assign([], singletonEvidence), unsafeEvidence]) {
+    assert.equal(receive(evidence).displayAddressAllowed, false);
+  }
   const selfAttestedDesc = verifyDescriptorImportV1(
     { ...stubDesc, singletonEvidence },
     { expectedVerifierAstBytesHex: stubDerived.verifierAstHex }
@@ -351,8 +358,9 @@ async function main() {
 
   // 7. Section 5 NEGATIVE fail-closed tests (counted programmatically)
   let negativeCases = 0;
-  function expectFail(result, label) {
+  function expectFail(result, label, reason) {
     assert.equal(result.ok, false, `Expected failure for: ${label}`);
+    if (reason) assert.match(result.reason, reason, label);
     negativeCases += 1;
   }
   function expectThrows(fn, label) {
@@ -379,13 +387,18 @@ async function main() {
     "mismatched expectedVerifierAstHashHex"
   );
 
-  // 7e. Wrong seed64 MUST fail for Schemes 1, 2, 3, and 100
+  // 7e. Wrong seed64 MUST fail for Schemes 1, 2, 3, and 100 where nothing else is wrong
   const wrongSeed = Buffer.from(seed1);
   wrongSeed[0] ^= 0x01;
-  expectFail(verifyDescriptorImportV1(s1Desc, { expectedErgoTreeHashHex: dummyInlineHashHex, seed64: wrongSeed }), "wrong seed s1");
-  expectFail(verifyDescriptorImportV1(s2Desc, { expectedErgoTreeHex: dummyInlineTreeHex, seed64: wrongSeed }), "wrong seed s2");
-  expectFail(verifyDescriptorImportV1(s3Desc, { expectedErgoTreeHashHex: dummyInlineHashHex, seed64: wrongSeed }), "wrong seed s3");
-  expectFail(verifyDescriptorImportV1(stubDesc, { seed64: wrongSeed }), "wrong seed s100");
+  for (const [descriptor, options, reason] of [
+    [s1Desc, { expectedErgoTreeHex: s1InlineTreeHex }, /^Scheme 1 expectedCommitmentHex does not match derived/],
+    [s2Desc, { expectedErgoTreeHex: s2InlineTreeHex }, /^Scheme 2 expectedPublicKeyHex does not match derived/],
+    [s3Desc, { expectedErgoTreeHex: s3InlineTreeHex }, /^Scheme 3 expectedMerkleRootHex does not match derived/],
+    [stubDesc, {}, /^Scheme 100 expectedMerkleRootHex does not match derived/],
+  ]) {
+    assert.equal(verifyDescriptorImportV1(descriptor, { ...options, seed64: seed1 }).ok, true);
+    expectFail(verifyDescriptorImportV1(descriptor, { ...options, seed64: wrongSeed }), `wrong seed s${descriptor.schemeId}`, reason);
+  }
 
   // 7f. Hostile Scheme 100 treeDepth > maxTreeDepth or out-of-range maxTreeDepth MUST fail closed without throwing
   const hugeDepthDesc = {
@@ -402,6 +415,12 @@ async function main() {
   expectFail(verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex: -1 }, {}), "negative highWater");
   expectFail(verifyDescriptorImportV1({ ...stubDesc, highWaterLeafIndex: 999999 }, {}), "overflow highWater");
   expectFail(verifyDescriptorImportV1({ ...s2Desc, highWaterLeafIndex: 0 }, { expectedErgoTreeHex: dummyInlineTreeHex }), "import stateless non-null highWater");
+  const xmssDesc = (treeDepth, highWaterLeafIndex) => ({ ...stubDesc, highWaterLeafIndex, schemeParams: { ...stubDesc.schemeParams, treeDepth } });
+  for (const [treeDepth, leafCount] of [[1, 2], [4, 16], [16, 65536]]) {
+    assert.equal(validateDescriptorSchemaV1(xmssDesc(treeDepth, leafCount)).ok, true); // every leaf is used
+    expectFail(validateDescriptorSchemaV1(xmssDesc(treeDepth, leafCount + 1)), `s100 highWater above ${leafCount} leaves`, /exceeds leaf capacity/);
+  }
+  for (const treeDepth of [0, 17]) expectFail(validateDescriptorSchemaV1(xmssDesc(treeDepth, 0)), `s100 depth ${treeDepth}`, /treeDepth in 1\.\.16/);
 
   // 7h. Option bypasses, unknown options, non-plain objects, prototype keys, and invalid network MUST fail closed
   expectFail(verifyDescriptorImportV1(stubDesc, { expectedErgoTreeHashHex: "ff".repeat(32) }), "bad expectedErgoTreeHashHex");
@@ -1403,6 +1422,11 @@ async function main() {
     "descriptor rejects nested schemeParams.skSeedHex"
   );
   assert.equal(validateDescriptorSchemaV1({ ...validHyb, schemeParams: { ...validHyb.schemeParams, notes: [{ label: "x" }] } }).ok, true);
+  // The search goes 12 levels deep and refuses what is nested deeper.
+  const nested = (levels) => (levels === 0 ? "x" : { a: nested(levels - 1) });
+  const nestedDesc = (levels) => ({ ...s2Desc, schemeId: 102, schemeParams: nested(levels) });
+  assert.equal(validateDescriptorSchemaV1(nestedDesc(11)).ok, true);
+  expectFail(validateDescriptorSchemaV1(nestedDesc(12)), "descriptor nested too deep to search", /'__max_depth_exceeded__'/);
   for (const secretName of [
     "bip39SeedHex", "seed64", "seed64Hex", "coldSeed64", "coldSeed64Hex", "mnemonic", "passphrase", "leafHex", "leafHexes",
     "leaf", "secretHex", "vaultSeedHex", "seed48Hex", "skSeedHex", "skPrfHex", "privateKeyHex", "xprv", "masterSeedHex",
@@ -1473,7 +1497,9 @@ async function main() {
   for (const nativeParams of [
     { vaultType: "stateless-slhdsa-native" },
     { vaultType: "Stateless-SLHDSA-Native" },
+    { vaultType: " stateless-slhdsa-native" },
     { templateId: "Ergo-SLHDSA-Native-V1" },
+    { templateId: "ergo-slhdsa-native-v1  " },
   ]) {
     const nativeLabelRes = verifyDescriptorImportV1(
       { ...validPure, schemeId: 102, schemeParams: nativeParams },
@@ -1644,6 +1670,345 @@ async function main() {
     verifyDescriptorImportV1({ ...s2Desc, expectedErgoTreeHashHex: nibbleShiftedHash }, { expectedErgoTreeHex: nibbleShiftedTree, seed64: seed1 }),
     "nibble-shifted inline Scheme 2 key rejected"
   );
+
+  // 12. Every refusal with its reason, for an input in which nothing else is wrong, and the last values which are accepted.
+  const maxIndex = 2 ** 31 - 1;
+  const notIndex = ["0", 1.5, -1, maxIndex + 1];
+  const digits = (count) => "ab".repeat(count / 2);
+  const offCurve = `02${"00".repeat(31)}05`;
+  const unsafe = JSON.parse('{"__proto__": {}}');
+  const notObject = [null, [], "x", 1, new Date(), unsafe];
+  const field = (name, ...values) => values.map((value) => ({ [name]: value }));
+  const param = (base, name, ...values) => values.map((value) => ({ schemeParams: { ...base.schemeParams, [name]: value } }));
+  const onlyKey = (name, value) => ({ expectedMerkleRootHex: null, expectedCommitmentHex: null, expectedPublicKeyHex: null, [name]: value });
+  const hashHex = (hex) => pq.toHex(pq.blake2b256(fromHexStrict(hex)));
+  const s102Desc = { ...s2Desc, schemeId: 102, schemeParams: { note: "x" } };
+  const s102Stub = { ...validPure, schemeId: 102, schemeParams: { note: "x" } };
+
+  // 12a. The fields of a descriptor
+  for (const d of notObject) expectFail(validateDescriptorSchemaV1(d), "not a descriptor", /^Descriptor must be a plain JSON object without unsafe keys$/);
+  for (const [base, reason, ...changes] of [
+    [s2Desc, /^Detected legacy Scala CLI stateful XMSS/, { schema: "ergo-pq-vault-descriptor-v1" }],
+    [s2Desc, /^Unrecognized top-level descriptor field 'note'$/, { note: "x" }],
+    [s2Desc, /^Invalid format$/, { format: "ergo-pq-descriptor/v2" }],
+    [s2Desc, /^Invalid ruleVersion$/, { ruleVersion: "ergo-pq/v2" }],
+    [s2Desc, /^Invalid network$/, { network: "devnet" }],
+    [s102Desc, /^Invalid schemeId$/, ...field("schemeId", "102", 102.5, 0, 256)],
+    [s102Desc, /^Reserved or unassigned schemeId \(4\.\.99\) is not admitted$/, ...field("schemeId", 4, 99)],
+    [s2Desc, /^Account and index must be integers in 0 \.\. 2\^31 - 1$/, ...field("account", ...notIndex), ...field("index", ...notIndex)],
+    [s102Desc, /^stateful must be a boolean$/, { stateful: 0 }],
+    [s102Desc, /^isStubWrapped must be a boolean$/, { isStubWrapped: 0 }],
+    [s102Desc, /^vaultNftId must be null or 64-char hex$/, ...field("vaultNftId", undefined, digits(62))],
+    [s2Desc, /^expectedErgoTreeHashHex must be 64-char hex$/, { expectedErgoTreeHashHex: digits(62) }],
+    [s102Desc, /^Stateful descriptor requires integer highWaterLeafIndex/, ...notIndex.map((highWaterLeafIndex) => ({ stateful: true, highWaterLeafIndex }))],
+    [s102Desc, /^Stateless descriptor must have highWaterLeafIndex=null$/, { highWaterLeafIndex: 0 }],
+    [s2Desc, /^Exactly one key-material field must be non-null$/, { expectedPublicKeyHex: null }, ...field("expectedMerkleRootHex", digits(64)), ...field("expectedCommitmentHex", digits(64))],
+    [s2Desc, /^schemeParams must be a plain JSON object without unsafe keys or null$/, ...field("schemeParams", [], "x")],
+    [s102Desc, /^Experimental schemeId 100\.\.255 requires non-empty plain schemeParams$/, ...field("schemeParams", undefined, null, {})],
+    [s1Desc, /^Scheme 1 must have stateful=true$/, { stateful: false, highWaterLeafIndex: null }],
+    [s1Desc, /^Scheme 1 requires 64-hex expectedCommitmentHex$/, { expectedCommitmentHex: digits(62) }, onlyKey("expectedPublicKeyHex", digits(64))],
+    [s1Desc, /^Scheme 1 highWaterLeafIndex exceeds its single one-time key$/, { highWaterLeafIndex: 2 }],
+    [s1Desc, /^Scheme 1 schemeParams contains unrecognized key 'flagNftID'$/, ...param(s1Desc, "flagNftID", digits(64))],
+    [s1Desc, /^Scheme 1 schemeParams\.flagNftId must be/, ...param(s1Desc, "flagNftId", digits(62))],
+    [s1Desc, /^Scheme 1 schemeParams\.backstopHeight must be/, ...param(s1Desc, "backstopHeight", "1", 1.5, 0, maxIndex + 1)],
+    [s1Desc, /^Scheme 1 schemeParams\.ownerKeyHex must be/, ...param(s1Desc, "ownerKeyHex", offCurve)],
+    [s1Desc, /^Scheme 1 schemeParams\.successorHashHex must be/, ...param(s1Desc, "successorHashHex", digits(62))],
+    [s2Desc, /^Scheme 2 requires 64-hex expectedPublicKeyHex$/, { expectedPublicKeyHex: digits(62) }, onlyKey("expectedCommitmentHex", digits(64))],
+    [s2Desc, /^Scheme 2 must have stateful=false$/, { stateful: true, highWaterLeafIndex: 0 }],
+    [s2Desc, /^Scheme 2 must have vaultNftId=null$/, { vaultNftId: digits(64) }],
+    [validPure, /^Stub-wrapped Scheme 2 schemeParams contains unrecognized key 'note'$/, ...param(validPure, "note", "x")],
+    [validPure, /^Stub-wrapped Scheme 2 requires schemeParams\.vaultType='stateless-slhdsa-pure'$/, ...param(validPure, "vaultType", "other")],
+    [validPure, /^Stub-wrapped Scheme 2 requires schemeParams\.templateId='ergo-slhdsa-pure-v1'$/, ...param(validPure, "templateId", "other")],
+    [validPure, /^Stub-wrapped Scheme 2 stateless template requires canonical verifierVarId=7$/, { verifierVarId: 8 }],
+    [s3Desc, /^Scheme 3 must have stateful=true$/, { stateful: false, highWaterLeafIndex: null }],
+    [s3Desc, /^Scheme 3 schedule descriptor requires index=0$/, { index: 1 }],
+    [s3Desc, /^Scheme 3 highWaterLeafIndex exceeds 8-leaf schedule capacity$/, { highWaterLeafIndex: 9 }],
+    [s3Desc, /^Scheme 3 requires 64-hex expectedMerkleRootHex$/, { expectedMerkleRootHex: digits(62) }, onlyKey("expectedPublicKeyHex", digits(64))],
+    [stubDesc, /^Scheme 100 must have stateful=true$/, { stateful: false, highWaterLeafIndex: null }],
+    [stubDesc, /^Scheme 100 requires non-null 64-hex vaultNftId$/, { vaultNftId: null }],
+    [stubDesc, /^Scheme 100 requires recognized string schemeParams\.vaultType$/, ...param(stubDesc, "vaultType", undefined, "other")],
+    [stubDesc, /^Scheme 100 requires string schemeParams\.tier in/, ...param(stubDesc, "tier", "L9-512", "constructor", ["L5-256"])],
+    [stubDesc, /^Scheme 100 L5-256 requires 64-hex expectedMerkleRootHex$/, { expectedMerkleRootHex: digits(48) }, onlyKey("expectedPublicKeyHex", digits(64))],
+    [stubDesc, /^Scheme 100 requires integer schemeParams\.treeDepth in 1\.\.16$/, ...param(stubDesc, "treeDepth", "4", 1.5, 0, 17)],
+    [stubDesc, /^Scheme 100 highWaterLeafIndex \(17\) exceeds leaf capacity/, { highWaterLeafIndex: 17 }],
+    [validHyb, /^Scheme 101 must have stateful=false$/, { stateful: true, highWaterLeafIndex: 0 }],
+    [validHyb, /^Scheme 101 must have vaultNftId=null$/, { vaultNftId: digits(64) }],
+    [validHyb, /^Scheme 101 requires isStubWrapped=true/, { isStubWrapped: false, verifierVarId: null, verifierAstBytesHex: null, verifierAstHashHex: null }],
+    [validHyb, /^Scheme 101 requires canonical verifierVarId=7$/, { verifierVarId: 8 }],
+    [validHyb, /^Scheme 101 requires 64-hex expectedPublicKeyHex$/, { expectedPublicKeyHex: digits(62) }, onlyKey("expectedCommitmentHex", digits(64))],
+    [validHyb, /^Scheme 101 requires schemeParams\.vaultType='stateless-slhdsa-hybrid-escape'$/, ...param(validHyb, "vaultType", "other")],
+    [validHyb, /^Scheme 101 requires schemeParams\.templateId='ergo-slhdsa-hybrid-v1'$/, ...param(validHyb, "templateId", "other")],
+    [validHyb, /^Scheme 101 requires valid on-curve 66-hex compressed secp256k1 schemeParams\.classicalPkHex$/, ...param(validHyb, "classicalPkHex", offCurve, undefined)],
+    [validHyb, /^Scheme 101 schemeParams\.classicalDerivationPath must be null or/, ...param(validHyb, "classicalDerivationPath", "m/00", ["m"], `m/${maxIndex + 1}`)],
+    [validHyb, /^Scheme 101 schemeParams\.classicalDerivationDialect must be one of/, ...param(validHyb, "classicalDerivationDialect", "other")],
+    [validHyb, /^Scheme 101 requires 64-hex schemeParams\.escapePqPkHashHex$/, ...param(validHyb, "escapePqPkHashHex", digits(62))],
+    [validHyb, /^Scheme 101 escapePqPkHashHex must not equal/, ...param(validHyb, "escapePqPkHashHex", primaryHashHex, primaryHashHex.toUpperCase())],
+    [validHyb, /^Scheme 101 requires schemeParams\.escapeKeyCustody='separate-cold-seed'$/, ...param(validHyb, "escapeKeyCustody", undefined, "same-seed")],
+    [s102Desc, /^Invalid key-material hex length for experimental scheme$/, onlyKey("expectedPublicKeyHex", digits(62)), onlyKey("expectedCommitmentHex", digits(62)), onlyKey("expectedMerkleRootHex", digits(62))],
+    [s102Stub, /^Stub-wrapped descriptor requires valid verifierVarId in 0\.\.126$/, ...field("verifierVarId", "7", 7.5, -1, 127)],
+    [s102Stub, /^Stub-wrapped descriptor requires non-empty even-length hex verifierAstBytesHex$/, ...field("verifierAstBytesHex", null, "", "abc")],
+    [s102Stub, /^Stub-wrapped descriptor requires 64-hex verifierAstHashHex$/, { verifierAstHashHex: digits(62) }],
+    [s102Stub, /^verifierAstHashHex mismatch$/, { verifierAstHashHex: digits(64) }],
+    [s102Desc, /^Non-stub descriptor must have explicit null stub verifier fields$/, { verifierVarId: 7 }, { verifierAstBytesHex: "aa" }, { verifierAstHashHex: digits(64) }],
+  ]) {
+    assert.equal(validateDescriptorSchemaV1(base).ok, true);
+    for (const change of changes) expectFail(validateDescriptorSchemaV1({ ...base, ...change }), `descriptor ${reason}`, reason);
+  }
+  for (const [base, ...changes] of [
+    [s2Desc, { account: maxIndex, index: maxIndex }],
+    [s102Desc, { schemeId: 255 }, { stateful: true, highWaterLeafIndex: maxIndex }, onlyKey("expectedCommitmentHex", digits(64)),
+      ...[32, 48, 64].map((count) => onlyKey("expectedMerkleRootHex", digits(count)))],
+    [s102Stub, { verifierVarId: 0 }, { verifierVarId: 126 }],
+    [s1Desc, ...param(s1Desc, "backstopHeight", 1, maxIndex)],
+    [stubDesc, ...["L1-128", "L3-192"].map((tier, i) => ({ schemeParams: { ...stubDesc.schemeParams, tier }, expectedMerkleRootHex: digits([32, 48][i]) }))],
+    [validHyb, ...param(validHyb, "classicalDerivationPath", `m/${maxIndex}`, null), ...param(validHyb, "classicalDerivationDialect", null)],
+    [validPure, ...[null, {}, { vaultType: "stateless-slhdsa-pure" }, { templateId: "ergo-slhdsa-pure-v1" }, { vaultType: null, templateId: null }].map((schemeParams) => ({ schemeParams }))],
+  ]) {
+    for (const change of changes) assert.deepEqual(validateDescriptorSchemaV1({ ...base, ...change }), { ok: true, scope: "schema-only" });
+  }
+
+  // 12b. The options of an import, and what only an import finds in a descriptor
+  const inline = (hex) => ({ expectedErgoTreeHex: hex });
+  for (const options of notObject) expectFail(verifyDescriptorImportV1(s2Desc, options), "not options", /^options must be a plain object without unsafe keys$/);
+  for (const [descriptor, options, reason, ...changes] of [
+    [s2Desc, inline(s2InlineTreeHex), /^Unrecognized option key: note$/, { note: "x" }],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.nativeSlhDsaActivated must be a boolean$/, { nativeSlhDsaActivated: "true" }],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.expectedNetwork must be 'mainnet' or 'testnet'$/, ...field("expectedNetwork", null, "devnet")],
+    [s2Desc, inline(s2InlineTreeHex), /^Descriptor network 'mainnet' does not match wallet-selected expectedNetwork 'testnet'$/, { expectedNetwork: "testnet" }],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.expectedClassicalPkHex is only valid for Scheme 101 descriptors$/, { expectedClassicalPkHex: generatorG }],
+    [validHyb, {}, /^options\.expectedClassicalPkHex must be a valid 66-hex compressed secp256k1 point$/, { expectedClassicalPkHex: offCurve }],
+    [validHyb, {}, /^Scheme 101 classicalPkHex does not match wallet-derived/, { expectedClassicalPkHex: PINNED_608_VECTORS.hybrid.classicalPkHex }],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.expectedEscapePqPkHashHex is only valid for Scheme 101 descriptors$/, { expectedEscapePqPkHashHex: coldEscHashHex }],
+    [validHyb, {}, /^options\.expectedEscapePqPkHashHex must be 64-char hex$/, { expectedEscapePqPkHashHex: digits(62) }],
+    [validHyb, {}, /^Scheme 101 escapePqPkHashHex does not match wallet-derived/, { expectedEscapePqPkHashHex: digits(64) }],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.coldSeed64 is only valid for Scheme 101 descriptors$/, { coldSeed64: coldSeed }],
+    [validHyb, {}, /^options\.coldSeed64 must be a 64-byte Uint8Array or Buffer$/, ...field("coldSeed64", coldSeed.subarray(1), [...coldSeed])],
+    [validHyb, {}, /^Scheme 101 coldSeed64 must be derived from an independent cold seed/, { seed64: seed1, coldSeed64: Uint8Array.from(seed1) }],
+    [validHyb, {}, /^Scheme 101 escapePqPkHashHex does not match derived coldSeed64 escape key hash$/, { coldSeed64: wrongSeed }],
+    [validHyb, {}, /^Scheme 101 expectedPublicKeyHex does not match derived isolated Scheme 101 primary/, { seed64: wrongSeed }],
+    [stubDesc, {}, /^options\.expectedVerifierAstBytesHex must be non-empty even-length hex$/, ...field("expectedVerifierAstBytesHex", "", "abc")],
+    [stubDesc, {}, /^verifierAstBytesHex does not match wallet-derived expectedVerifierAstBytesHex$/, { expectedVerifierAstBytesHex: "aa" }],
+    [stubDesc, {}, /^options\.expectedVerifierAstHashHex must be 64-char hex$/, { expectedVerifierAstHashHex: digits(62) }],
+    [stubDesc, {}, /^verifierAstHashHex does not match wallet-derived expectedVerifierAstHashHex$/, { expectedVerifierAstHashHex: digits(64) }],
+    [stubDesc, {}, /^options\.expectedErgoTreeHex must be non-empty even-length hex$/, ...field("expectedErgoTreeHex", "", "abc")],
+    [stubDesc, {}, /^Reconstructed 64 B stub ErgoTree does not match wallet-derived options\.expectedErgoTreeHex$/, { expectedErgoTreeHex: "aa" }],
+    [stubDesc, {}, /^options\.expectedErgoTreeHashHex must be 64-char hex$/, { expectedErgoTreeHashHex: digits(62) }],
+    [stubDesc, {}, /^Reconstructed 64 B stub ErgoTree hash does not match wallet-derived options\.expectedErgoTreeHashHex$/, { expectedErgoTreeHashHex: digits(64) }],
+    [stubDesc, {}, /^Scheme 100 seed verification requires treeDepth <= 3, got 4$/, { seed64: seed1, maxTreeDepth: 3 }],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.expectedVerifierAst\* is only valid for stub-wrapped descriptors$/, { expectedVerifierAstBytesHex: "aa" }, { expectedVerifierAstHashHex: digits(64) }],
+    [s2Desc, inline(s2InlineTreeHex), /^Inline Section 5 import requires wallet-derived options\.expectedErgoTreeHex or/, inline(undefined)],
+    [s2Desc, inline(s2InlineTreeHex), /^Pre-activation inline import requires options\.expectedErgoTreeHex \(not hash-only\)/, { ...inline(undefined), expectedErgoTreeHashHex: s2InlineHashHex }],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.expectedErgoTreeHex must be non-empty even-length hex$/, ...field("expectedErgoTreeHex", "", "abc")],
+    [s1Desc, inline(s1InlineTreeHex), /^Inline Scheme 1 ErgoTree does not embed expectedCommitmentHex$/, inline(unrelatedP2pk)],
+    [s2Desc, inline(s2InlineTreeHex), /^Inline Scheme 2 ErgoTree does not embed expectedPublicKeyHex$/, inline(unrelatedP2pk)],
+    [s3Desc, inline(s3InlineTreeHex), /^Inline Scheme 3 ErgoTree does not embed expectedMerkleRootHex$/, inline(unrelatedP2pk)],
+    [s2Desc, inline(s2InlineTreeHex), /^Wallet-derived ErgoTree hash [0-9a-f]{64} != expectedErgoTreeHashHex/, inline(`${s2InlineTreeHex}00`)],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.expectedErgoTreeHashHex must be 64-char hex$/, { expectedErgoTreeHashHex: digits(62) }],
+    [s2Desc, inline(s2InlineTreeHex), /^Wallet-derived expectedErgoTreeHashHex [0-9a-f]{64} != descriptor/, { expectedErgoTreeHashHex: digits(64) }],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.maxTreeDepth must be an integer in 1\.\.20$/, ...field("maxTreeDepth", "4", 1.5, 0, 21)],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.seed64 must be a 64-byte Uint8Array or Buffer$/, ...field("seed64", seed1.subarray(1), [...seed1])],
+    [s102Desc, inline(s2InlineTreeHex), /^Seed verification is not defined for experimental schemeId 102$/, { seed64: seed1 }],
+  ]) {
+    assert.equal(verifyDescriptorImportV1(descriptor, options).ok, true);
+    for (const change of changes) expectFail(verifyDescriptorImportV1(descriptor, { ...options, ...change }), `import ${reason}`, reason);
+  }
+  for (const maxTreeDepth of [1, 20]) assert.equal(verifyDescriptorImportV1(s2Desc, { ...inline(s2InlineTreeHex), maxTreeDepth }).ok, true);
+  assert.equal(verifyDescriptorImportV1(stubDesc, { seed64: seed1, maxTreeDepth: 4 }).seedVerified, true);
+  const var4Hash = hashHex(buildStubErgoTreeHex(stubDesc.verifierAstHashHex, 4));
+  assert.equal(verifyDescriptorImportV1({ ...stubDesc, verifierVarId: 4, expectedErgoTreeHashHex: var4Hash }, {}).ok, true);
+  const escapeIsPrimary = buildStatelessSlhDsaHybridStubDescriptor(generatorG, s101ColdEsc.publicKeyHex, digits(64), { escapeKeyCustody: "separate-cold-seed" });
+  const inlineS2 = (hex) => [{ ...s2Desc, expectedErgoTreeHashHex: hashHex(hex) }, inline(hex)];
+  assert.equal(verifyDescriptorImportV1(...inlineS2(`0b220e20${s2.publicKeyHex}`)).ok, true); // ErgoTree version 3
+  for (const [descriptor, options, reason] of [
+    [...inlineS2(`0c220e20${s2.publicKeyHex}`), /^Refusing pre-activation ErgoTree v4 /],
+    [...inlineS2(`0f220e20${s2.publicKeyHex}`), /^Refusing pre-activation ErgoTree v7 /],
+    [{ ...stubDesc, verifierVarId: 3 }, {}, /^Section 5 stub reconstruction requires verifierVarId in 4\.\.126$/],
+    [{ ...stubDesc, expectedErgoTreeHashHex: digits(64) }, {}, /^Reconstructed 64 B stub ErgoTree hash [0-9a-f]{64} != expectedErgoTreeHashHex/],
+    [smuggledPure, {}, /^Scheme 2 verifierAstBytesHex does not match canonical frozen template/],
+    [smuggledHyb, {}, /^Scheme 101 verifierAstBytesHex does not match canonical frozen template/],
+    [escapeIsPrimary, { coldSeed64: coldSeed }, /^Scheme 101 coldSeed64 escape public key must differ from expectedPublicKeyHex$/],
+    [{ ...stubDesc, ...param(stubDesc, "vaultType", "hybrid-escape")[0] }, { seed64: seed1 }, /^Scheme 100 seed64 verification currently supports vaultType 'single-device-hash', got 'hybrid-escape'$/],
+  ]) expectFail(verifyDescriptorImportV1(descriptor, options), `import ${reason}`, reason);
+
+  // 12c. The arguments of the functions which throw; the browser library refuses the same ones
+  const refuse = (reason, values, call) => {
+    for (const value of values) {
+      assert.throws(() => call(value), reason);
+      negativeCases += 1;
+    }
+  };
+  const notBytes = (length) => [new Uint8Array(length - 1), new Uint8Array(length + 1), Array(length).fill(0), new Uint8ClampedArray(length)];
+  const stubHash = validPure.verifierAstHashHex;
+  const library = {
+    bip39Seed, buildStatelessSlhDsaPureAstHex, buildStubErgoTreeHex, deriveHardenedChild, deriveHardenedPath, deriveLeaf, deriveRoot,
+    deriveSlhDsaSha2_128sPkFromSeed48, encodeP2SAddress, expand,
+  };
+  for (const lib of [library, browserHd]) {
+    refuse(/^Error: mnemonic and passphrase must be strings$/, [[["word"]], ["word", ["x"]]], (args) => lib.bip39Seed(...args));
+    refuse(/^Error: mnemonic must not be empty$/, ["", " \t"], (mnemonic) => lib.bip39Seed(mnemonic));
+    refuse(/^Error: Expected 64-byte BIP39 seed$/, notBytes(64), (seed) => lib.deriveRoot(seed));
+    refuse(/^Error: Expected parent node with 32-byte key and 32-byte chainCode$/,
+      [null, ...["key", "chainCode"].flatMap((name) => notBytes(32).map((invalid) => ({ ...root1, [name]: invalid })))], (parent) => lib.deriveHardenedChild(parent, 0));
+    refuse(/^Error: Invalid hardened child index: /, notIndex, (index) => lib.deriveHardenedChild(root1, index));
+    assert.equal(lib.deriveHardenedChild(root1, maxIndex).key.length, 32);
+    refuse(/^Error: indices must be an array/, [undefined, {}, { length: 0 }], (indices) => lib.deriveHardenedPath(seed1, indices));
+    refuse(/^Error: Rule B scheme must be an integer in 1\.\.255$/, ["1", 1.5, 0, 256], (scheme) => lib.deriveLeaf(seed1, 0, scheme, 0, 0));
+    refuse(/^Error: Expected 32-byte leaf$/, notBytes(32), (leaf) => lib.expand(leaf, "label", 32));
+    refuse(/^Error: labelAscii must /, ["", ["label"], "caf\u00e9", "a\nb"], (label) => lib.expand(root1.key, label, 32));
+    refuse(/^Error: Invalid expand length: /, ["32", 1.5, 0, 65], (length) => lib.expand(root1.key, "label", length));
+    for (const length of [1, 64]) assert.equal(lib.expand(root1.key, " label~", length).length, length);
+    refuse(/^Error: Expected 48-byte SLH-DSA-SHA2-128s seed$/, notBytes(48), (seed48) => lib.deriveSlhDsaSha2_128sPkFromSeed48(seed48));
+    refuse(/^Error: primaryPqPkHex must be 64/, [digits(62), digits(66), [digits(64)], "zz".repeat(32)], (key) => lib.buildStatelessSlhDsaPureAstHex(key));
+    refuse(/^Error: Invalid Ergo network: devnet$/, [(net) => lib.buildStatelessSlhDsaPureAstHex(s2.publicKeyHex, net), (net) => lib.encodeP2SAddress("00", net)], (call) => call("devnet"));
+    refuse(/^Error: verifierAstHashHex must be 64/, [digits(62), digits(66), [digits(64)], "zz".repeat(32)], (hash) => lib.buildStubErgoTreeHex(hash, 7));
+    refuse(/^Error: .*verifierVarId .*must be .*4\.\.124/, ["7", 7.5, 3, 125], (varId) => lib.buildStubErgoTreeHex(stubHash, varId));
+    for (const varId of [4, 124]) assert.equal(lib.buildStubErgoTreeHex(stubHash, varId).length, 128);
+    refuse(/^Error: ergoTreeHex must be /, ["", "abc", "zz", ["00"]], (tree) => lib.encodeP2SAddress(tree));
+  }
+  refuse(/^Error: labelAscii must be a non-empty ASCII string$/, ["", ["label"]], (label) => expand(root1.key, label, 32));
+  refuse(/^Error: Invalid hex string$/, ["abc", "zz", ["aa"], []], (hex) => browserHd.fromHex(hex));
+  refuse(/^Error: Stateless SLH-DSA Pure template requires verifierVarId = 7, got 8$/, [8], (verifierVarId) => browserHd.deriveScheme2SlhDsaAddressAt(seed1, 0, { verifierVarId }));
+  refuse(/^Error: deriveScheme2SlhDsaBatch requires an explicit non-empty mnemonic/, [undefined, "", " \t", ["word"]], (mnemonic) => browserHd.deriveScheme2SlhDsaBatch(mnemonic, { count: 0 }));
+  const firstItem = genBatch.items[0];
+  refuse(/^Error: Expected non-empty derived address batch$/, [undefined, [], { length: 1, 0: firstItem }], (items) => browserHd.computeBatchFingerprint(items));
+  refuse(/^Error: Invalid batch item at position 1$/, [null, ...["index", "path", "publicKeyHex", "ergoTreeHashHex", "address"].map((name) => ({ ...firstItem, [name]: undefined }))],
+    (item) => browserHd.computeBatchFingerprint([firstItem, item]));
+  refuse(/^Error: Invalid even-length hex string for key$/, ["abc", "zz", ["aa"]], (hex) => fromHexStrict(hex, "key"));
+  refuse(/^Error: options must be a plain object without unsafe keys$/, notObject, (options) => buildStubErgoTreeHex(stubHash, 7, options));
+  refuse(/^Error: Unrecognized buildStubErgoTreeHex option key: note$/, [{ note: "x" }], (options) => buildStubErgoTreeHex(stubHash, 7, options));
+  refuse(/^Error: options\.allowLegacyVerifierVarId must be a boolean$/, [{ allowLegacyVerifierVarId: 1 }], (options) => buildStubErgoTreeHex(stubHash, 7, options));
+  refuse(/^Error: verifierVarId must be an integer in 4\.\.126 for legacy/, ["7", 7.5, 3, 127], (varId) => buildStubErgoTreeHex(stubHash, varId, { allowLegacyVerifierVarId: true }));
+  assert.equal(isValidCompressedSecp256k1Hex(`02${"00".repeat(31)}01`), true);
+  for (const point of [generatorG.replace(/^02/, "04"), `02${(2n ** 256n - 2n ** 32n - 976n).toString(16)}`, `02${"00".repeat(32)}`, [generatorG], digits(64)]) {
+    assert.equal(isValidCompressedSecp256k1Hex(point), false); // the second one is x = 1 with the field size added
+  }
+
+  const custody = { escapeKeyCustody: "separate-cold-seed" };
+  const hybridAst = (changes) => {
+    const args = { classical: generatorG, primary: s101.publicKeyHex, escape: coldEscHashHex, network: "mainnet", ...changes };
+    return buildStatelessSlhDsaHybridAstHex(args.classical, args.primary, args.escape, args.network);
+  };
+  refuse(/^Error: classicalPkHex must be a valid 33-byte compressed secp256k1 point/, field("classical", offCurve), hybridAst);
+  refuse(/^Error: primaryPqPkHex must be 64-char hex/, field("primary", digits(62)), hybridAst);
+  refuse(/^Error: escapePqPkHashHex must be 64-char hex/, field("escape", digits(62)), hybridAst);
+  refuse(/^Error: escapePqPkHashHex must not equal/, field("escape", primaryHashHex, primaryHashHex.toUpperCase()), hybridAst);
+  refuse(/^Error: Invalid Ergo network: devnet$/, field("network", "devnet"), hybridAst);
+  const hybridDescriptor = (options) => buildStatelessSlhDsaHybridStubDescriptor(generatorG, s101.publicKeyHex, coldEscHashHex, options);
+  refuse(/^Error: Hybrid descriptor requires explicit escapeKeyCustody='separate-cold-seed'/, [undefined, { escapeKeyCustody: "same-seed" }], hybridDescriptor);
+  const hybridWith = (options) => hybridDescriptor({ ...custody, classicalDerivationPath: "m", ...options });
+  refuse(/^Error: classicalDerivationPath must be a bounded BIP-32\/EIP-3 path/, field("classicalDerivationPath", ["m"], "m/00", `m/${maxIndex + 1}`), hybridWith);
+  refuse(/^Error: classicalDerivationDialect must be one of/, field("classicalDerivationDialect", "other"), hybridWith);
+  for (const describe of [hybridWith, (options) => buildStatelessSlhDsaPureStubDescriptor(s2.publicKeyHex, options)]) {
+    refuse(/^Error: Stateless SLH-DSA (Pure|Hybrid) template requires canonical verifierVarId=7, got 8$/, field("verifierVarId", 8), describe);
+    for (const name of ["account", "index"]) {
+      refuse(new RegExp(`^Error: ${name} must be an integer in 0\\.\\.2\\^31-1$`), field(name, ...notIndex), describe);
+      assert.equal(describe({ [name]: maxIndex })[name], maxIndex);
+    }
+  }
+
+  // 12d. Recovery: classical keys, the search for candidates, a verifier from the chain, and cards
+  const classical = (options) => deriveClassicalErgoPublicKeyHex(seed1, options);
+  refuse(/^Error: Expected 64-byte BIP39 seed$/, notBytes(64), (seed) => deriveClassicalErgoPublicKeyHex(seed));
+  refuse(/^Error: Classical derivation options must be a plain object$/, notObject, classical);
+  refuse(/^Error: Unknown classical dialect 'other'/, field("dialect", "other"), classical);
+  refuse(/^Error: change must be 0 or 1$/, field("change", "0", -1, 2), classical);
+  refuse(/^Error: pre-eip3-legacy dialect is defined only for account = 0, change = 0/, [{ account: 1 }, { change: 1 }], (options) => classical({ dialect: "pre-eip3-legacy", ...options }));
+  for (const name of ["account", "index"]) {
+    refuse(new RegExp(`^Error: ${name} must be an integer in 0\\.\\.2\\^31-1$`), field(name, ...notIndex), classical);
+    assert.match(classical({ [name]: maxIndex }), /^0[23][0-9a-f]{64}$/);
+  }
+  const recover = (changes) => recoverScheme101Candidates({ hotSeed64: seed1, escapePqPkHashHexByPath: {}, ...changes });
+  assert.deepEqual(recover({ gapLimit: 1000, accounts: [...Array(99).keys(), maxIndex] }), []); // no escape key for these paths
+  refuse(/^Error: hotSeed64 must be a 64-byte Uint8Array or Buffer$/, field("hotSeed64", ...notBytes(64)), recover);
+  refuse(/^Error: coldSeed64 must be a 64-byte Uint8Array or Buffer$/, field("coldSeed64", ...notBytes(64)), recover);
+  refuse(/^Error: coldSeed64 must differ from hotSeed64/, field("coldSeed64", Uint8Array.from(seed1)), recover);
+  refuse(/^Error: Invalid Ergo network: devnet$/, field("network", "devnet"), recover);
+  refuse(/^Error: gapLimit must be an integer in 1\.\.1000$/, field("gapLimit", "5", 1.5, 0, 1001), recover);
+  refuse(/^Error: accounts must be a non-empty array \(at most 100 entries\)$/, field("accounts", 0, [], Array(101).fill(0)), recover);
+  refuse(/^Error: accounts entries must be integers in 0\.\.2\^31-1$/, notIndex.map((account) => ({ accounts: [0, account] })), recover);
+  refuse(/^Error: dialects must be a non-empty array$/, field("dialects", "canonical-eip3", []), recover);
+  refuse(/^Error: Unknown classical dialect 'other'$/, field("dialects", ["canonical-eip3", "other"]), recover);
+  refuse(/^Error: changes must be a non-empty array of 0 and\/or 1$/, field("changes", 0, []), recover);
+  refuse(/^Error: changes entries must be 0 or 1$/, field("changes", [0, "0"], [0, 2]), recover);
+  refuse(/^Error: Provide coldSeed64 \(offline recovery device\) or escapePqPkHashHexByPath/, field("escapePqPkHashHexByPath", ...notObject), recover);
+  refuse(/^Error: escapePqPkHashHexByPath entry '.*' must map/, field("escapePqPkHashHexByPath", { "0/01": digits(64) }, { "0": digits(64) }, { "0/1": digits(62) }), recover);
+
+  // a search on the testnet over accounts, changes and dialects: the 2019 dialect has only account 0 and change 0
+  const everywhere = recover({ network: "testnet", gapLimit: 1, accounts: [0, 1], changes: [0, 1], escapePqPkHashHexByPath: { "0/0": digits(64), "1/0": digits(64) } });
+  assert.deepEqual(everywhere.map((c) => c.classicalDerivationPath), ["m/44'/429'/0'/0/0", "m/44'/429'/0'/1/0", "m", "m/44'/429'/1'/0/0", "m/44'/429'/1'/1/0"]);
+  for (const found of everywhere) {
+    assert.equal(found.p2sAddress, encodeP2SAddress(found.stubErgoTreeHex, "testnet"));
+    const { account, index, classicalDerivationPath } = found;
+    const testnetCard = buildScheme101RecoveryCard(buildStatelessSlhDsaHybridStubDescriptor(found.classicalPkHex, found.primaryPqPkHex, found.escapePqPkHashHex,
+      { network: "testnet", account, index, classicalDerivationPath, escapeKeyCustody: "separate-cold-seed" }));
+    assert.equal(testnetCard.p2sAddress, found.p2sAddress);
+    assert.equal(verifyScheme101RecoveryCard(testnetCard).ok, true);
+  }
+
+  const pureAst = validPure.verifierAstBytesHex;
+  const parsePure = (options, ast = pureAst) => parseStatelessSlhDsaVerifierAst(ast, { vaultKind: "pure", ...options });
+  refuse(/^Error: Invalid Ergo network: devnet$/, field("network", "devnet"), parsePure);
+  refuse(/^Error: Invalid vaultKind 'other'/, field("vaultKind", "other"), parsePure);
+  refuse(/^Error: verifier AST length \(1660 B\) does not match hybrid template \(1799 B\)$/, field("vaultKind", "hybrid"), parsePure);
+  refuse(/^Error: verifier AST does not carry the expected pure\/testnet domain tag/, field("network", "testnet"), parsePure);
+  refuse(/^Error: verifier AST is not byte-identical to the canonical pure template$/, [`00${pureAst.slice(2)}`], (ast) => parsePure({}, ast));
+  const pureStub = buildStubErgoTreeHex(stubHash);
+  const var7 = `0efc0c${pureAst}`;
+  const fromChain = ({ stub = pureStub, spent = [{ extension: { "7": var7 } }], vaultKind = "pure", network }) => recoverAstFromChain(stub, spent, { vaultKind, network });
+  const holding = (...values) => values.map((value) => ({ spent: [{ extension: { "7": value } }] }));
+  assert.equal(fromChain({}).verifierAstBytesHex, pureAst);
+  for (const [reason, ...changes] of [
+    [/^expectedStubHex must be a string$/, { stub: [pureStub] }],
+    [/^expectedStubHex is not a canonical 64 B verifierVarId=7 stub ErgoTree$/, { stub: `${pureStub}00` }],
+    [/^Invalid vaultKind 'other'/, { vaultKind: "other" }],
+    [/^Invalid Ergo network: devnet$/, { network: "devnet" }],
+    [/^spentInputs must be a non-empty array of spent input records$/, { spent: [] }, { spent: { length: 1 } }],
+    [/\(input\[0\]: no extension var 7\)$/, { spent: [null] }, { spent: ["x"] }, { spent: [{}] }, { spent: [{ extension: "x" }] }, { spent: [{ extension: null }] }, { spent: [{ spendingProof: { extension: {} } }] }],
+    [/\(input\[0\]: var 7 is not a well-formed Coll\[Byte\] constant\)$/, ...holding(7, 14, "abc", `${var7}zz`, `0f${var7.slice(2)}`, `${var7}00`, var7.slice(0, -2), "0e", "0e80", "0e808080808000")],
+    [/\(input\[0\]: AST length 0 B != 1660 B\)$/, ...holding("0e00", "0e8080808000")],
+    [/\(input\[0\]: AST domain tag mismatch for pure\/testnet\)$/, { network: "testnet" }],
+    [/\(input\[0\]: blake2b256\(AST\) does not match expectedStubHex\)$/, { stub: reconstructedStubHex }],
+  ]) {
+    for (const change of changes) {
+      const result = fromChain(change);
+      assert.equal(result.found, false);
+      assert.match(result.reason, reason);
+      negativeCases += 1;
+    }
+  }
+
+  const notCard = /^card must be a plain 'ergo-pq-recovery-card\/v1' object$/;
+  for (const value of notObject) expectFail(verifyScheme101RecoveryCard(value), "not a card", notCard);
+  for (const [reason, ...changes] of [
+    [notCard, { format: "ergo-pq-recovery-card/v2" }, unsafe],
+    [/^card must not contain secret or unsafe field 'mnemonic'$/, { mnemonic: "x" }],
+    [/^Unrecognized recovery card field 'note'$/, { note: "x" }],
+    [/^card templateId must be ergo-slhdsa-hybrid-v1$/, { templateId: "ergo-slhdsa-pure-v1" }],
+    [/^Invalid Ergo network: devnet$/, { network: "devnet" }],
+    [/^card account must be an integer in 0\.\.2\^31-1$/, ...field("account", ...notIndex)],
+    [/^card index must be an integer in 0\.\.2\^31-1$/, ...field("index", ...notIndex)],
+    [/^card classicalDerivationPath must be a bounded BIP-32 path or null$/, ...field("classicalDerivationPath", "m/00", ["m"])],
+    [/^card classicalDerivationDialect must be null or one of/, { classicalDerivationDialect: "other" }],
+    [/^card verifierAstHashHex must be 64-char hex$/, { verifierAstHashHex: digits(62) }],
+    [/^card stubErgoTreeHex must be 128-char hex$/, { stubErgoTreeHex: digits(126) }],
+    [/^card verifierAstHashHex does not match the rebuilt AST$/, { verifierAstHashHex: digits(64) }],
+    [/^card stubErgoTreeHex does not match the rebuilt stub$/, { stubErgoTreeHex: digits(128) }],
+    [/^card p2sAddress does not match the rebuilt stub$/, { p2sAddress: encodeP2SAddress(stubPre1627, "testnet") }],
+  ]) {
+    for (const change of changes) expectFail(verifyScheme101RecoveryCard({ ...card, ...change }), `card ${reason}`, reason);
+  }
+  for (const change of [{ account: maxIndex, index: maxIndex }, { classicalDerivationPath: null }, { classicalDerivationPath: undefined }, { classicalDerivationDialect: null }]) {
+    assert.equal(verifyScheme101RecoveryCard({ ...card, ...change }).ok, true);
+  }
+  refuse(/^Error: descriptor must be a plain object$/, notObject, buildScheme101RecoveryCard);
+  const otherAst = { verifierAstBytesHex: descLegacy.verifierAstBytesHex, verifierAstHashHex: descLegacy.verifierAstHashHex };
+  for (const [reason, ...changes] of [
+    [/^Error: descriptor must not contain secret or unsafe field 'mnemonic'$/, { mnemonic: "x" }],
+    [/^Error: Recovery cards are defined only for Scheme 101/, { schemeId: 102 }, { schemeParams: null }, ...param(descPre1627, "templateId", "other")],
+    [/^Error: Invalid Scheme 101 descriptor: stateful must be a boolean$/, { stateful: 0 }],
+    [/^Error: descriptor\.verifierAstBytesHex does not match the AST rebuilt from its public parameters$/, otherAst],
+    [/^Error: descriptor\.expectedErgoTreeHashHex does not match the rebuilt 64 B stub$/, { expectedErgoTreeHashHex: digits(64) }],
+  ]) refuse(reason, changes, (change) => buildScheme101RecoveryCard({ ...descPre1627, ...change }));
 
   console.log(`RULE_B_SDK_SECTION5_TESTS=PASS (schemes=1,2,3,100,101 stub64Parity=EXACT statelessTemplates=EXACT browserHdParity=10/10 tab8DigestAndHashRouteWiring=PASS pinnedVectors=6/6 classicalDialectVectors=${classicalDialectVectors}/9 scheme101Recovery=PASS secretLeakCheck=CLEAN negativeCases=${negativeCases})`);
 }

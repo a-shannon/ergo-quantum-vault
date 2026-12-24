@@ -28,6 +28,7 @@ export const DEFAULT_MAX_FEE_NANO: bigint;
 /** Recommended minAnchorRemainingBlocks for Mode 2 batches (720 blocks, about one day). */
 export const RECOMMENDED_ANCHOR_AGE_MARGIN_BLOCKS: 720;
 export const DEFAULT_FEE_PER_BYTE_NANO: bigint;
+/** Largest transaction which a node takes from its API or from a peer by default (`maxTransactionSize`). */
 export const P2P_RELAY_TX_CAP_BYTES: 98304;
 
 export const PURE_DOMAIN_MAINNET: "ergo-slhdsa-pure-vault/v1/mainnet";
@@ -382,9 +383,11 @@ export interface StatelessSlhDsaTxVerification {
   /** Always false: the classical Schnorr proof is presence-checked only. */
   classicalSchnorrVerified: false;
   anchorRemainingBlocks: number | null;
+  /** Size of the transaction as nodes send it; above P2P_RELAY_TX_CAP_BYTES it is refused. */
+  sizeBytes: number | null;
   stubErgoTreeHex: string | null;
   verifierAstHashHex: string | null;
-  /** Advisory non-consensus warnings (e.g., high miner fee or intentional token burn). */
+  /** What consensus allows and a wallet should show: a high or a low miner fee, a token burn, an output script this library can not read. */
   warnings: string[];
   reason: string | null;
 }

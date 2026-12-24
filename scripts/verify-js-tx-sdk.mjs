@@ -70,7 +70,7 @@ for (const valid of [{}, { value: maxLong }, { creationHeight: maxHeight }, { as
 for (const [reason, ...invalid] of [
   [/Invalid box value/, { value: 0 }, { value: -1 }, { value: maxLong + 1n }],
   [/Invalid box creation height/, { creationHeight: -1 }, { creationHeight: 1.5 }, { creationHeight: maxHeight + 1 }, { creationHeight: "1" }],
-  [/Too many assets/, { assets: tokens(256) }],
+  [/Too many assets/, { assets: tokens(256) }, { assets: { length: 0 } }],
   [/TokenId must be 32 bytes/, { assets: [{ tokenId: "ab", amount: 1 }] }],
   [/Invalid asset amount/, { assets: tokens(1, 0) }, { assets: tokens(1, maxLong + 1n) }],
   [/dense from R4/, { additionalRegisters: { R5: "0400" } }],
@@ -88,11 +88,14 @@ for (const header of anyHeader) {
   else assert.throws(() => isP2pk(withHeader(header)), new RegExp(`script is not a valid script: 0x${byte(header)} is not the header of a script of version 0 to 3`));
 }
 for (const hex of [`0008cd${point}`, `0823${`08cd${point}`}`, `0b2308cd${point}`]) assert.equal(isP2pk(hex), true);
-for (const hex of [`1008cd${point}`, "0b8001" + "00".repeat(128), "0b808001" + "00".repeat(16384)]) assert.equal(isP2pk(hex), false);
+for (const hex of ["0b8001" + "00".repeat(128), "0b808001" + "00".repeat(16384), "10010101d17300", sdk.MINER_FEE_ERGO_TREE_HEX]) assert.equal(isP2pk(hex), false);
+// Only a node can tell whether it takes a constant which this library does not read: a type, a point, or a number.
+for (const constants of [`08cd${point}`, "0109", `0107${"00".repeat(33)}`, "0108d3", "0104" + "ff".repeat(11)]) assert.equal(isP2pk(`10${constants}`), false);
 for (const [reason, ...invalid] of [
   [/script is not a valid script: it is missing/, undefined, null, "", ["00d3"], 7],
   [/its size is not the length of its bytes/, "08", "0802", "080108d3", "080308d3", "08820008d3", "0b80" + "01".repeat(127)],
-  [/it has no expression/, "00", "0800", "0b00"],
+  [/it has no expression/, "00", "0800", "0b00", "1000", "10010400", "180100", "190100", "1a0100", "1b0100"],
+  [/its constants are not complete/, "10", "1800", "1001", "100101", "10020101", "10010e02ab", "1080", "1b0101", `100107${point.slice(2)}`, "10011aff"],
   [/it does not hold exactly one public key/, "0008cd", `0008cd${point}00`, `0008cd${point.slice(2)}`, `0b2408cd${point}00`, `0008cd${"00".repeat(33)}`, `0008cd02${"ff".repeat(32)}`],
   [/hex/i, "0", "00zz", "0x00d3"],
 ]) for (const hex of invalid) assert.throws(() => isP2pk(hex), reason);
@@ -254,19 +257,99 @@ for (const field of ["mainnetP2s", "testnetP2s"]) {
   }
   assert.equal(sdk.verifyStubDescriptor({ ...template, [field]: undefined }).ok, true);
 }
-const ks = await sdk.encryptKeystoreV1({ ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256" }, "fixture-passphrase");
+// Every refusal below comes with its reason, for an input in which nothing else is wrong.
+const refuses = (reason, values, call) => { for (const value of values) assert.throws(() => call(value), reason); };
+const rejects = async (reason, values, call) => { for (const value of values) await assert.rejects(async () => call(value), reason); };
+const altered = (hex) => hex.slice(0, -1) + (hex.endsWith("0") ? "1" : "0");
+refuses(/^Error: Invalid descriptor format/, [null, { ...template, format: "ergo-pq-stub-descriptor-v2" }], sdk.verifyStubDescriptor);
+refuses(/^Error: Stub verifier AST or tree hash mismatch with compiled template$/, ["verifierAstHex", "stubErgoTreeHex"], (name) => sdk.verifyStubDescriptor({ ...template, [name]: altered(template[name]) }));
+refuses(/^Error: Stub verifier AST hash mismatch/, [altered(template.verifierHashHex)], (verifierHashHex) => sdk.verifyStubDescriptor({ ...template, verifierHashHex }));
+for (const name of ["templateVersion", "tierName", "treeDepth", "maxLeaves", "verifierVarId", "verifierAstByteLength", "stubErgoTreeByteLength", "stubErgoTreeHashHex"]) {
+  refuses(new RegExp(`^Error: Stub descriptor mismatch: ${name}$`), [undefined], (value) => sdk.verifyStubDescriptor({ ...template, [name]: value }));
+}
+const inUpperCase = Object.fromEntries(["vaultNftHex", "verifierAstHex", "verifierHashHex", "stubErgoTreeHex"].map((name) => [name, template[name].toUpperCase()]));
+assert.equal(sdk.verifyStubDescriptor({ ...template, ...inUpperCase }).ok, true);
+refuses(/^Error: Template '\w+' is not a 64 B stub-hash template/, ["HASH_L5_D4", "DEPOSIT_BOX_L5", "other"], (id) => sdk.deriveStubVault(id, fixture.vaultNftHex));
+refuses(/^Error: Unknown vault templateId: other$/, ["other"], (id) => sdk.patchTemplateErgoTree(id, fixture.vaultNftHex));
+refuses(/^Error: Deposit templates pin 3 parameters/, ["DEPOSIT_BOX_L5"], (id) => sdk.patchTemplateErgoTree(id, fixture.vaultNftHex));
+assert.equal(sdk.patchTemplateErgoTree("STUB_HASH_L5_D4", fixture.vaultNftHex), template.stubErgoTreeHex);
+const notKeys = [point.slice(2), `${point}00`, `04${point.slice(2)}`];
+refuses(/^Error: Compressed secp256k1 pubkey must be 33 bytes/, notKeys, (key) => sdk.encodeP2PKAddress(key));
+refuses(/^Error: GroupElement must be a 33-byte compressed secp256k1 point/, [...notKeys, ...notKeys.map(pq.fromHex)], sdk.encodeGroupElementConst);
+const pointAt = (x) => `02${x.toString(16).padStart(64, "0")}`;
+const fieldSize = 2n ** 256n - 2n ** 32n - 977n;
+assert.equal(pq.toHex(sdk.encodeGroupElementConst(pointAt(1n))), `07${pointAt(1n)}`);
+refuses(/^Error: Invalid secp256k1 point$/, [pointAt(5n), pointAt(fieldSize + 1n)], sdk.encodeGroupElementConst); // off the curve, and x = 1 in another form
+refuses(/^Error: ergoTreeHex must be non-empty$/, [""], (tree) => sdk.encodeP2SAddress(tree));
+refuses(/^Error: Negative value passed to unsigned VLQ: -1$/, [-1, -1n], sdk.putULongVlq);
+
+// The encrypted keystore
+const passphrase = "fixture-passphrase";
+const keyParams = { ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256" };
+const encrypt = (changes, options) => sdk.encryptKeystoreV1({ ...keyParams, ...changes }, passphrase, options);
+const ks = await encrypt({});
 assert.equal(ks.kdf.iterations, 310000, "default browser keystore PBKDF2 iterations must match 310,000");
-await assert.rejects(
-  sdk.encryptKeystoreV1({ ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256", nextLeafIndex: 999 }, "fixture-passphrase"),
-  /exceeds maxLeaves/
-);
+const opened = await sdk.decryptKeystoreV1(ks, passphrase);
+assert.deepEqual([opened.masterSeedHex, opened.nextLeafIndex, opened.templateId], [params.masterSeedHex, 0, "HASH_L5_D4"]);
+assert.equal((await sdk.decryptKeystoreV1(await encrypt({ nextLeafIndex: 16 }), passphrase)).nextLeafIndex, 16); // every leaf is used
+assert.equal((await encrypt({ templateId: undefined }, { iterations: 2000000 })).templateId, "HASH_L5_D4");
+await rejects(/^Error: PBKDF2 iterations must be >= 310,000 and <= 2,000,000/, [309999, 2000001], (iterations) => encrypt({}, { iterations }));
+await rejects(/^Error: Passphrase must be at least 8 characters long\.$/, [undefined, null, "", "1234567"], (short) => sdk.encryptKeystoreV1(keyParams, short));
+assert.equal((await sdk.encryptKeystoreV1(keyParams, "12345678")).format, "ergo-pq-keystore-v1");
+await rejects(/^Error: treeDepth must be in 1\.\.16, got: (0|17)$/, [0, 17], (treeDepth) => encrypt({ treeDepth }));
+await rejects(/^Error: Unsupported keystore templateId: /, ["DEPOSIT_BOX_L5", "other"], (templateId) => encrypt({ templateId }));
+await rejects(/^Error: Keystore templateId \(.*\) does not match payload/, [{ treeDepth: 1 }, { treeDepth: 16 }, { tierName: "L1-128" }], encrypt);
+await rejects(/^Error: No compiled browser template exists/, [5], (treeDepth) => encrypt({ templateId: undefined, treeDepth }));
+await rejects(/^Error: nextLeafIndex \(17\) exceeds maxLeaves \(16\)/, [17], (nextLeafIndex) => encrypt({ nextLeafIndex }));
+const decrypt = (changes) => sdk.decryptKeystoreV1({ ...ks, ...changes }, passphrase);
+await rejects(/^Error: Unsupported keystore format/, [null, { ...ks, format: "ergo-pq-keystore-v2" }, { version: 1, cipher: "AES-256-GCM" }, { version: 2, cipher: "other" }], (envelope) => sdk.decryptKeystoreV1(envelope, passphrase));
+await rejects(/^Error: Detected Scala CLI EncryptedXmssKeystore v2 envelope/, [{ version: 2, cipher: "AES-256-GCM" }], (envelope) => sdk.decryptKeystoreV1(envelope, passphrase));
+await rejects(/^Error: Invalid keystore parameters$/, [...[{ name: "HKDF" }, { hash: "SHA-1" }, { saltHex: "00".repeat(15) }].map((change) => ({ kdf: { ...ks.kdf, ...change } })),
+  ...[{ name: "AES-CBC" }, { ivHex: "00".repeat(16) }].map((change) => ({ cipher: { ...ks.cipher, ...change } }))], decrypt);
+await rejects(/^Error: Unsupported keystore KDF iterations/, [99999, 2000001], (iterations) => decrypt({ kdf: { ...ks.kdf, iterations } }));
+await rejects(/^Error: Keystore decryption failed/, [{ kdf: { ...ks.kdf, iterations: 100000 } }, { kdf: { ...ks.kdf, iterations: 2000000 } }, { templateVersion: "other" }, { tierName: "L1-128" }, { treeDepth: 6 },
+  ...["vaultNftHex", "merkleRootHex", "vaultErgoTreeHashHex"].map((name) => ({ [name]: altered(ks[name]) }))], decrypt);
+// what a keystore holds is checked too, also when it was encrypted with the right passphrase
+const sealer = async (envelope) => {
+  const { subtle } = globalThis.crypto;
+  const content = await sdk.decryptKeystoreV1(envelope, passphrase);
+  const secret = await subtle.importKey("raw", pq.utf8(passphrase), "PBKDF2", false, ["deriveKey"]);
+  const kdf = { name: "PBKDF2", hash: "SHA-256", salt: pq.fromHex(envelope.kdf.saltHex), iterations: envelope.kdf.iterations };
+  const key = await subtle.deriveKey(kdf, secret, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const { templateVersion, vaultNftHex, merkleRootHex, tierName, treeDepth, vaultErgoTreeHashHex } = envelope;
+  const additionalData = pq.utf8(["ergo-pq-keystore-v1", templateVersion, vaultNftHex, merkleRootHex, tierName, treeDepth, vaultErgoTreeHashHex].join(":"));
+  return async (changes) => {
+    const data = await subtle.encrypt({ name: "AES-GCM", iv: pq.fromHex(envelope.cipher.ivHex), additionalData }, key, pq.utf8(JSON.stringify({ ...content, ...changes })));
+    return sdk.decryptKeystoreV1({ ...envelope, cipher: { ...envelope.cipher, ciphertextHex: pq.toHex(new Uint8Array(data)) } }, passphrase);
+  };
+};
+const holding = await sealer(ks);
+assert.deepEqual(await holding({}), opened);
+await rejects(/^Error: Invalid tier inside decrypted keystore\.$/, [{ tierName: "L9-512" }], holding);
+await rejects(/^Error: Invalid treeDepth \((0|17)\) inside decrypted keystore\.$/, [{ treeDepth: 0 }, { treeDepth: 17 }], holding);
+await rejects(/^Error: Invalid nextLeafIndex \(17\) exceeds maxLeaves \(16\) inside decrypted keystore\.$/, [{ nextLeafIndex: 17 }], holding);
+await rejects(/^Error: Keystore integrity check failed: derived XMSS Merkle root does not match envelope!$/,
+  [{ treeDepth: 1, nextLeafIndex: 0 }, ...["masterSeedHex", "vaultNftHex", "merkleRootHex"].map((name) => ({ [name]: altered(opened[name]) }))], holding);
+await rejects(/^Error: Keystore integrity check failed: vaultErgoTreeHex hash does not match envelope!$/, [{ vaultErgoTreeHex: altered(opened.vaultErgoTreeHex) }], holding);
+const stubKeystore = { templateId: "STUB_HASH_L5_D4", vaultErgoTreeHex: undefined };
+const holdingStub = await sealer(await encrypt(stubKeystore));
+const { verifierAstHex, verifierHashHex, stubErgoTreeHex } = template;
+const openedStub = await holdingStub({});
+assert.deepEqual([openedStub.vaultErgoTreeHex, openedStub.verifierAstHex, openedStub.verifierHashHex], [stubErgoTreeHex, verifierAstHex, verifierHashHex]);
+await rejects(/^Error: Stub-Tree keystore integrity check failed: missing verifierAstHex!$/, [{ verifierAstHex: undefined }], holdingStub);
+await rejects(/^Error: Stub-Tree keystore integrity check failed: verifierAstHex hash does not match stub ErgoTree!$/, [{ verifierAstHex: altered(template.verifierAstHex) }], holdingStub);
+// so no keystore is made which could not be opened, or which holds the script of another vault
+const stubScript = { templateId: undefined, vaultErgoTreeHex: stubErgoTreeHex.toUpperCase() };
+assert.deepEqual(await sdk.decryptKeystoreV1(await encrypt({ ...stubScript, verifierAstHex: ` ${verifierAstHex.toUpperCase()} ` }), passphrase), { ...openedStub, templateId: "HASH_L5_D4" });
+await rejects(/requires params\.verifierAstHex matching the pinned/, [stubScript, { ...stubScript, verifierAstHex: "other" }], encrypt);
+await rejects(/^Error: Stub verifierAstHex hash mismatch/, [{ ...stubKeystore, verifierAstHex: altered(verifierAstHex) }], encrypt);
+const otherVault = sdk.deriveStubVault("STUB_HASH_L5_D4", "0f".repeat(32));
+await rejects(/^Error: vaultErgoTreeHex is not the script of a vault with this NFT\.$/, [{ vaultErgoTreeHex: sdk.patchTemplateErgoTree("HASH_L5_D4", "0f".repeat(32)) },
+  { vaultErgoTreeHex: otherVault.stubErgoTreeHex, verifierAstHex: otherVault.verifierAstHex }], encrypt);
 for (const badNet of ["devnet", "regtest", "invalid"]) {
   assert.throws(() => sdk.encodeP2SAddress("00", badNet), /Unsupported Ergo network/);
   assert.throws(() => kit.encodeP2S("00", badNet), /Unsupported Ergo network/);
 }
-for (const kdf of [{ ...ks.kdf, iterations: 99999 }, { ...ks.kdf, iterations: 2000001 }, { ...ks.kdf, saltHex: "00" }])
-  await assert.rejects(sdk.decryptKeystoreV1({ ...ks, kdf }, "fixture-passphrase"));
-await assert.rejects(sdk.decryptKeystoreV1({ ...ks, cipher: { ...ks.cipher, ivHex: "00" } }, "fixture-passphrase"));
 // Enough of IndexedDB for the reservations: writes reach `records` when the transaction completes.
 function fakeIndexedDb(records) {
   const transaction = () => {
@@ -328,7 +411,7 @@ try {
   assert.equal(hwmFiles.length, 1);
   const hwmPath = path.join(dir, hwmFiles[0]);
   const savedHwmText = fs.readFileSync(hwmPath, "utf8");
-  for (const badHwm of ["corrupt", "", "-1", "2x"]) {
+  for (const badHwm of ["corrupt", "", "-1", "2x", "9007199254740992"]) {
     fs.writeFileSync(hwmPath, badHwm, "utf8");
     assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 0, height: params.height + 3 }), /STOP-on-rollback/);
     assert.equal(fs.readFileSync(hwmPath, "utf8"), badHwm);
@@ -348,6 +431,31 @@ try {
   for (const vaultErgoTreeHex of [undefined, "0802"]) {
     assert.throws(() => sdk.buildSoloRentRefreshTx({ ...refresh, vaultErgoTreeHex }), /outputs\[0\]\.ergoTreeHex is not a valid script/);
   }
+  const refreshed = (changes) => sdk.buildSoloRentRefreshTx({ ...refresh, ...changes }).tx.outputs;
+  const paidFee = (feeAmount) => ({ feeAmount, feeErgoTreeHex: sdk.MINER_FEE_ERGO_TREE_HEX });
+  for (const [reason, ...changes] of [
+    [/^Error: Invalid refresh vault kind: other /, { kind: "other" }],
+    [/^Error: Invalid creationHeight \(\d+\) > height/, { creationHeight: refresh.height + 1 }],
+    [/^Error: Storage-rent freshness violation/, { creationHeight: refresh.height - 6 }],
+    [/^Error: inputCreationHeight is required to verify/, { inputCreationHeight: undefined }, { inputCreationHeight: null }],
+    [/^Error: Invalid inputCreationHeight \(\d+\) > height/, { inputCreationHeight: refresh.height + 1, storageRentRefreshAge: 0 }],
+    [/^Error: Box age \(799999\) is below storageRentRefreshAge \(800000\)/, { inputCreationHeight: refresh.inputCreationHeight + 1 }],
+    [/^Error: Box age \(788399\) is below storageRentRefreshAge \(788400\)/, { inputCreationHeight: refresh.height - 788399, storageRentRefreshAge: undefined }],
+    [/^Error: Any-height singleton top-up is disabled/, { topUpAmount: 1 }],
+    [/^Error: Solo rent refresh self-funded fee cannot exceed 2,000,000 nanoERG/, paidFee(2000001)],
+    [/^Error: feeErgoTreeHex is required when feeAmount > 0/, ...[undefined, null, ""].map((feeErgoTreeHex) => ({ feeAmount: 1000000, feeErgoTreeHex }))],
+    [/^Error: Solo rent refresh restricts OUTPUTS\(1\) strictly to/, { feeAmount: 1000000, feeErgoTreeHex: params.recipientErgoTreeHex }],
+    [/^Error: Refreshed vault value must remain >= 2,000,000 nanoERG/, { inputValue: 1999999 }, { inputValue: 2999999, ...paidFee(1000000) }],
+  ]) for (const change of changes) assert.throws(() => refreshed(change), reason);
+  assert.equal(refreshed({ creationHeight: refresh.height - 5 })[0].creationHeight, refresh.height - 5);
+  assert.equal(refreshed({ inputCreationHeight: refresh.height - 788400, storageRentRefreshAge: undefined }).length, 1);
+  assert.deepEqual(refreshed({ inputValue: 4000000, ...paidFee(2000000) }).map((output) => output.value), [2000000, 2000000]);
+  assert.throws(() => sdk._testOnlyBuildUnsafeRefreshTx({ ...refresh, inputValue: 1, feeAmount: 2, feeErgoTreeHex: "00" }), /^Error: Negative nanoERG value for newVaultVal: -1$/);
+  const stubRefresh = sdk.buildSoloRentRefreshTx({ ...refresh, kind: "stub-hash", vaultErgoTreeHex: template.stubErgoTreeHex, verifierAstHex: template.verifierAstHex }).tx;
+  assert.deepEqual(Object.keys(stubRefresh.inputs[0].spendingProof.extension), ["7"]);
+  assert.deepEqual(stubRefresh.outputs[0].additionalRegisters, refreshed({})[0].additionalRegisters);
+  const [hybridSuccessor] = refreshed({ kind: "hybrid", hotOwnerPkHex: point, leafIndex: 3 });
+  assert.deepEqual(hybridSuccessor.additionalRegisters, { R4: `07${point}`, R5: "0400", R6: "0406", R7: `0e${byte(fixture.merkleRootHex.length / 2)}${fixture.merkleRootHex}`, R8: "0400", R9: "0e00" });
   const depositScript = (nftHex, vaultScriptHex, rootHex) =>
     sdk.patchDepositBoxTemplate(nftHex, pq.toHex(pq.blake2b256(pq.fromHex(vaultScriptHex))), rootHex);
   for (const length of [0, 15, 20, 31, 33]) {
@@ -387,8 +495,10 @@ try {
   for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
   // A request which can not give a valid transaction, or which pays a box nobody could spend, is refused before its leaf
   // is reserved. A tree of two leaves, which no template of the library has, keeps these tests fast.
-  const custom = { treeDepth: 1, vaultErgoTreeHex: "00aa" };
-  const root = pq.toHex(pq.buildXmssTree(pq.TIERS[params.tierName], 1, pq.fromHex(params.masterSeedHex), pq.fromHex(params.vaultNftHex), 0).root);
+  const own = `00aa${params.vaultNftHex}`;
+  const custom = { treeDepth: 1, vaultErgoTreeHex: own };
+  const rootOf = (depth) => pq.toHex(pq.buildXmssTree(pq.TIERS[params.tierName], depth, pq.fromHex(params.masterSeedHex), pq.fromHex(params.vaultNftHex), 0).root);
+  const root = rootOf(1);
   const customDeposit = { ...deposit, ergoTreeHex: depositScript(params.vaultNftHex, custom.vaultErgoTreeHex, root) };
   const partial = (changes) => sdk.buildAndSignHashVaultTx({ ...params, ...custom, ...changes });
   const closing = (changes) => sdk.buildAndSignHashVaultTx({ ...closeAt(1), ...custom, ...changes });
@@ -410,31 +520,78 @@ try {
   const coll = (hex) => pq.toHex(sdk.encodeByteArrayConst(pq.fromHex(hex)));
   const long = (n) => pq.toHex(sdk.encodeLongConst(n));
   for (const build of everyBuilder) accept(build, {});
+  for (const build of [partial, rotating]) refuse(build, { leafIndex: 1 }, /^Error: Leaf #1 is the final leaf \(maxLeaves=2\); must use isTerminal=true/);
+  for (const build of [partial, rotating, closing, escape]) refuse(build, { leafIndex: 2 }, /^Error: leafIndex \(2\) out of range for maxLeaves=2/);
+  refuse(merging, { leafIndex: 1 }, /^Error: Cannot merge deposits on final leaf #1 \(maxLeaves=2\)/);
+  for (const build of everyBuilder) {
+    for (const leafIndex of [1.5, -1, NaN, true, null, [0]]) refuse(build, { leafIndex }, /^Error: leafIndex must be a non-negative/);
+    refuse(build, { leafIndex: "9007199254740992" }, /^Error: leafIndex exceeds safe integer range/);
+    refuse(build, { inputCreationHeight: null }, /^Error: inputCreationHeight is required/);
+    refuse(build, { extraTokens: "" }, /^Error: Expected extraTokens array$/);
+    accept(build, { inputCreationHeight: params.height - 787399 });
+    refuse(build, { inputCreationHeight: params.height - 787400 }, /^Error: Refusing to sign WOTS\+ spend on a box approaching\/past 3-year/);
+  }
+  accept(partial, { leafIndex: "0" });
+  // A spend pays out what it takes in: a terminal one leaves nothing, another one needs a successor.
+  const all = BigInt(params.inputValue) - BigInt(params.feeAmount);
+  refuse(partial, { sendAmount: all }, /^Error: Insufficient inputValue for partial spend \+ fee$/);
+  refuse(rotating, { sendAmount: all }, /^Error: Insufficient inputValue for rotating veto \+ sendAmount \+ feeAmount$/);
+  refuse(rotating, { newHotOwnerPkHex: undefined }, /^Error: newHotOwnerPkHex .* required when isTerminal=false$/);
+  for (const build of [closing, escape]) for (const sendAmount of [all - 1n, all + 1n]) refuse(build, { sendAmount }, /^Error: ERG conservation violation/);
+  refuse(escape, { sendAmount: 0 }, /^Error: Sweep amount must be positive$/);
+  const largest = 2n ** 53n - 1n; // a number in JSON
+  assert.equal(accept(partial, { inputValue: largest + BigInt(params.sendAmount) })[0].value, Number(largest));
+  refuse(partial, { inputValue: largest + 1n + BigInt(params.sendAmount) }, /^Error: Value exceeds JS Number\.MAX_SAFE_INTEGER .*\(changeErg=9007199254740992\)/);
+  assert.equal(accept(merging, { inputValue: 2000000 - customDeposit.value })[0].value, 2000000);
+  refuse(merging, { inputValue: 1999999 - customDeposit.value }, /^Error: Merged vault value must remain >= 2,000,000 nanoERG/);
 
-  // The script of the vault is a template for this kind of vault, tier, depth and NFT, or one the library does not know.
+  // The script of the vault is a template for this kind of vault, tier, depth and NFT, or one the library does not know and
+  // which holds the NFT. For a 64-byte stub, which holds only a hash, this is said of its verifier.
   const other = "0f".repeat(32);
   const level = params.tierName.slice(0, 2); // L1 or L5
   const templateFor = (id, nftHex = params.vaultNftHex) => sdk.patchTemplateErgoTree(id, nftHex);
+  const stubOf = ({ stubErgoTreeHex, verifierAstHex }) => ({ vaultErgoTreeHex: stubErgoTreeHex, verifierAstHex });
+  const stubFor = (id, nftHex = params.vaultNftHex) => stubOf(sdk.deriveStubVault(id, nftHex));
+  const customStub = (verifierAstHex) => ({ verifierAstHex,
+    vaultErgoTreeHex: sdk.STUB_WRAPPER_V7_HEX.replace(sdk.SENTINEL_HASH_HEX, pq.toHex(pq.blake2b256(pq.fromHex(verifierAstHex)))) });
   const historical = (nftHex) => sdk.HISTORICAL_TEMPLATES.HASH_L1_D4_V1_BLOCK670037.ergoTreeHex.replace(sdk.SENTINEL_NFT_HEX, nftHex);
   const notThisVault = (kind) => new RegExp(`vaultErgoTreeHex is not the script of a ${kind} vault of tier ${params.tierName}, depth \\d and this NFT`);
-  for (const vaultErgoTreeHex of [params.vaultErgoTreeHex, templateFor("STUB_HASH_L5_D4"), depositScript(params.vaultNftHex, "00aa", root), `0008cd${point}`]) {
-    for (const build of [partial, merging]) refuse(build, { vaultErgoTreeHex }, notThisVault("hash"));
-    for (const build of [escape, rotating]) refuse(build, { vaultErgoTreeHex }, notThisVault("hybrid"));
+  for (const changes of [{ vaultErgoTreeHex: params.vaultErgoTreeHex }, { vaultErgoTreeHex: depositScript(params.vaultNftHex, own, root) }, { vaultErgoTreeHex: `0008cd${point}` },
+    { vaultErgoTreeHex: "00aa" }, { vaultErgoTreeHex: `00aa${other}` }, { vaultErgoTreeHex: template.stubErgoTreeHex.replace("e3070e", "e3060e") },
+    stubFor("STUB_HASH_L5_D4"), stubFor("STUB_HASH_L5_D4", other), customStub("d3"), customStub(`d3${other}`)]) {
+    for (const build of [partial, merging]) refuse(build, changes, notThisVault("hash"));
+    for (const build of [escape, rotating]) refuse(build, changes, notThisVault("hybrid"));
   }
   const otherLevel = level === "L1" ? "L5" : "L1";
   for (const vaultErgoTreeHex of [templateFor(`HASH_${level}_D4`, other), templateFor(`HASH_${otherLevel}_D4`), templateFor(`HASH_${level}_D6`),
-    templateFor(`HYBRID_${level}_D4`), templateFor("STUB_HASH_L5_D6"), historical(params.vaultNftHex)]) {
+    templateFor(`HYBRID_${level}_D4`), historical(params.vaultNftHex)]) {
     refuse(partial, { treeDepth: 4, vaultErgoTreeHex }, notThisVault("hash"));
   }
-  refuse(escape, { treeDepth: 4, vaultErgoTreeHex: params.vaultErgoTreeHex }, notThisVault("hybrid"));
+  for (const stub of [stubFor("STUB_HASH_L5_D6"), stubFor("STUB_HASH_L5_D4", other)]) {
+    for (const build of [partial, merging]) refuse(build, { treeDepth: 4, ...stub }, notThisVault("hash"));
+  }
+  for (const changes of [{ vaultErgoTreeHex: params.vaultErgoTreeHex }, stubFor("STUB_HASH_L5_D4")]) refuse(escape, { treeDepth: 4, ...changes }, notThisVault("hybrid"));
+  // a stub with a verifier which the library does not know
+  const ownStub = customStub(`d3${params.vaultNftHex}`);
+  const intoOwnStub = { depositInputs: [{ ...deposit, ergoTreeHex: depositScript(params.vaultNftHex, ownStub.vaultErgoTreeHex, root) }] };
+  for (const [build, changes] of [[partial, {}], [closing, {}], [merging, intoOwnStub], [rotating, {}], [escape, {}]]) {
+    assert.equal(sign(build, { ...ownStub, ...changes }).inputs[0].spendingProof.extension["7"], coll(ownStub.verifierAstHex));
+  }
+  for (const tierName of ["L9-512", "constructor", "__proto__"]) {
+    for (const build of everyBuilder) refuse(build, { tierName }, /Unknown tier/);
+    await assert.rejects(sdk.encryptKeystoreV1({ ...params, tierName }, "fixture-passphrase"), /Unknown tier/);
+  }
   for (const build of everyBuilder) refuse(build, { vaultErgoTreeHex: undefined }, /vaultErgoTreeHex is not a valid script: it is missing/);
   // The 64-byte stub vault of the library holds only the hash of its verifier: a spend has to bring this verifier.
-  const stubVault = { treeDepth: 4, vaultErgoTreeHex: template.stubErgoTreeHex, verifierAstHex: template.verifierAstHex,
+  const stubVault = { treeDepth: 4, ...stubOf(template),
     depositInputs: [{ ...deposit, ergoTreeHex: depositScript(params.vaultNftHex, template.stubErgoTreeHex, fixture.merkleRootHex) }] };
   for (const build of [partial, merging]) {
     if (params.tierName !== "L5-256") { refuse(build, stubVault, notThisVault("hash")); continue; }
-    assert.equal(sign(build, stubVault).inputs[0].spendingProof.extension["7"], coll(template.verifierAstHex));
+    for (const verifierAstHex of [template.verifierAstHex, template.verifierAstHex.toUpperCase()]) {
+      assert.equal(sign(build, { ...stubVault, verifierAstHex }).inputs[0].spendingProof.extension["7"], coll(template.verifierAstHex));
+    }
     refuse(build, { ...stubVault, verifierAstHex: undefined }, /requires params\.verifierAstHex/);
+    refuse(build, { ...stubVault, verifierAstHex: stubFor("STUB_HASH_L5_D4", other).verifierAstHex }, /Stub verifierAstHex hash mismatch/);
   }
 
   // The recipient is a public key, a box which a script of this library can spend, or a script the caller answers for.
@@ -449,11 +606,12 @@ try {
     [partial, { recipientErgoTreeHex: params.vaultErgoTreeHex.toUpperCase() }, incomplete],
     [partial, { recipientErgoTreeHex: params.vaultErgoTreeHex, ...checked }, incomplete],
     [partial, { recipientErgoTreeHex: template.stubErgoTreeHex }, incomplete],
-    [partial, { recipientErgoTreeHex: "00AA" }, incomplete],
-    [partial, { recipientErgoTreeHex: "00aa", vaultErgoTreeHex: "00AA" }, incomplete],
+    [partial, { recipientErgoTreeHex: own.toUpperCase() }, incomplete],
+    [partial, { recipientErgoTreeHex: own, vaultErgoTreeHex: own.toUpperCase() }, incomplete],
     [rotating, { recipientErgoTreeHex: params.vaultErgoTreeHex }, incomplete],
-    [rotating, { recipientErgoTreeHex: "00aa" }, incomplete],
+    [rotating, { recipientErgoTreeHex: own }, incomplete],
     [partial, { recipientErgoTreeHex: historical(other) }, /vault script of an earlier version/],
+    [partial, { recipientErgoTreeHex: sdk.VAULT_TEMPLATES.DEPOSIT_BOX_L5.ergoTreeHex }, /The recipient is a deposit box for another NFT/],
     [partial, { recipientErgoTreeHex: `00${params.vaultNftHex}${root}` }, unknown],
     [escape, { recipientErgoTreeHex: `00${params.vaultNftHex}`, carryNftToRecipient: true }, unknown],
     [partial, { recipientErgoTreeHex: "00bb", allowUncheckedRecipientScript: "true" }, /allowUncheckedRecipientScript must be a boolean/],
@@ -475,14 +633,29 @@ try {
   // A deposit box takes only ERG. One for this NFT is one which this vault can merge.
   const notMergeable = /The recipient is a deposit box for this NFT, but not one which this vault can merge/;
   const depositFor = { recipientErgoTreeHex: customDeposit.ergoTreeHex };
-  accept(partial, depositFor);
-  refuse(partial, { recipientErgoTreeHex: deposit.ergoTreeHex }, notMergeable);
-  refuse(rotating, depositFor, notMergeable);
-  refuse(closing, depositFor, retired);
+  for (const flag of [{}, checked]) {
+    refuse(partial, { recipientErgoTreeHex: deposit.ergoTreeHex, ...flag }, notMergeable);
+    refuse(rotating, { ...depositFor, ...flag }, notMergeable);
+    refuse(closing, { ...depositFor, ...flag }, retired);
+  }
+  // The merge signs with the next leaf, which must not be the last one.
+  const fourLeaves = { treeDepth: 2, recipientErgoTreeHex: depositScript(params.vaultNftHex, own, rootOf(2)) };
+  const mergeAfter = (leafIndex) => ({ treeDepth: 2, leafIndex: leafIndex + 1, depositInputs: [{ ...deposit, ergoTreeHex: fourLeaves.recipientErgoTreeHex }] });
+  for (const leafIndex of [0, 1]) {
+    accept(partial, { ...fourLeaves, leafIndex });
+    accept(merging, mergeAfter(leafIndex));
+  }
+  const noLeafLeft = /The recipient is a deposit box of this vault, which has no leaf left to merge it after this spend/;
+  for (const flag of [{}, checked]) refuse(partial, { ...fourLeaves, leafIndex: 2, ...flag }, noLeafLeft);
+  refuse(merging, mergeAfter(2), /Cannot merge deposits on final leaf #3/);
+  // One for another NFT is a script the caller answers for.
   for (const rootLength of [16, 24, 32]) {
-    const elsewhere = { recipientErgoTreeHex: depositScript(other, "00aa", "ab".repeat(rootLength)) };
+    const elsewhere = { recipientErgoTreeHex: depositScript(other, own, "ab".repeat(rootLength)), ...checked };
     accept(partial, elsewhere);
     accept(escape, { ...elsewhere, extraTokens: [] });
+    for (const [build, changes] of [[partial, {}], [closing, { extraTokens: [] }], [escape, { extraTokens: [] }], [rotating, {}]]) {
+      refuse(build, { ...elsewhere, ...changes, allowUncheckedRecipientScript: false }, /The recipient is a deposit box for another NFT/);
+    }
     for (const changes of [{ extraTokens }, { extraTokens: [], carryNftToRecipient: true }]) {
       refuse(escape, { ...elsewhere, ...changes }, /The recipient is a deposit box, which takes only ERG/);
     }
@@ -562,7 +735,7 @@ try {
   assert.equal(accept(merging, merged(many(100)))[0].value, params.inputValue + 100 * customDeposit.value);
   for (const depositInputs of [many(101), [], undefined, { 0: customDeposit, length: 1 }]) refuse(merging, { depositInputs }, /depositInputs must list 1 to 100/);
   for (const boxIdHex of [depositAt(0).boxIdHex, params.inputBoxIdHex.toUpperCase()]) refuse(merging, merged([depositAt(0), depositAt(1, { boxIdHex })]), /is listed twice/);
-  for (const ergoTreeHex of [undefined, deposit.ergoTreeHex, depositScript(other, "00aa", root), depositScript(params.vaultNftHex, "00ab", root), params.recipientErgoTreeHex]) {
+  for (const ergoTreeHex of [undefined, deposit.ergoTreeHex, depositScript(other, own, root), depositScript(params.vaultNftHex, `${own}00`, root), params.recipientErgoTreeHex]) {
     refuse(merging, merged([depositAt(0), depositAt(1, { ergoTreeHex })]), /depositInputs\[\]\.ergoTreeHex must be the deposit box script of this vault/);
   }
   accept(merging, merged([depositAt(0, { ergoTreeHex: customDeposit.ergoTreeHex.toUpperCase(), assets: [], tokens: null })]));
@@ -630,6 +803,33 @@ try {
   refuse(partial, mature, /approaching\/past 3-year/);
   accept(partial, { ...mature, allowMatureBoxSign: true });
 
+  // Another process reserves the leaf between the look for its file and the creation of this file.
+  const race = (intent, changes = {}) => {
+    const { tx } = partial({});
+    const [leafFile] = fs.readdirSync(dir).filter((name) => !name.startsWith("xmss-hwm-")).map((name) => path.join(dir, name));
+    if (intent !== undefined) fs.writeFileSync(leafFile, intent);
+    for (const name of fs.readdirSync(dir)) if (name.startsWith("xmss-hwm-")) fs.unlinkSync(path.join(dir, name));
+    const { existsSync } = fs;
+    fs.existsSync = (file) => file !== leafFile && existsSync(file);
+    try {
+      return [tx, partial(changes).tx];
+    } finally {
+      fs.existsSync = existsSync;
+      for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
+    }
+  };
+  assert.deepEqual(...race()); // for the same transaction
+  assert.throws(() => race("ab".repeat(32)), /^Error: Leaf reserved for another digest$/);
+  assert.throws(() => race(undefined, { height: params.height + 1 }), /^Error: Leaf reserved for another digest$/);
+  const { openSync } = fs;
+  fs.openSync = (file, flags, ...rest) => {
+    if (flags === "wx") throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+    return openSync(file, flags, ...rest);
+  };
+  try { assert.throws(() => race(), /^Error: no space left$/); } finally { fs.openSync = openSync; }
+  process.env.ERGO_XMSS_RESERVATIONS = "reservations";
+  try { refuse(partial, {}, /^Error: Reservation directory must be absolute$/); } finally { process.env.ERGO_XMSS_RESERVATIONS = dir; }
+
   const closed = sdk.buildAndSignHashVaultTx(closeAt(1));
   assert.equal(fs.readFileSync(hwmPath, "utf8"), String(leafCount));
   assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 2 }), /STOP-on-rollback/);
@@ -648,6 +848,11 @@ try {
   assert.deepEqual(browserHwm(), [leafCount]);
   assert.equal(await inBrowser(closeAt(1)), JSON.stringify(closed.tx));
   await assert.rejects(inBrowser({ ...params, leafIndex: 2 }), /STOP-on-rollback/);
+  const [hwmKey] = [...records.keys()].filter((key) => key.startsWith("xmss-hwm-"));
+  for (const badHwm of ["16", 1.5, -1, null]) {
+    records.set(hwmKey, badHwm);
+    await assert.rejects(inBrowser({ ...params, leafIndex: 3 }), /durable high-water mark is unreadable/);
+  }
   assert.equal(built.merkleRootHex, fixture.merkleRootHex, "JS merkleRoot mismatch with Scala fixture!");
   if (outPath) fs.writeFileSync(outPath, JSON.stringify(built, null, 2), "utf8");
   console.log(`JS_TX_BUILT tier=${fixture.tierName} outsDigest=${built.outsDigestHex.slice(0, 16)}... outputs=${built.tx.outputs.length}`);

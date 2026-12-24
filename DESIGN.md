@@ -84,6 +84,7 @@ Uses randomized message hashing and domain-separated chaining (bespoke unreviewe
   - `R8: Int` - `unlockHeight` (`>= HEIGHT + timelockDelay` on Arm)
   - `R9: Coll[Byte]` - `pendingOutputsDigest` (`32 B` locked withdrawal digest)
 - **Hot transitions.** Arm requires `succ.creationInfo._1 >= HEIGHT - 5` and sets `unlockHeight` within five blocks of `HEIGHT + timelockDelay`. At or after unlock, execute must match the committed outputs. A continuing singleton stays at `OUTPUTS(0).tokens(0)` under the same script. It preserves `R4` (hot key), `R6` (leaf) and `R7` (root), resets `R5` and `R8` to zero, and clears `R9`. Otherwise every output must omit `vaultNftId`, burning the singleton.
+- **PQ veto.** It spends a resting or an armed box, and signs the outputs only. Whoever holds the hot key can arm a resting box before the escape is in a block and add value to it: the signed outputs then no longer fit, and the leaf is lost. If someone else may know the hot key, sign from state 1: arm the box, or wait until it is armed. Until `unlockHeight`, only the PQ veto spends an armed box.
 - The hot paths skip WOTS+ evaluation. The depth-10 L5 benchmark measured 890 script units for arm and 937 for execute.
 
 ### 2.4 Fixed 2-of-3 DAO Vault (Post-Quantum Threshold Treasury)

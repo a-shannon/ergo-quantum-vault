@@ -22,7 +22,7 @@
  *       * `buildAndSignHashVaultTx`     - Stateful WOTS+/XMSS 1-tx spend (inline or 64 B Stub-Tree, `proofBytes = ""`, 0 B Schnorr) with mature-box race guard
  *       * `buildDepositMergeTx`         - Merge-only sweep of one or more `DEPOSIT_BOX_L5` UTXOs into an inline or 64 B Stub-Tree Single-Device Hash Vault
  *       * `buildSoloRentRefreshTx`      - Permissionless SOLO 3-year storage-rent refresh (`INPUTS.size == 1`, canonical miner fee <= 0.002 ERG, 0 B proof, ZERO leaf burned)
- *       * `buildAndSignHybridEscapeTx`  - Instant PQ WOTS+ emergency veto from state=0 or armed state=1 (0 B Schnorr) with mature-box race guard
+ *       * `buildAndSignHybridEscapeTx`  - Instant PQ WOTS+ emergency veto from state=0 or armed state=1 (0 B Schnorr) with mature-box race guard. If the hot key may be known to someone else, sign from state=1 only: see its comment
  *   - WebCrypto Keystore (`encryptKeystoreV1` / `decryptKeystoreV1`):
  *       * AES-256-GCM + PBKDF2-SHA256 (310,000 iterations default & minimum for new keystores; 100,000 legacy read floor) with template-version & ErgoTree-hash AAD binding, strict (tier, depth) checks, and OTS reuse warning.
  *       * Distinct from Scala CLI `EncryptedXmssKeystore` v2 (`VaultDemoApp`); cross-format envelopes fail closed with an explicit format message.
@@ -31,9 +31,15 @@
  * `buildAndSignHybridEscapeTx`) check the transaction before they reserve the leaf, as a leaf reserved for a transaction
  * which no node accepts is lost. They trust the caller for what only the chain can tell: the current height, and the id,
  * value, creation height, tokens and next leaf of each spent box. Read those from your own node.
- *   - `feeAmount` has to be stated (0 for no fee), and only Ergo's canonical miner fee script is paid.
+ *   - The script of the vault is the template of this library for its kind, tier, depth and NFT, or a script which is no
+ *     template and holds the id of the NFT: whether a signature made here spends such a script, only a node can tell.
+ *   - `feeAmount` has to be stated (0 for no fee), and only Ergo's canonical miner fee script is paid. Nodes do not relay a
+ *     transaction which pays less than 0.001 ERG by default, and a fee can not be raised once the leaf is reserved.
  *   - The recipient is a public key (P2PK) or a script of this library in a box which it can spend. Any other script needs
- *     `allowUncheckedRecipientScript: true`: this library checks only its header and its length, so have a node read it first.
+ *     `allowUncheckedRecipientScript: true`: this library checks only its header and its length. A node has to read it and to
+ *     write it back unchanged, or no node accepts the signature. To find out, ask a node for the address of the script
+ *     (`/utils/ergoTreeToAddress/{script}`), then for the script of that address (`/script/addressToTree/{address}`).
+ *     The deposit box of another vault needs this option, too: compare its NFT, script hash and XMSS root with that vault.
  *
  * MIT License - Copyright (c) 2026 A. Shannon
  */
@@ -215,6 +221,12 @@
     }
   };
 
+  function tierOf(name) {
+    const { TIERS } = getPq();
+    if (!Object.prototype.hasOwnProperty.call(TIERS, name)) throw new Error("Unknown tier: " + name);
+    return TIERS[name];
+  }
+
   function assertHex32(val, name) {
     const clean = typeof val === "string" ? val.trim().toLowerCase().replace(/^0x/, "") : "";
     if (!/^[0-9a-f]{64}$/.test(clean)) {
@@ -378,7 +390,7 @@
     if (!pinnedHash) return 0;
     if (!verifierAstHex || !/^[0-9a-fA-F]+$/.test(String(verifierAstHex).trim())) {
       throw new Error(
-        "64 B Stub-Tree spend/refresh requires params.verifierAstHex matching the pinned Blake2b-256 hash inside the stub ErgoTree."
+        "A 64 B Stub-Tree vault requires params.verifierAstHex matching the pinned Blake2b-256 hash inside the stub ErgoTree."
       );
     }
     const astBytes = pq.fromHex(String(verifierAstHex).trim().toLowerCase());
@@ -689,46 +701,45 @@
     return concatBytes(...parts);
   }
 
-  /**
-   * A register must be exactly what the node writes for its value: the node refuses other bytes, or writes the same value
-   * in another way, which changes the bytes that were signed.
-   */
-  function assertRegister(hex, label) {
-    const pq = getPq();
-    const bytes = pq.fromHex(hex);
-    let pos = 1;
+  /** Reads `bytes` from the start. A RangeError says that there are too few of them. */
+  function byteReader(bytes) {
+    let pos = 0;
+    const take = (n) => {
+      if (pos + n > bytes.length) throw new RangeError("Too few bytes");
+      pos += n;
+      return bytes.slice(pos - n, pos);
+    };
     const vlq = () => {
       let x = 0n;
-      for (let shift = 0n; pos < bytes.length; shift += 7n) {
-        const b = bytes[pos++];
+      for (let shift = 0n; shift < 70n; shift += 7n) {
+        const [b] = take(1);
         x |= BigInt(b & 0x7f) << shift;
-        if (b < 0x80) break;
+        if (b < 0x80) return x;
       }
-      return x;
+      throw new Error("A number takes at most 10 bytes");
     };
+    return { take, vlq, atEnd: () => pos === bytes.length };
+  }
+
+  /** Reads one constant. Returns the bytes which a node writes for its value, or undefined if its type is not one of these. */
+  function readConstant({ take, vlq }) {
     const signed = (bits) => {
       const z = BigInt.asUintN(bits, vlq());
       return BigInt.asIntN(bits, (z >> 1n) ^ -(z & 1n));
     };
     const int = () => Number(signed(32));
     const long = () => signed(64);
-    const count = () => Math.min(Number(vlq()), bytes.length);
-    const many = (read) => Array.from({ length: count() }, read);
-    const take = (n) => {
-      if (pos + n > bytes.length) throw new RangeError("Too few bytes");
-      pos += n;
-      return bytes.slice(pos - n, pos);
-    };
-    const byteArray = () => { const n = count(); return concatBytes(putULongVlq(n), take(n)); };
+    const many = (read) => Array.from({ length: Number(vlq()) }, read);
+    const byteArray = () => { const items = take(Number(vlq())); return concatBytes(putULongVlq(items.length), items); };
     const length = () => putULongVlq(vlq() & 0x7fffffffn);
-    const encode = {
-      0x01: () => new Uint8Array([0x01, bytes[1] === 0 ? 0 : 1]),
-      0x02: () => encodeByteConst(bytes[1]),
+    const read = {
+      0x01: () => new Uint8Array([0x01, take(1)[0] === 0 ? 0 : 1]),
+      0x02: () => encodeByteConst(take(1)[0]),
       0x03: () => concatBytes(new Uint8Array([0x03]), putULongVlq(zigzag32(Number(signed(16))))),
       0x04: () => encodeIntConst(int()),
       0x05: () => encodeLongConst(long()),
-      0x07: () => encodeGroupElementConst(bytes.slice(1)),
-      0x08: () => concatBytes(new Uint8Array([0x08, 0xcd]), encodeGroupElementConst(bytes.slice(2)).slice(1)),
+      0x07: () => encodeGroupElementConst(take(33)),
+      0x08: () => take(1)[0] === 0xcd ? concatBytes(new Uint8Array([0x08, 0xcd]), encodeGroupElementConst(take(33)).slice(1)) : undefined,
       0x0e: () => concatBytes(new Uint8Array([0x0e]), byteArray()),
       0x10: () => encodeIntArrayConst(many(int)),
       0x11: () => encodeLongArrayConst(many(long)),
@@ -740,9 +751,19 @@
         const value = take(1)[0] === 0 ? new Uint8Array([0]) : concatBytes(new Uint8Array([1]), length());
         return concatBytes(new Uint8Array([0x64]), digest, new Uint8Array([flags]), keyLength, value);
       }
-    }[bytes[0]];
+    }[take(1)[0]];
+    return read && read();
+  }
+
+  /**
+   * A register must be exactly what the node writes for its value: the node refuses other bytes, or writes the same value
+   * in another way, which changes the bytes that were signed.
+   */
+  function assertRegister(hex, label) {
+    const pq = getPq();
+    const bytes = pq.fromHex(hex);
     let canonical = false;
-    try { canonical = pq.toHex(encode()) === hex.toLowerCase(); } catch (_) { /* another type, or not a value of this one */ }
+    try { canonical = pq.toHex(readConstant(byteReader(bytes))) === hex.toLowerCase(); } catch (_) { /* another type, or not a value of this one */ }
     if (!canonical) {
       throw new Error(`${label} must be one canonical constant: Boolean, Byte, Short, Int, Long, GroupElement, P2PK SigmaProp, AvlTree, Coll[Byte], Coll[Int], Coll[Long] or Coll[Coll[Byte]].`);
     }
@@ -750,8 +771,8 @@
 
   /**
    * Refuses a script which is not well formed: a header which is not one of a script of version 0 to 3, a size which is
-   * not the length of its bytes, no expression, or a public key which is not complete. No compiler writes such a script.
-   * Whether a node reads the expression of another script, only a node can tell.
+   * not the length of its bytes, a constant which is cut off, no expression, or a public key which is not complete. No
+   * compiler writes such a script. Whether a node reads the expression of another script, only a node can tell.
    *
    * @return whether the script is a public key (P2PK)
    */
@@ -770,7 +791,16 @@
       if (!sizeLength) fail("its size is not the length of its bytes");
       body = tree.subarray(1 + sizeLength);
     }
-    if (body.length === 0) fail("it has no expression");
+    const reader = byteReader(body);
+    if ((tree[0] & 0x10) !== 0) {
+      try {
+        for (let left = reader.vlq(); left > 0n; left--) if (!readConstant(reader)) return false; // of a type not known here
+      } catch (e) {
+        if (e instanceof RangeError) fail("its constants are not complete");
+        return false;
+      }
+    }
+    if (reader.atEnd()) fail("it has no expression");
     const isP2pk = (tree[0] & 0x10) === 0 && body[0] === 0x08 && body[1] === 0xcd;
     if (isP2pk) {
       try { encodeGroupElementConst(body.slice(2)); } catch (_) { fail("it does not hold exactly one public key"); }
@@ -779,23 +809,20 @@
   }
 
   /**
-   * The template of this library which gives `script`, with its NFT, or undefined. A 64-byte stub holds only a hash, so
-   * that it is found for the NFTs in `nfts` only.
+   * The template of this library which gives `code`, with its NFT, or undefined. `code` is a script, or the verifier of a
+   * 64-byte stub: the script of a stub holds only the hash of its verifier, so that it is found for the NFTs in `nfts` only.
    */
-  function findTemplate(script, nfts) {
+  function findTemplate(code, nfts = []) {
     for (const tpl of [...Object.values(VAULT_TEMPLATES), ...Object.values(HISTORICAL_TEMPLATES)]) {
-      if (tpl.kind === "stub-hash") {
-        const nftHex = nfts.find((id) => patchTemplateErgoTree(tpl.id, id) === script);
-        if (nftHex !== undefined) return { ...tpl, nftHex };
-        continue;
-      }
+      const stubNftHex = tpl.kind === "stub-hash" ? nfts.find((id) => patchTemplateErgoTree(tpl.id, id) === code) : undefined;
+      if (stubNftHex !== undefined) return { ...tpl, nftHex: stubNftHex };
       // the root in a deposit box has 16, 24 or 32 bytes, as the tier of its vault
-      const forms = tpl.kind !== "deposit" ? [tpl.ergoTreeHex] : [32, 48, 64].map((digits) =>
+      const forms = tpl.kind !== "deposit" ? [tpl.verifierAstHex || tpl.ergoTreeHex] : [32, 48, 64].map((digits) =>
         patchDepositBoxTemplate(SENTINEL_NFT_HEX, SENTINEL_HASH_HEX, SENTINEL_ROOT_HEX.slice(0, digits)));
       for (const form of forms) {
         const pattern = form.replace(SENTINEL_NFT_HEX, "([0-9a-f]{64})").replace(SENTINEL_HASH_HEX, "[0-9a-f]{64}")
           .replace(/c{32,64}/, (root) => `[0-9a-f]{${root.length}}`);
-        const match = new RegExp(`^${pattern}$`).exec(script);
+        const match = new RegExp(`^${pattern}$`).exec(code);
         if (match) return { ...tpl, nftHex: match[1] };
       }
     }
@@ -803,18 +830,24 @@
   }
 
   /**
-   * The vault whose box is spent. If its script is a template of this library, it has to be the one for this kind of
-   * vault, tier, tree depth and NFT: otherwise no signature made here spends the box.
+   * The vault whose box is spent, with the context variable which the script of a stub needs. The code of the vault is its
+   * script, or the verifier of a stub. If it is a template of this library, it has to be the one for this kind of vault,
+   * tier, tree depth and NFT. Any other code has to hold the id of the NFT, as every vault contract does. Otherwise no
+   * signature made here spends the box.
    */
-  function describeVault(kind, tier, treeDepth, nftHex, tree, vaultErgoTreeHex) {
-    const isP2pk = assertErgoTree(vaultErgoTreeHex, "vaultErgoTreeHex");
+  function describeVault(kind, tier, treeDepth, nftHex, tree, { vaultErgoTreeHex, verifierAstHex }) {
+    assertErgoTree(vaultErgoTreeHex, "vaultErgoTreeHex");
     const scriptHex = vaultErgoTreeHex.toLowerCase();
-    const tpl = findTemplate(scriptHex, [nftHex]);
-    if (isP2pk || (tpl && !(tpl.version === TEMPLATE_VERSION && tpl.kind.replace("stub-", "") === kind &&
-        tpl.tierName === tier.name && tpl.treeDepth === treeDepth && tpl.nftHex === nftHex))) {
+    const verifierExtension = {};
+    const isStub = maybeAttachStubVerifierExtension(verifierExtension, scriptHex, verifierAstHex) > 0;
+    const code = isStub ? String(verifierAstHex).trim().toLowerCase() : scriptHex;
+    const tpl = findTemplate(code);
+    const isThisVault = !tpl ? code.includes(nftHex) : tpl.version === TEMPLATE_VERSION && tpl.kind.replace("stub-", "") === kind &&
+      tpl.tierName === tier.name && tpl.treeDepth === treeDepth && tpl.nftHex === nftHex;
+    if (!isThisVault) {
       throw new Error(`vaultErgoTreeHex is not the script of a ${kind} vault of tier ${tier.name}, depth ${treeDepth} and this NFT.`);
     }
-    return { kind, tierName: tier.name, treeDepth, nftHex, rootHex: getPq().toHex(tree.root), scriptHex };
+    return { kind, tierName: tier.name, treeDepth, nftHex, rootHex: getPq().toHex(tree.root), scriptHex, verifierExtension };
   }
 
   function depositBoxOf(vault) {
@@ -857,9 +890,10 @@
   /**
    * Refuses a recipient box which nobody could spend. A vault script works only with its NFT as the first token and
    * complete registers, a deposit box only for ERG and next to its vault, and a terminal spend retires the XMSS root and
-   * burns the NFT unless the recipient gets it. Any other script than a public key needs `allowUnchecked`.
+   * burns the NFT unless the recipient gets it. Any other script than a public key, and the deposit box of another vault,
+   * need `allowUnchecked`.
    */
-  function assertRecipientCanSpend(output, vault, isTerminal, allowUnchecked) {
+  function assertRecipientCanSpend(output, vault, { isTerminal, leafIndex, allowUnchecked }) {
     if (!output) return;
     if (assertErgoTree(output.ergoTreeHex, "recipientErgoTreeHex")) return;
     const script = output.ergoTreeHex.toLowerCase();
@@ -871,12 +905,19 @@
     const target = script === vault.scriptHex ? vault : findTemplate(script, [vault.nftHex, first.tokenId].filter(Boolean));
     if (!target) {
       if (allowUnchecked) return;
-      throw new Error("recipientErgoTreeHex is neither a public key nor a script of this library: have a node read it, then set allowUncheckedRecipientScript to true.");
+      throw new Error("recipientErgoTreeHex is neither a public key nor a script of this library: check that a node reads it and writes it back unchanged, then set allowUncheckedRecipientScript to true.");
     }
     if (target.kind === "deposit") {
       if (output.assets.length > 0) throw new Error("The recipient is a deposit box, which takes only ERG: its tokens would be lost.");
-      if (target.nftHex === vault.nftHex && (vault.kind === "hybrid" || script !== depositBoxOf(vault))) {
+      if (target.nftHex !== vault.nftHex) {
+        if (allowUnchecked) return;
+        throw new Error("The recipient is a deposit box for another NFT: compare its NFT, script hash and XMSS root with the vault which has to merge it, then set allowUncheckedRecipientScript to true.");
+      }
+      if (vault.kind === "hybrid" || script !== depositBoxOf(vault)) {
         throw new Error("The recipient is a deposit box for this NFT, but not one which this vault can merge.");
+      }
+      if (leafIndex + 2 >= 1 << vault.treeDepth) { // the next leaf would sign the merge, but the last one can not
+        throw new Error("The recipient is a deposit box of this vault, which has no leaf left to merge it after this spend.");
       }
     } else if (Object.values(HISTORICAL_TEMPLATES).some((tpl) => tpl.id === target.id)) {
       throw new Error("The recipient is a vault script of an earlier version, which this library does not spend.");
@@ -1073,8 +1114,7 @@
 
   function buildAndSignHashVaultTx(params) {
     const pq = getPq();
-    const tier = pq.TIERS[params.tierName];
-    if (!tier) throw new Error("Unknown tier: " + params.tierName);
+    const tier = tierOf(params.tierName);
 
     const inputBoxId = assertHex32(params.inputBoxIdHex, "inputBoxIdHex");
     const height = parseHeight(params.height, "height");
@@ -1099,7 +1139,7 @@
     const allowUnchecked = parseFlag(params.allowUncheckedRecipientScript, "allowUncheckedRecipientScript");
     refuseRecipientOptions(params);
     const tree = pq.buildXmssTree(tier, treeDepth, masterSeed, vaultNft, 0);
-    const vault = describeVault("hash", tier, treeDepth, vaultNftHex, tree, params.vaultErgoTreeHex);
+    const vault = describeVault("hash", tier, treeDepth, vaultNftHex, tree, params);
 
     const outputs = [];
     if (!isTerminal) {
@@ -1138,9 +1178,7 @@
     assertExactErgConservation(inputVal, outputs);
 
     preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
-    assertRecipientCanSpend(outputs[isTerminal ? 0 : 1], vault, isTerminal, allowUnchecked);
-    const verifierExtension = {};
-    maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
+    assertRecipientCanSpend(outputs[isTerminal ? 0 : 1], vault, { isTerminal, leafIndex, allowUnchecked });
     assertConsensusOutputs(outputs);
     const outsDigest = computeOutputsDigest(outputs);
     return withReservedLeaf(tree, leafIndex, outsDigest, isTerminal, () => {
@@ -1152,7 +1190,7 @@
         "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
         "2": pq.toHex(encodeByteConst(isTerminal ? 1 : 0))
       };
-      Object.assign(extension, verifierExtension);
+      Object.assign(extension, vault.verifierExtension);
 
       const nodeOutputs = outputs.map(o => ({
         value: o.value,
@@ -1192,8 +1230,7 @@
    */
   function buildDepositMergeTx(params) {
     const pq = getPq();
-    const tier = pq.TIERS[params.tierName || "L5-256"];
-    if (!tier) throw new Error("Unknown tier: " + params.tierName);
+    const tier = tierOf(params.tierName || "L5-256");
 
     const inputBoxId = assertHex32(params.inputBoxIdHex, "inputBoxIdHex");
     const height = parseHeight(params.height, "height");
@@ -1254,7 +1291,8 @@
     }
 
     const tree = pq.buildXmssTree(tier, treeDepth, masterSeed, vaultNft, 0);
-    const depositTreeHex = depositBoxOf(describeVault("hash", tier, treeDepth, vaultNftHex, tree, params.vaultErgoTreeHex));
+    const vault = describeVault("hash", tier, treeDepth, vaultNftHex, tree, params);
+    const depositTreeHex = depositBoxOf(vault);
     if (depositInputs.some((d) => String(d.ergoTreeHex).toLowerCase() !== depositTreeHex)) {
       throw new Error("depositInputs[].ergoTreeHex must be the deposit box script of this vault (NFT, script and XMSS root).");
     }
@@ -1283,8 +1321,6 @@
     assertExactErgConservation(vaultInputVal + totalDepErg, outputs);
 
     preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
-    const verifierExtension = {};
-    maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
     assertConsensusOutputs(outputs);
     const outsDigest = computeOutputsDigest(outputs);
     return withReservedLeaf(tree, leafIndex, outsDigest, false, () => {
@@ -1296,7 +1332,7 @@
         "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
         "2": pq.toHex(encodeByteConst(0))
       };
-      Object.assign(vaultExt, verifierExtension);
+      Object.assign(vaultExt, vault.verifierExtension);
 
       const inputs = [
         {
@@ -1490,11 +1526,15 @@
    * Build and sign a Hybrid Escape Vault (Architecture #3) Branch 3 (`isPqVeto`) Emergency Escape transaction.
    * Works instantaneously from `state = 0` (resting) OR `state = 1` (trapped timelocked theft attempt),
    * requiring ZERO `secp256k1` / `proveDlog` signature (`proofBytes = ""`, 0 B Schnorr).
+   *
+   * If someone else may know the hot key, do not sign from `state = 0`. Whoever holds this key can arm the box before the
+   * escape is in a block: the signed outputs no longer fit the armed box, and the leaf is lost. Arm the box yourself, or
+   * wait until it is armed, and sign from `state = 1`: until the unlock height, at least 720 blocks later, no other
+   * transaction can spend an armed box.
    */
   function buildAndSignHybridEscapeTx(params) {
     const pq = getPq();
-    const tier = pq.TIERS[params.tierName || "L5-256"];
-    if (!tier) throw new Error("Unknown tier: " + params.tierName);
+    const tier = tierOf(params.tierName || "L5-256");
 
     const inputBoxId = assertHex32(params.inputBoxIdHex, "inputBoxIdHex");
     const height = parseHeight(params.height, "height");
@@ -1520,7 +1560,7 @@
     const allowUnchecked = parseFlag(params.allowUncheckedRecipientScript, "allowUncheckedRecipientScript");
     if (!isTerminal) refuseRecipientOptions(params);
     const tree = pq.buildXmssTree(tier, treeDepth, masterSeed, vaultNft, 0);
-    const vault = describeVault("hybrid", tier, treeDepth, vaultNftHex, tree, params.vaultErgoTreeHex);
+    const vault = describeVault("hybrid", tier, treeDepth, vaultNftHex, tree, params);
 
     const outputs = [];
     if (!isTerminal) {
@@ -1582,9 +1622,7 @@
     assertExactErgConservation(inputVal, outputs);
 
     preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
-    assertRecipientCanSpend(recipient, vault, isTerminal, allowUnchecked);
-    const verifierExtension = {};
-    maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
+    assertRecipientCanSpend(recipient, vault, { isTerminal, leafIndex, allowUnchecked });
     assertConsensusOutputs(outputs);
     const outsDigest = computeOutputsDigest(outputs);
     return withReservedLeaf(tree, leafIndex, outsDigest, isTerminal, () => {
@@ -1596,7 +1634,7 @@
         "1": pq.toHex(encodeByteArrayConst(bundle.authPathFlat)),
         "2": pq.toHex(encodeByteConst(isTerminal ? 1 : 0))
       };
-      Object.assign(extension, verifierExtension);
+      Object.assign(extension, vault.verifierExtension);
 
       return {
         merkleRootHex: pq.toHex(tree.root),
@@ -1665,8 +1703,7 @@
       throw new Error("Passphrase must be at least 8 characters long.");
     }
     const tierName = payload.tierName || "L5-256";
-    const tier = pq.TIERS[tierName];
-    if (!tier) throw new Error("Unknown tierName: " + tierName);
+    const tier = tierOf(tierName);
     const treeDepth = parseNonNegInt(payload.treeDepth !== undefined ? payload.treeDepth : 4, "treeDepth");
     if (treeDepth < 1 || treeDepth > 16) {
       throw new Error(`treeDepth must be in 1..16, got: ${treeDepth}`);
@@ -1689,6 +1726,15 @@
       ? String(payload.vaultErgoTreeHex).trim().toLowerCase()
       : (stubDesc ? stubDesc.stubErgoTreeHex : patchTemplateErgoTree(templateId, vaultNftHex));
     const vaultErgoTreeHashHex = pq.toHex(pq.blake2b256(pq.fromHex(vaultErgoTreeHex)));
+    const verifierAstHex = payload.verifierAstHex
+      ? String(payload.verifierAstHex).trim().toLowerCase()
+      : (stubDesc ? stubDesc.verifierAstHex : undefined);
+    // No keystore which could not be opened again, or which holds the script of another vault
+    maybeAttachStubVerifierExtension({}, vaultErgoTreeHex, verifierAstHex);
+    const verifierHashHex = extractStubV7PinnedHash(vaultErgoTreeHex) || undefined;
+    if (!(verifierHashHex ? verifierAstHex : vaultErgoTreeHex).includes(vaultNftHex)) {
+      throw new Error("vaultErgoTreeHex is not the script of a vault with this NFT.");
+    }
 
     const salt = new Uint8Array(16);
     const iv = new Uint8Array(12);
@@ -1721,8 +1767,8 @@
       templateVersion: TEMPLATE_VERSION,
       vaultErgoTreeHex,
       vaultErgoTreeHashHex,
-      verifierAstHex: payload.verifierAstHex || (stubDesc ? stubDesc.verifierAstHex : undefined),
-      verifierHashHex: stubDesc ? stubDesc.verifierHashHex : undefined
+      verifierAstHex,
+      verifierHashHex
     };
     const aad = pq.utf8(
       `ergo-pq-keystore-v1:${TEMPLATE_VERSION}:${vaultNftHex}:${merkleRootHex}:${tierName}:${treeDepth}:${vaultErgoTreeHashHex}`

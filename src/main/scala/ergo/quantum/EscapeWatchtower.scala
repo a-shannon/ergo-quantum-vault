@@ -123,6 +123,8 @@ object EscapeWatchtower {
     require(config.minBoxValue >= 1000000L && config.feeNanoErg > 0)
     val scriptHash = scorex.crypto.hash.Blake2b256.hash(vaultBox.ergoTree.bytes)
     require(Base16.encode(scriptHash).equalsIgnoreCase(config.scriptHashHex), "Unexpected watched script")
+    // A stub reads its verifier from a context variable, which no transaction of the watchtower sends.
+    require(!vaultBox.ergoTree.hasDeserialize, "The watched script is a stub, which the watchtower can not spend")
     require(vaultBox.additionalTokens.nonEmpty)
     val (nft, amount) = vaultBox.additionalTokens(0)
     require(amount == 1 && Base16.encode(nft.toArray).equalsIgnoreCase(config.nftHex), "Unexpected vault NFT")

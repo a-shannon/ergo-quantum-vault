@@ -86,6 +86,7 @@ export const DEFAULT_MAX_FEE_NANO = 100_000_000n;
 /** Recommended `minAnchorRemainingBlocks` for Mode 2 batches (about one day of blocks before `INPUTS(0)` expiry). */
 export const RECOMMENDED_ANCHOR_AGE_MARGIN_BLOCKS = 720;
 export const DEFAULT_FEE_PER_BYTE_NANO = 150n;
+/** Largest transaction which a node takes from its API or from a peer by default (`maxTransactionSize`). */
 export const P2P_RELAY_TX_CAP_BYTES = 98_304;
 // Measured 1-input / 2-output signed wire sizes on `ergo-6.0.8.jar` (Pure Mode 0, Hybrid Mode 0 incl. 56 B Schnorr, Hybrid Mode 1).
 const MEASURED_BASE_TX_BYTES = Object.freeze({ pure: Object.freeze({ 0: 9724 }), hybrid: Object.freeze({ 0: 9919, 1: 9898 }) });
@@ -805,6 +806,7 @@ function assertConsensusInputBox(box, label) {
   if (!Number.isInteger(box.index) || box.index < 0 || box.index > MAX_BOX_INDEX) {
     throw new RangeError(`${label}.index must be an integer in 0..${MAX_BOX_INDEX} (required to recompute consensus ErgoBox.id)`);
   }
+  assertHeight(box.creationHeight, `${label}.creationHeight`);
   const derived = computeErgoBoxIdHex(box, txId, box.index);
   if (derived !== boxId) {
     throw new Error(
@@ -831,6 +833,15 @@ const DECIMAL = /^(?:0|[1-9][0-9]*)$/; // a node refuses a leading zero
 const MAX_LONG = 0x7fffffffffffffffn;
 const MAX_TX_ITEMS = 32_767; // inputs, data inputs or outputs of one transaction
 const MAX_BOX_INDEX = MAX_TX_ITEMS - 1;
+const MAX_HEIGHT = 0x7fffffff;
+const MAX_PROOF_BYTES = 0xffff;
+const SCHNORR_PROOF_BYTES = 56; // the proof of a public key, which another signer adds
+
+function assertHeight(height, label) {
+  if (!Number.isInteger(height) || height < 0 || height > MAX_HEIGHT) {
+    throw new Error(`${label} must be an integer in 0..${MAX_HEIGHT}, got ${height}`);
+  }
+}
 
 function parseNonNegativeBigInt(val, label) {
   if (typeof val === "bigint") {
@@ -1225,6 +1236,10 @@ function normalizeCandidateForSerializer(out) {
     throw new TypeError("Box candidate must be an object");
   }
   const rawRegs = out.additionalRegisters || {};
+  // a key such as "__proto__" would be lost in the copy
+  if (Object.prototype.toString.call(rawRegs) !== "[object Object]" || Object.keys(rawRegs).some((k) => !/^R[4-9]$/.test(k))) {
+    throw new Error("additionalRegisters must be an object with no other keys than R4 to R9");
+  }
   const normalizedRegs = {};
   for (const k of Object.keys(rawRegs).sort()) {
     normalizedRegs[k] = normalizeHex(rawRegs[k], `additionalRegisters.${k}`);
@@ -1308,6 +1323,31 @@ export function computeErgoBoxIdHex(candidate, transactionIdHex, index) {
   }
   const idxBytes = putULongVlq(index);
   return pq.toHex(pq.blake2b256(concatUint8(bwr, txIdBytes, idxBytes)));
+}
+
+/** Size of a signed transaction as nodes send it: each token id is written once, and the outputs refer to it by its number. */
+function transactionSize({ inputs, dataInputs, outputs }) {
+  const vlqSize = (n) => putULongVlq(n).length;
+  let size = vlqSize(inputs.length) + vlqSize(dataInputs.length) + 32 * dataInputs.length + vlqSize(outputs.length);
+  for (const { spendingProof: { proofBytes, extension } } of inputs) {
+    size += 32 + vlqSize(proofBytes.length / 2) + proofBytes.length / 2 + 1;
+    for (const value of Object.values(extension)) size += 1 + value.length / 2;
+  }
+  const tokenNumbers = new Map();
+  for (const output of outputs) {
+    size += boxBytesWithoutRef(output).length;
+    for (const { tokenId } of normalizeCandidateForSerializer(output).assets) {
+      if (!tokenNumbers.has(tokenId)) tokenNumbers.set(tokenId, tokenNumbers.size);
+      size += vlqSize(tokenNumbers.get(tokenId)) - 32;
+    }
+  }
+  return size + vlqSize(tokenNumbers.size) + 32 * tokenNumbers.size;
+}
+
+function assertRelayableSize(size, label) {
+  if (size > P2P_RELAY_TX_CAP_BYTES) {
+    throw new Error(`${label}: the transaction has ${size} B, more than the ${P2P_RELAY_TX_CAP_BYTES} B which a node takes by default`);
+  }
 }
 
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
@@ -1506,9 +1546,7 @@ function validateVaultBatchInputs(vaultInputs, expectedStubHex, height, modeLabe
   if (!Array.isArray(vaultInputs) || vaultInputs.length === 0) {
     throw new Error(`${modeLabel}: vaultInputs must be a non-empty array`);
   }
-  if (!Number.isInteger(height) || height < 0) {
-    throw new Error(`${modeLabel}: height must be a non-negative integer`);
-  }
+  assertHeight(height, `${modeLabel}: height`);
   const minAnchor = parseStrictSafeInt(minAnchorRemainingBlocks, `${modeLabel}: minAnchorRemainingBlocks`, 0);
   const seen = new Set();
   for (let i = 0; i < vaultInputs.length; i++) {
@@ -1873,6 +1911,9 @@ export function buildStatelessSlhDsaPureSpendTx(params) {
     })),
   ];
 
+  const tx = { inputs, dataInputs: dataIds.map((boxId) => ({ boxId })), outputs: formattedOutputs };
+  assertRelayableSize(transactionSize(tx) + externalInputs.length * SCHNORR_PROOF_BYTES, "PureMode0");
+
   return {
     vaultKind: "pure",
     schemeId: 2,
@@ -1886,11 +1927,7 @@ export function buildStatelessSlhDsaPureSpendTx(params) {
     txDigestHex: Buffer.from(txDigest).toString("hex"),
     signatureHex: Buffer.from(sig).toString("hex"),
     requiresSchnorrCoSign: externalInputs.length > 0,
-    tx: {
-      inputs,
-      dataInputs: dataIds.map((boxId) => ({ boxId })),
-      outputs: formattedOutputs,
-    },
+    tx,
   };
 }
 
@@ -1995,6 +2032,12 @@ export function buildStatelessSlhDsaHybridMode0Tx(params) {
     })),
     ...preValidatedExtInputs,
   ];
+
+  const unprovenInputs = unsignedInputs.map(({ extension }) => ({ spendingProof: { proofBytes: "", extension } }));
+  assertRelayableSize(
+    transactionSize({ inputs: unprovenInputs, dataInputs: dataIds, outputs: formattedOutputs }) + (1 + externalInputs.length) * SCHNORR_PROOF_BYTES,
+    "HybridMode0"
+  );
 
   return {
     vaultKind: "hybrid",
@@ -2139,6 +2182,9 @@ export function buildStatelessSlhDsaHybridEscapeTx(params) {
     })),
   ];
 
+  const tx = { inputs, dataInputs: dataIds.map((boxId) => ({ boxId })), outputs: formattedOutputs };
+  assertRelayableSize(transactionSize(tx) + externalInputs.length * SCHNORR_PROOF_BYTES, "HybridMode1");
+
   return {
     vaultKind: "hybrid",
     schemeId: 101,
@@ -2154,11 +2200,7 @@ export function buildStatelessSlhDsaHybridEscapeTx(params) {
     txDigestHex: Buffer.from(txDigest).toString("hex"),
     signatureHex: Buffer.from(sig).toString("hex"),
     requiresSchnorrCoSign: externalInputs.length > 0,
-    tx: {
-      inputs,
-      dataInputs: dataIds.map((boxId) => ({ boxId })),
-      outputs: formattedOutputs,
-    },
+    tx,
   };
 }
 
@@ -2190,9 +2232,7 @@ export function buildStatelessSlhDsaRentRefreshTx(params) {
     throw new Error(`Invalid amountFormat '${amountFormat}' (expected 'number' or 'string')`);
   }
   const expectedDomainBytes = resolveVaultDomainBytes(vaultKind, network);
-  if (!Number.isInteger(height) || height < 0) {
-    throw new Error(`Invalid height: ${height}`);
-  }
+  assertHeight(height, "Mode 3 height");
   const astBytes = fromHexStrict(verifierAstBytesHex, "verifierAstBytesHex");
   try {
     parseStatelessSlhDsaVerifierAst(astBytes, { vaultKind, network });
@@ -2207,7 +2247,7 @@ export function buildStatelessSlhDsaRentRefreshTx(params) {
   if (boxTree !== stubHex) {
     throw new Error("vaultBox.ergoTree does not match 64 B stub derived from verifierAstBytesHex");
   }
-  if (!Number.isInteger(vaultBox.creationHeight) || vaultBox.creationHeight < 0 || vaultBox.creationHeight > height) {
+  if (vaultBox.creationHeight > height) {
     throw new Error(`Invalid vaultBox.creationHeight: ${vaultBox.creationHeight} at height ${height}`);
   }
   const age = height - vaultBox.creationHeight;
@@ -2230,12 +2270,13 @@ export function buildStatelessSlhDsaRentRefreshTx(params) {
     );
   }
 
-  const { assets } = normalizeCandidateForSerializer(vaultBox);
+  const self = normalizeCandidateForSerializer(vaultBox);
+  totalsOf([self], "vaultBox");
   const succCandidate = {
     value: succVal,
     ergoTreeHex: stubHex,
     creationHeight: height,
-    assets,
+    assets: self.assets,
     additionalRegisters: {},
   };
   const inBytesLen = boxBytesWithoutRef(vaultBox).length;
@@ -2465,6 +2506,9 @@ function assertNodeTransactionJson(signedTx) {
     if (typeof proof.proofBytes !== "string" || !/^(?:[0-9a-f]{2})*$/i.test(proof.proofBytes)) {
       throw new Error(`signedTx.inputs[${i}].spendingProof.proofBytes must be a hex string, which is empty without a proof`);
     }
+    if (proof.proofBytes.length > 2 * MAX_PROOF_BYTES) {
+      throw new Error(`signedTx.inputs[${i}].spendingProof.proofBytes has more than ${MAX_PROOF_BYTES} B`);
+    }
     canonicalExtensionEntries(proof.extension, `signedTx.inputs[${i}].spendingProof.extension`);
   });
   outputs.forEach((output, i) => {
@@ -2479,11 +2523,13 @@ function assertNodeTransactionJson(signedTx) {
  * co-signed by a third-party prover) against the full input boxes it spends:
  *   input count/order and consensus `ErgoBox.id` of every input (and of every supplied dataInput box),
  *   canonical verifier AST template + 64 B stub on every input, per-input mode layout (`0/1` anchor,
- *   `2` delegated, `3` solo), Mode 2 anchor non-expiry, ERG conservation and no token creation,
+ *   `2` delegated, `3` solo), no claim of storage rent (variable 127 without a proof) on any input, Mode 2 anchor
+ *   non-expiry, ERG conservation and no token creation,
  *   exact size (at most 4,096 B), dust floor and `creationHeight` in `maxInputCreationHeight .. height`
  *   (consensus monotonic height) of every output,
  *   recomputed `txDigest`, and the `SLH-DSA-SHA2-128s` signature (Mode 1 also checks
- *   `blake2b256(escapeColdPk) == escapePqPkHash`). Mode 3 checks every on-chain refresh invariant.
+ *   `blake2b256(escapeColdPk) == escapePqPkHash`), and at most 98,304 B for the whole transaction, the default
+ *   `maxTransactionSize` of a node. Mode 3 checks every on-chain refresh invariant.
  *
  * `signedTx` has to be in the JSON form a node takes: `spendingProof` with `proofBytes` and `extension` on every input,
  * `dataInputs` as `{ boxId }` objects, and `ergoTree`, `assets` and `additionalRegisters` on every output.
@@ -2492,10 +2538,12 @@ function assertNodeTransactionJson(signedTx) {
  * inputs. This is what the builders make. The contracts also allow other layouts, for example a vault input in Mode 0
  * behind an external input, which this helper refuses.
  *
- * It does not check whether the boxes are on chain and unspent, nor whether the scripts of external inputs accept their
- * proofs and context variables. An entry in `warnings` names each output whose script it can not read (neither a public
- * key, nor the miner fee, nor this vault): ask a node about it. A register of an output or a context variable of a type
- * which `assertValidSigmaConstantBytes` leaves out, such as Option, String, Box or UnsignedBigInt, is refused.
+ * It does not check whether the boxes are on chain and unspent, whether the scripts of external inputs accept their proofs
+ * and context variables, the cost of the scripts, or the rules for the re-emission tokens of mainnet (EIP-27). An entry in
+ * `warnings` names each output whose script it can not read (neither a public key, nor the miner fee, nor this vault): ask
+ * a node about it. Other entries name a token burn, a miner fee above 0.1 ERG, or one below the 0.001 ERG which nodes ask
+ * for by default. A register of an output or a context variable of a type which `assertValidSigmaConstantBytes` leaves
+ * out, such as Option, String, Box or UnsignedBigInt, is refused.
  *
  * Hybrid Mode 0 additionally requires a 56 B classical Schnorr `proofBytes` on `INPUTS(0)`; this helper
  * checks its presence only (`classicalSchnorrVerified: false`): verify it with a Sigma v6 node or
@@ -2521,6 +2569,7 @@ export function verifyStatelessSlhDsaTx(params = {}) {
     requiresSchnorrCoSign: false,
     classicalSchnorrVerified: false,
     anchorRemainingBlocks: null,
+    sizeBytes: null,
     stubErgoTreeHex: null,
     verifierAstHashHex: null,
     warnings: [],
@@ -2529,6 +2578,8 @@ export function verifyStatelessSlhDsaTx(params = {}) {
   try {
     assertAllowedOptionKeys(params, VERIFY_TX_ALLOWED_KEYS, "verifyStatelessSlhDsaTx");
     verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBoxes, height, vaultKind, network });
+    state.sizeBytes = transactionSize(signedTx);
+    assertRelayableSize(state.sizeBytes, "signedTx");
     state.ok = true;
     state.reason = null;
   } catch (e) {
@@ -2536,6 +2587,12 @@ export function verifyStatelessSlhDsaTx(params = {}) {
     state.reason = e && e.message ? e.message : String(e);
   }
   return state;
+}
+
+function warnOfLowFee(state, fee) {
+  if (fee < MIN_FEE_BOX_VALUE_NANO) {
+    state.warnings.push(`low miner fee (${fee} nanoERG < ${MIN_FEE_BOX_VALUE_NANO} nanoERG): nodes do not relay the transaction by default`);
+  }
 }
 
 function assertEmptyProof(input, message) {
@@ -2564,7 +2621,7 @@ function assertConsensusOutput(output, i, height, maxInputCreationHeight) {
 
 function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBoxes, height, vaultKind, network }) {
   resolveVaultDomainBytes(vaultKind, network);
-  if (!Number.isInteger(height) || height < 0) throw new Error(`height must be a non-negative integer, got ${height}`);
+  assertHeight(height, "height");
   assertNodeTransactionJson(signedTx);
   if (!Array.isArray(inputBoxes) || inputBoxes.length !== signedTx.inputs.length) {
     throw new Error("inputBoxes must list the full box of every signed input, in the same order");
@@ -2619,6 +2676,12 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   for (let i = 1; i < vaultInputCount; i++) {
     if (modes[i] !== 2) throw new Error(`signedTx.inputs[${i}] must use Mode 2 batch delegation, got mode ${modes[i]}`);
   }
+  signedTx.inputs.forEach(({ spendingProof: { proofBytes, extension } }, i) => {
+    // a node takes this as a claim of storage rent if the box is expired; on mainnet it declines the transaction by default at any age of the box
+    if (proofBytes === "" && extension["127"] !== undefined) {
+      throw new Error(`signedTx.inputs[${i}] claims storage rent: context variable 127 without a proof`);
+    }
+  });
 
   const dataIds = signedTx.dataInputs.map((d, i) => assertBoxIdHex(d && d.boxId, `signedTx.dataInputs[${i}].boxId`));
   assertDataInputIds(dataIds, "signedTx.dataInputs");
@@ -2631,6 +2694,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     }
   }
 
+  const { erg: inErg, tokens: inTokens } = totalsOf(inputBoxes.map(normalizeCandidateForSerializer), "inputBoxes");
   if (mode === 3) {
     assertEmptyProof(signedTx.inputs[0], "Mode 3 rent refresh requires empty proofBytes on INPUTS(0)");
     verifyMode3Into(state, { inputBox: inputBoxes[0], outputs: signedTx.outputs, stubHex, height, n, maxInputCreationHeight });
@@ -2647,14 +2711,13 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     state.anchorRemainingBlocks = CONSENSUS_STORAGE_PERIOD - age0;
   }
 
-  const { erg: inErg, tokens: inTokens } = totalsOf(inputBoxes.map(normalizeCandidateForSerializer), "inputBoxes");
   let totalFee = 0n;
   const outBoxes = signedTx.outputs.map((output, i) => {
     const c = assertConsensusOutput(output, i, height, maxInputCreationHeight);
     if (c.ergoTreeHex === MINER_FEE_ERGO_TREE_HEX) {
       totalFee += c.value;
     } else if (c.ergoTreeHex !== stubHex && !txSdk.assertErgoTree(c.ergoTreeHex, `outputs[${i}].ergoTree`)) {
-      state.warnings.push(`outputs[${i}] pays to a script which this library can not read: ask a node whether it can be spent`);
+      state.warnings.push(`outputs[${i}] pays to a script which this library can not read: ask a node whether it takes the script, and whether the box can be spent`);
     }
     return c;
   });
@@ -2663,6 +2726,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   if (totalFee > DEFAULT_MAX_FEE_NANO) {
     state.warnings.push(`high miner fee (${totalFee} nanoERG > ${DEFAULT_MAX_FEE_NANO} nanoERG)`);
   }
+  warnOfLowFee(state, totalFee);
   for (const [tid, inAmt] of inTokens.entries()) {
     const outAmt = outTokens.get(tid) || 0n;
     if (outAmt < inAmt) {
@@ -2689,6 +2753,8 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   let pk;
   if (mode === 0) {
     pk = fromHexStrict(astInfo.primaryPqPkHex, "primaryPqPkHex");
+    // the hybrid script reads variable 2 in Mode 0 as well, and fails if it has another type
+    if (vaultKind === "hybrid" && ext0["2"] !== undefined) decodeSigmaCollByteHex(ext0["2"], "signedTx.inputs[0] extension var 2");
   } else {
     pk = decodeSigmaCollByteHex(ext0["2"], "signedTx.inputs[0] extension var 2 (escapeColdPk)");
     if (pk.length !== SLHDSA_PK_BYTES) throw new Error("escapeColdPk must be 32 B");
@@ -2744,4 +2810,5 @@ function verifyMode3Into(state, { inputBox, outputs, stubHex, height, n, maxInpu
   }
   for (let i = 0; i < outputs.length; i++) assertConsensusOutput(outputs[i], i, height, maxInputCreationHeight);
   if (outErg !== self.value) throw new Error(`ERG conservation mismatch (input=${self.value}, outputs=${outErg})`);
+  warnOfLowFee(state, self.value - succ.value);
 }

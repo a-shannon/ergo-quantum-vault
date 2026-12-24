@@ -142,13 +142,18 @@ amount.value = "0.0000000001";
 assert.throws(() => helpers.nanoErg("amount"));
 const fields = new Map();
 const nodeText = (item) => (typeof item === "string" ? item : item && item.text ? item.text : "");
+const docListeners = new Map();
 const documentStub = {
+  addEventListener(ev, fn) { if (!docListeners.has(ev)) docListeners.set(ev, []); docListeners.get(ev).push(fn); },
   getElementById(id) {
     if (!fields.has(id)) {
       fields.set(id, {
-        value: "", style: {}, textContent: "", listeners: new Map(),
+        id, value: "", style: {}, textContent: "", listeners: new Map(),
         addEventListener(ev, fn) { if (!this.listeners.has(ev)) this.listeners.set(ev, []); this.listeners.get(ev).push(fn); },
-        dispatch(ev) { for (const fn of this.listeners.get(ev) || []) fn({ target: this }); },
+        dispatch(ev) {
+          for (const fn of this.listeners.get(ev) || []) fn({ target: this });
+          for (const fn of docListeners.get(ev) || []) fn({ target: this });
+        },
         replaceChildren(...kids) { this.textContent = kids.map(nodeText).join(""); }
       });
     }
@@ -176,9 +181,10 @@ const ui = vm.createContext({
   patchL1ErgoTreeForNft: () => fixture.vaultErgoTreeHex, buildPersonalRegisters: () => ({}),
   formRevision: 0, lastPersonalSignedTx: {}, lastPersonalIsPreview: false, qvWalletCtx: null, qvActiveApi: "https://node.invalid",
   importedVaultErgoTreeHex: "tree", importedVerifierAstHex: "ast",
-  rescuedSeedNftPairs: new Map()
+  sessionHighWaterNextLeaf: new Map(), sessionLeafField: new Map(), rescuedSeedNftPairs: new Map(), verifiedImports: new Map()
 });
-for (const name of ["explorerLink", "randomHex32", "buildFixtureTx", "currentSeedNftKey", "activeRescueInfo", "isRescueLocked",
+for (const name of ["explorerLink", "randomHex32", "buildFixtureTx", "normalizeHex32Field", "seedNftKey",
+    "sessionLeafMark", "rememberLeafField", "currentSeedNftKey", "restoreImportedScript", "activeRescueInfo", "isRescueLocked",
     "updatePersonalSummary", "assertNotRescueMode", "invalidatePersonalTx",
     "connectQvNautilus", "mintPersonalPqVault", "nanoErg", "syncQvTestnet", "parseStrictHeightField", "parseStrictLeafField",
     "buildPersonalZeroSchnorrSpend", "buildPersonalRentTopUp", "exportEncryptedKeystore", "handleKeystoreImport",
@@ -187,7 +193,10 @@ for (const name of ["explorerLink", "randomHex32", "buildFixtureTx", "currentSee
   assert.ok(source, name);
   vm.runInContext(source[0], ui);
 }
-// Wire the real personal form and keystore-import event listeners from docs/index.html into the UI harness.
+// Wire the real document-level personal-tx invalidation and personal form/keystore listeners from docs/index.html.
+const docListenerBlock = inline.match(/const PERSONAL_TX_FIELD_IDS = new Set\([\s\S]*?document\.addEventListener\("change", onPersonalFieldChange, true\);/);
+assert.ok(docListenerBlock, "document-level personal-tx listeners");
+vm.runInContext(docListenerBlock[0], ui);
 const listenerBlock = inline.match(/document\.getElementById\("qvGenSeedBtn"\)\.addEventListener\([\s\S]*?document\.getElementById\("qvPersonalNft"\)\.addEventListener\([^\n]+\);/);
 assert.ok(listenerBlock, "personal form listeners");
 vm.runInContext(listenerBlock[0], ui);
@@ -233,7 +242,9 @@ ui.TN_KIT.buildEip12LockTx = () => ({ inputs: [{ boxId: mintId }], outputs: [{}]
 ui.lastPersonalSignedTx = {};
 ui.importedVerifierAstHex = "ast";
 const mintRevision = ui.formRevision;
+documentStub.getElementById("qvPersonalLeafIdx").value = "1";
 await ui.mintPersonalPqVault(false);
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "0");
 assert.equal(documentStub.getElementById("qvPersonalNft").value, mintId);
 assert.equal(ui.formRevision, mintRevision + 2);
 assert.equal(ui.lastPersonalSignedTx, null);
@@ -256,25 +267,33 @@ for (const [form, ids] of Object.entries({
   buildPersonalZeroSchnorrSpend: ["txHeight", "qvPersonalCreationHeight"], buildPersonalRentTopUp: ["txHeight", "qvPersonalCreationHeight"]
 })) {
   formCalls.length = 0;
+  ui.sessionHighWaterNextLeaf.clear();
   setFields({ ...typedHeights, qvPersonalLeafIdx: "0" });
   await ui[form](false);
   assert.equal(formCalls.length, 1, form);
   assert.equal(formCalls[0].height ?? formCalls[0].creationHeight, 900005, form);
   if (ids.length === 2) assert.equal(formCalls[0].inputCreationHeight, 900001, form);
+  ui.sessionHighWaterNextLeaf.clear();
   for (const id of ids) {
     for (const typed of ["", "abc", "900001x", "9e5", "900,001", "900001.5", "-1", "0900001"]) {
       setFields({ ...typedHeights, qvPersonalLeafIdx: "0", [id]: typed });
-      try { await ui[form](false); } catch (e) { assert.match(e.message, /must be a non-negative decimal integer/); }
+      let reason = "";
+      documentStub.getElementById("qvPersonalStatus").textContent = "";
+      try { await ui[form](false); reason = documentStub.getElementById("qvPersonalStatus").textContent; }
+      catch (e) { reason = e.message; }
+      const expectedReason = (id === "qvPersonalCreationHeight" && typed === "") ? /Creation Height/ : /must be a non-negative decimal integer/;
+      assert.match(reason, expectedReason, `${form}: ${id} "${typed}"`);
       assert.equal(formCalls.length, 1, `${form}: ${id} "${typed}"`);
     }
   }
 }
-// Seed-Rescue Mode on docs/index.html recovers seed/NFT/leaf, renders no vault P2S, resists no-op/Nautilus/profile
+// Seed-Rescue Mode on docs/index.html recovers seed/NFT/leaf, renders no vault P2S, resists no-op/0x/case/Nautilus/profile
 // edits on the rescued pair, and blocks minting, signing, refresh, broadcast, keystore export and stub descriptor export.
 ui.window.ErgoPqTxSdk.decryptKeystoreV1 = async (_env, _pass, opts) => {
   if (!opts || !opts.allowUncheckedScript) throw new Error("Keystore has no vaultErgoTreeHex");
+  ui.lastPersonalSignedTx = { builtWhileDecrypting: true };
   return {
-    masterSeedHex: fixture.masterSeedHex, vaultNftHex: fixture.vaultNftHex,
+    masterSeedHex: ` ${fixture.masterSeedHex.toUpperCase()} `, vaultNftHex: `0X${fixture.vaultNftHex.toUpperCase()}`,
     tierName: fixture.tierName, treeDepth: fixture.treeDepth,
     merkleRootHex: "aa".repeat(16), nextLeafIndex: 20, templateId: "HASH_L1_D4"
   };
@@ -282,7 +301,6 @@ ui.window.ErgoPqTxSdk.decryptKeystoreV1 = async (_env, _pass, opts) => {
 await ui.handleKeystoreImport({ text: async () => "{}" });
 assert.match(documentStub.getElementById("qvPersonalStatus").textContent, /Keystore Import Error: Keystore has no vaultErgoTreeHex/);
 assert.equal(ui.isRescueLocked(), false);
-ui.lastPersonalSignedTx = { stale: true };
 // Trigger Rescue Seed Only through the actual qvRescueKsFile change listener so { allowUncheckedScript: true } wiring is pinned.
 const rescueInput = documentStub.getElementById("qvRescueKsFile");
 rescueInput.files = [{ text: async () => "{}" }];
@@ -291,17 +309,27 @@ await new Promise((r) => setImmediate(r));
 assert.equal(rescueInput.value, "");
 assert.equal(ui.isRescueLocked(), true);
 assert.equal(ui.lastPersonalSignedTx, null);
-assert.equal(documentStub.getElementById("qvPersonalSeed").value, fixture.masterSeedHex);
+assert.equal(documentStub.getElementById("qvPersonalSeed").value.trim().toLowerCase(), fixture.masterSeedHex);
 assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "20");
 assert.match(documentStub.getElementById("qvPersonalSummary").textContent, /Seed-Rescue Mode \(Read-Only\)/);
 assert.doesNotMatch(documentStub.getElementById("qvPersonalSummary").textContent, /Testnet .*P2S:/);
-// No-op edits (trailing space, re-typed NFT, profile switch, Nautilus connect) MUST stay locked on the rescued pair.
-documentStub.getElementById("qvPersonalSeed").value = `${fixture.masterSeedHex} `;
-documentStub.getElementById("qvPersonalSeed").dispatch("input");
-assert.equal(ui.isRescueLocked(), true);
-documentStub.getElementById("qvPersonalNft").value = fixture.vaultNftHex.toUpperCase();
-documentStub.getElementById("qvPersonalNft").dispatch("input");
-assert.equal(ui.isRescueLocked(), true);
+// No-op edits (trailing spaces, uppercase, 0x/0X prefixes on seed/NFT, profile switch, Nautilus connect) MUST stay locked.
+for (const [seedVal, nftVal] of [
+  [`${fixture.masterSeedHex} `, fixture.vaultNftHex],
+  [fixture.masterSeedHex.toUpperCase(), `${fixture.vaultNftHex} `],
+  [`0x${fixture.masterSeedHex}`, fixture.vaultNftHex],
+  [fixture.masterSeedHex, ` 0X${fixture.vaultNftHex.toUpperCase()} `],
+  [`0x${fixture.masterSeedHex}`, `0x${fixture.vaultNftHex}`]
+]) {
+  documentStub.getElementById("qvPersonalSeed").value = seedVal;
+  documentStub.getElementById("qvPersonalSeed").dispatch("input");
+  documentStub.getElementById("qvPersonalNft").value = nftVal;
+  documentStub.getElementById("qvPersonalNft").dispatch("input");
+  assert.equal(ui.isRescueLocked(), true, `expected rescue lock for (${seedVal}, ${nftVal})`);
+  assert.match(documentStub.getElementById("qvPersonalSummary").textContent, /Seed-Rescue Mode \(Read-Only\)/);
+}
+documentStub.getElementById("qvPersonalSeed").value = fixture.masterSeedHex;
+documentStub.getElementById("qvPersonalNft").value = fixture.vaultNftHex;
 documentStub.getElementById("qvPersonalProfile").dispatch("change");
 assert.equal(ui.isRescueLocked(), true);
 ui.TN_KIT.connectNautilus = async () => ({ changeAddress: "abc", height: 900002, balanceNano: 0, utxos: [{ boxId: "ff".repeat(32) }] });
@@ -326,32 +354,201 @@ for (const [fn, expected] of [
 }
 assert.equal(formCalls.length, 0);
 assert.equal(submitCalls, 0);
-// Pasting a different NFT unlocks for that different pair, and pasting the rescued NFT back re-locks immediately.
+// Pasting a different seed (keeping rescued NFT) unlocks, and pasting the rescued seed back re-locks immediately.
+documentStub.getElementById("qvPersonalSeed").value = "cc".repeat(32);
+documentStub.getElementById("qvPersonalSeed").dispatch("input");
+assert.equal(ui.isRescueLocked(), false);
+documentStub.getElementById("qvPersonalSeed").value = fixture.masterSeedHex;
+documentStub.getElementById("qvPersonalSeed").dispatch("input");
+assert.equal(ui.isRescueLocked(), true);
 documentStub.getElementById("qvPersonalNft").value = "ee".repeat(32);
 documentStub.getElementById("qvPersonalNft").dispatch("input");
 assert.equal(ui.isRescueLocked(), false);
+ui.qvWalletCtx = { changeAddress: "abc", height: 900002, balanceNano: 0, utxos: [{ boxId: fixture.vaultNftHex }] };
+await ui.mintPersonalPqVault(false);
+assert.match(documentStub.getElementById("qvPersonalStatus").textContent, /Refusing to mint or export a lock transaction in Seed-Rescue Mode/);
+assert.equal(formCalls.length, 0);
+assert.equal(documentStub.getElementById("qvPersonalNft").value, "ee".repeat(32));
+// Pasting the rescued NFT back re-locks immediately.
 documentStub.getElementById("qvPersonalNft").value = fixture.vaultNftHex;
 documentStub.getElementById("qvPersonalNft").dispatch("input");
 assert.equal(ui.isRescueLocked(), true);
-// Clicking Regenerate generates a new seed, resets leaf index to 0 and exits Seed-Rescue Mode.
+// Clicking Regenerate generates a new seed, replaces a stale rescued NFT with the connected wallet's UTXO boxId, resets leaf to 0 and exits Seed-Rescue Mode.
+ui.qvWalletCtx = { changeAddress: "abc", height: 900002, balanceNano: 0, utxos: [{ boxId: "ff".repeat(32) }] };
 documentStub.getElementById("qvPersonalLeafIdx").value = "20";
 documentStub.getElementById("qvGenSeedBtn").dispatch("click");
 assert.equal(ui.isRescueLocked(), false);
+assert.equal(documentStub.getElementById("qvPersonalNft").value, "ff".repeat(32));
 assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "0");
-// Importing a strictly verified keystore clears Seed-Rescue Mode for that pair, renders custom stub P2S accurately,
-// and refuses misleading template descriptor export for custom stubs or mislabeled inline scripts.
+// Signing leaf 0 with 0x-prefixed NFT advances sessionHighWaterNextLeaf under the normalized (seed, nft) key so exporting
+// without/with 0x cannot regress nextLeafIndex, while a different seed with the same NFT starts at mark 0.
+ui.sessionHighWaterNextLeaf.clear();
+ui.sessionLeafField.clear();
+setFields({ qvPersonalSeed: fixture.masterSeedHex, qvPersonalNft: `0x${"dd".repeat(32)}`, qvPersonalLeafIdx: "0", qvPersonalVaultBoxId: mintId, qvRecipientAddr: "abc", qvPersonalSpendErg: "0.5", txHeight: "900005", qvPersonalCreationHeight: "900001" });
+await ui.buildPersonalZeroSchnorrSpend();
+const ddSessionKey = ui.seedNftKey(fixture.masterSeedHex, "dd".repeat(32));
+assert.equal(ui.sessionHighWaterNextLeaf.get(ddSessionKey), 1);
+assert.equal(ui.sessionLeafMark("cc".repeat(32), "dd".repeat(32)), 0);
+// Broadcast never silently signs a new leaf when lastPersonalSignedTx is null, while editing non-tx fields
+// (#qvKeystorePass, #qvApiUrl) and exporting a keystore after signing preserves lastPersonalSignedTx for Broadcast,
+// and editing a real tx field (#qvPersonalSpendErg) still invalidates lastPersonalSignedTx.
+let exportedLeafIdx = null;
+ui.window.ErgoPqTxSdk.encryptKeystoreV1 = async (payload) => { exportedLeafIdx = payload.nextLeafIndex; return { merkleRootHex: "aa".repeat(16) }; };
+assert.ok(ui.lastPersonalSignedTx);
+documentStub.getElementById("qvKeystorePass").value = "fixture-passphrase";
+documentStub.getElementById("qvKeystorePass").dispatch("input");
+documentStub.getElementById("qvKeystorePass").dispatch("change");
+documentStub.getElementById("qvApiUrl").value = "http://127.0.0.1:9052";
+documentStub.getElementById("qvApiUrl").dispatch("input");
+documentStub.getElementById("qvApiUrl").dispatch("change");
+assert.ok(ui.lastPersonalSignedTx, "editing passphrase or API URL must not clear lastPersonalSignedTx");
+setFields({ qvPersonalNft: "dd".repeat(32), qvPersonalLeafIdx: "0" });
+await ui.exportEncryptedKeystore();
+assert.equal(exportedLeafIdx, 1);
+submitCalls = 0;
+await ui.broadcastPersonalZeroSchnorrTx();
+assert.equal(submitCalls, 1);
+documentStub.getElementById("qvPersonalSpendErg").value = "0.4";
+documentStub.getElementById("qvPersonalSpendErg").dispatch("input");
+assert.equal(ui.lastPersonalSignedTx, null, "editing a tx field must invalidate lastPersonalSignedTx");
+formCalls.length = 0;
+await ui.broadcastPersonalZeroSchnorrTx();
+assert.match(documentStub.getElementById("qvPersonalStatus").textContent, /No signed personal transaction ready to broadcast/);
+assert.equal(formCalls.length, 0);
+assert.equal(submitCalls, 1);
+exportedLeafIdx = null;
+setFields({ qvPersonalNft: `0x${"dd".repeat(32)}`, qvPersonalLeafIdx: "0", qvKeystorePass: "fixture-passphrase" });
+await ui.exportEncryptedKeystore();
+assert.equal(exportedLeafIdx, 1);
+// Typed leaf index on an unimported vault is remembered across direct NFT switches, minting another vault, and returning.
+const manualNft = "99".repeat(32);
+setFields({ qvPersonalSeed: fixture.masterSeedHex, qvPersonalNft: manualNft, qvPersonalLeafIdx: "3" });
+documentStub.getElementById("qvPersonalLeafIdx").dispatch("input");
+documentStub.getElementById("qvPersonalNft").value = "77".repeat(32);
+documentStub.getElementById("qvPersonalNft").dispatch("input");
+documentStub.getElementById("qvPersonalLeafIdx").value = "0";
+documentStub.getElementById("qvPersonalNft").value = manualNft;
+documentStub.getElementById("qvPersonalNft").dispatch("input");
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "3");
+const secondFreshMint = "88".repeat(32);
+ui.TN_KIT.buildEip12LockTx = () => ({ inputs: [{ boxId: secondFreshMint }], outputs: [{}] });
+ui.qvWalletCtx = { changeAddress: "abc", height: 900002, balanceNano: 0, utxos: [{ boxId: secondFreshMint }] };
+await ui.mintPersonalPqVault(false);
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "0");
+documentStub.getElementById("qvPersonalNft").value = manualNft;
+documentStub.getElementById("qvPersonalNft").dispatch("input");
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "3");
+// Importing a strictly verified keystore clears Seed-Rescue Mode for that pair, records its normalized session HWM across
+// all profiles/depths/tiers for that (seed, nft), preserves higher reconciled leaf fields, survives no-op/paste-back/profile
+// edits via verifiedImports, prevents leaf reuse after minting another vault or switching depth/tier, and refuses misleading
+// template descriptor export.
 const template = sdk.deriveStubVault("STUB_HASH_L5_D4", fixture.vaultNftHex);
 const customStubVerifier = template.verifierAstHex.replace(/..$/, (b) => (b === "00" ? "01" : "00"));
 const customStubTree = template.stubErgoTreeHex.replace(template.verifierHashHex, pq.toHex(pq.blake2b256(pq.fromHex(customStubVerifier))));
 ui.getSelectedProfile = () => sdk.VAULT_TEMPLATES.STUB_HASH_L5_D4;
+let mockImportLeaf = 1;
 ui.window.ErgoPqTxSdk.decryptKeystoreV1 = async () => ({
-  masterSeedHex: fixture.masterSeedHex, vaultNftHex: fixture.vaultNftHex,
-  tierName: "L5-256", treeDepth: 4, merkleRootHex: "aa".repeat(32), nextLeafIndex: 1,
+  masterSeedHex: fixture.masterSeedHex, vaultNftHex: `0X${fixture.vaultNftHex.toUpperCase()}`,
+  tierName: "L5-256", treeDepth: 4, merkleRootHex: "aa".repeat(32), nextLeafIndex: mockImportLeaf,
   templateId: "STUB_HASH_L5_D4", vaultErgoTreeHex: customStubTree, verifierAstHex: customStubVerifier
 });
 await ui.handleKeystoreImport({ text: async () => "{}" });
 assert.equal(ui.isRescueLocked(), false);
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "1");
+// Re-importing an older stale backup (nextLeafIndex=0) preserves the higher session HWM (1) in both map and form field.
+mockImportLeaf = 0;
+await ui.handleKeystoreImport({ text: async () => "{}" });
+assert.equal(ui.sessionLeafMark(fixture.masterSeedHex, fixture.vaultNftHex), 1);
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "1");
+mockImportLeaf = 1;
+// Raising the leaf field manually to on-chain 3 (above mark 1) is preserved across minting another vault and returning.
+documentStub.getElementById("qvPersonalLeafIdx").value = "3";
+documentStub.getElementById("qvPersonalLeafIdx").dispatch("input");
+const freshMintId = "bb".repeat(32);
+ui.TN_KIT.buildEip12LockTx = () => ({ inputs: [{ boxId: freshMintId }], outputs: [{}] });
+ui.qvWalletCtx = { changeAddress: "abc", height: 900002, balanceNano: 0, utxos: [{ boxId: freshMintId }] };
+await ui.mintPersonalPqVault(false);
+assert.equal(documentStub.getElementById("qvPersonalNft").value, freshMintId);
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "0");
+// Return to restored vault X via NFT edit: leaf index rises back to reconciled 3 (not lowered to mark 1), and forcing leaf 0 refuses to sign.
+documentStub.getElementById("qvPersonalNft").value = fixture.vaultNftHex;
+documentStub.getElementById("qvPersonalNft").dispatch("input");
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "3");
+assert.equal(ui.importedVaultErgoTreeHex, customStubTree);
+assert.equal(ui.importedVerifierAstHex, customStubVerifier);
+formCalls.length = 0;
+documentStub.getElementById("qvPersonalLeafIdx").value = "0";
+await ui.buildPersonalZeroSchnorrSpend();
+assert.match(documentStub.getElementById("qvPersonalStatus").textContent, /STOP-on-rollback: leafIndex 0 is below session high-water mark 1/);
+assert.equal(formCalls.length, 0);
+// Even if a user types 0 into the leaf field (recording kept="0"), restoreImportedScript still raises the field back to mark 1.
+documentStub.getElementById("qvPersonalLeafIdx").dispatch("input");
+documentStub.getElementById("qvPersonalProfile").dispatch("change");
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "1");
+// Restore reconciled leaf 3 before testing cross-depth / cross-tier retention.
+documentStub.getElementById("qvPersonalLeafIdx").value = "3";
+documentStub.getElementById("qvPersonalLeafIdx").dispatch("input");
+// Switching to a different depth (STUB_HASH_L5_D6) or tier (HASH_L1_D4) STILL enforces the session HWM for (seed, nft)
+// because deriveLeafSecrets is independent of treeDepth and L1-128 truncates L5-256 leaf secrets.
+for (const otherProf of [sdk.VAULT_TEMPLATES.STUB_HASH_L5_D6, sdk.VAULT_TEMPLATES.HASH_L1_D4]) {
+  ui.getSelectedProfile = () => otherProf;
+  documentStub.getElementById("qvPersonalLeafIdx").value = "0";
+  documentStub.getElementById("qvPersonalProfile").dispatch("change");
+  assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "3", otherProf.id);
+  documentStub.getElementById("qvPersonalLeafIdx").value = "0";
+  await ui.buildPersonalZeroSchnorrSpend();
+  assert.match(documentStub.getElementById("qvPersonalStatus").textContent, /STOP-on-rollback: leafIndex 0 is below session high-water mark 1/, otherProf.id);
+  assert.equal(formCalls.length, 0, otherProf.id);
+}
+ui.getSelectedProfile = () => sdk.VAULT_TEMPLATES.STUB_HASH_L5_D4;
+documentStub.getElementById("qvPersonalProfile").dispatch("change");
+// Connecting Nautilus when unlocked remembers the outgoing vault's leaf field and restores a known incoming vault's script and mark.
+documentStub.getElementById("qvPersonalNft").value = manualNft;
+documentStub.getElementById("qvPersonalNft").dispatch("input");
+documentStub.getElementById("qvPersonalLeafIdx").value = "5";
+ui.TN_KIT.connectNautilus = async () => ({ changeAddress: "abc", height: 900003, balanceNano: 0, utxos: [{ boxId: fixture.vaultNftHex }] });
+await ui.connectQvNautilus();
+assert.equal(ui.sessionLeafField.get(ui.seedNftKey(fixture.masterSeedHex, manualNft)), "5");
+assert.equal(ui.importedVaultErgoTreeHex, customStubTree);
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "3");
+// Minting again with the restored vault's own boxId keeps mark 1 instead of resetting to 0.
+ui.TN_KIT.buildEip12LockTx = () => ({ inputs: [{ boxId: fixture.vaultNftHex }], outputs: [{}] });
+ui.qvWalletCtx = { changeAddress: "abc", height: 900002, balanceNano: 0, utxos: [{ boxId: fixture.vaultNftHex }] };
+await ui.mintPersonalPqVault(false);
+assert.equal(documentStub.getElementById("qvPersonalLeafIdx").value, "1");
+// No-op seed/NFT edits and profile round-trips preserve or drop verifiedImports accurately.
+documentStub.getElementById("qvPersonalSeed").value = `${fixture.masterSeedHex} `;
+documentStub.getElementById("qvPersonalSeed").dispatch("input");
+assert.equal(ui.importedVaultErgoTreeHex, customStubTree);
+assert.equal(ui.importedVerifierAstHex, customStubVerifier);
+documentStub.getElementById("qvPersonalSeed").value = fixture.masterSeedHex;
+documentStub.getElementById("qvPersonalSeed").dispatch("input");
+for (const nftVal of [`${fixture.vaultNftHex} `, `0x${fixture.vaultNftHex}`, fixture.vaultNftHex]) {
+  documentStub.getElementById("qvPersonalNft").value = nftVal;
+  documentStub.getElementById("qvPersonalNft").dispatch("input");
+  assert.equal(ui.importedVaultErgoTreeHex, customStubTree);
+  assert.equal(ui.importedVerifierAstHex, customStubVerifier);
+}
+ui.getSelectedProfile = () => sdk.VAULT_TEMPLATES.STUB_HASH_L5_D6;
+documentStub.getElementById("qvPersonalProfile").dispatch("change");
+assert.equal(ui.importedVaultErgoTreeHex, null);
+assert.equal(ui.importedVerifierAstHex, null);
+ui.getSelectedProfile = () => sdk.VAULT_TEMPLATES.STUB_HASH_L5_D4;
+documentStub.getElementById("qvPersonalProfile").dispatch("change");
+assert.equal(ui.importedVaultErgoTreeHex, customStubTree);
+assert.equal(ui.importedVerifierAstHex, customStubVerifier);
 assert.ok(documentStub.getElementById("qvPersonalSummary").textContent.includes(sdk.encodeP2SAddress(customStubTree, "testnet")));
+// Rescue-importing the same pair clears its cached verifiedImports entry.
+const savedPairKey = ui.seedNftKey(fixture.masterSeedHex, fixture.vaultNftHex);
+assert.equal(ui.verifiedImports.has(savedPairKey), true);
+await ui.handleKeystoreImport({ text: async () => "{}" }, { allowUncheckedScript: true });
+assert.equal(ui.verifiedImports.has(savedPairKey), false);
+assert.equal(ui.isRescueLocked(), true);
+// Re-import strictly so subsequent descriptor assertions run outside Seed-Rescue Mode.
+await ui.handleKeystoreImport({ text: async () => "{}" });
+assert.equal(ui.isRescueLocked(), false);
+documentStub.getElementById("qvPersonalNft").value = fixture.vaultNftHex;
+ui.updatePersonalSummary();
 assert.ok(!documentStub.getElementById("qvPersonalSummary").textContent.includes(template.testnetP2s));
 ui.exportAndVerifyStubDescriptor();
 assert.match(documentStub.getElementById("qvPersonalStatus").textContent, /Imported custom stub script does not match compiled template/);

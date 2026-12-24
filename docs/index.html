@@ -1160,13 +1160,22 @@
     };
     let lastBuiltTxStr = "";
     let formRevision = 0;
-    document.addEventListener("input", () => invalidatePersonalTx(false));
-    document.addEventListener("change", () => invalidatePersonalTx(false), true);
+    const PERSONAL_TX_FIELD_IDS = new Set([
+      "qvRecipientAddr", "qvPersonalProfile", "qvPersonalSeed", "qvPersonalNft",
+      "qvPersonalLockErg", "qvHotOwnerPk", "qvPersonalSpendErg", "qvPersonalLeafIdx",
+      "qvPersonalVaultBoxId", "qvPersonalCreationHeight", "txHeight"
+    ]);
+    function onPersonalFieldChange(ev) {
+      if (ev && ev.target && PERSONAL_TX_FIELD_IDS.has(ev.target.id)) invalidatePersonalTx(false);
+    }
+    document.addEventListener("input", onPersonalFieldChange);
+    document.addEventListener("change", onPersonalFieldChange, true);
     let lastPersonalSignedTx = null;
     let lastPersonalIsPreview = true;
     let importedVaultErgoTreeHex = null;
     let importedVerifierAstHex = null;
     const rescuedSeedNftPairs = new Map();
+    const verifiedImports = new Map();
     let qvWalletCtx = null;
     let qvActiveApi = "https://api-testnet.ergoplatform.com";
     const TN_KIT = window.ErgoTestnetKit;
@@ -1245,13 +1254,52 @@
     }
 
     const sessionHighWaterNextLeaf = new Map();
+    const sessionLeafField = new Map();
+
+    function normalizeHex32Field(raw) {
+      return String(raw || "").trim().toLowerCase().replace(/^0x/, "");
+    }
+
+    function seedNftKey(seed, nft) {
+      return `${normalizeHex32Field(seed)}:${normalizeHex32Field(nft)}`;
+    }
+
+    function sessionLeafMark(seedHex, nftHex) {
+      return sessionHighWaterNextLeaf.get(seedNftKey(seedHex, nftHex)) || 0;
+    }
+
+    function rememberLeafField() {
+      const leafEl = document.getElementById("qvPersonalLeafIdx");
+      if (!leafEl) return;
+      const key = currentSeedNftKey();
+      if (key !== ":") sessionLeafField.set(key, String(leafEl.value || "").trim());
+    }
 
     function currentSeedNftKey() {
       const seedEl = document.getElementById("qvPersonalSeed");
       const nftEl = document.getElementById("qvPersonalNft");
-      const seed = String(seedEl ? seedEl.value : "").trim().toLowerCase();
-      const nft = String(nftEl ? nftEl.value : "").trim().toLowerCase();
-      return `${seed}:${nft}`;
+      return seedNftKey(seedEl ? seedEl.value : "", nftEl ? nftEl.value : "");
+    }
+
+    function restoreImportedScript() {
+      const prof = getSelectedProfile();
+      const seedEl = document.getElementById("qvPersonalSeed");
+      const nftEl = document.getElementById("qvPersonalNft");
+      const leafEl = document.getElementById("qvPersonalLeafIdx");
+      if (seedEl && nftEl && leafEl) {
+        const key = seedNftKey(seedEl.value, nftEl.value);
+        const mark = sessionHighWaterNextLeaf.get(key) || 0;
+        const kept = sessionLeafField.get(key);
+        if (kept !== undefined) leafEl.value = kept;
+        if (mark > 0) {
+          const cur = Number(String(leafEl.value || "").trim());
+          if (!Number.isSafeInteger(cur) || cur < mark) leafEl.value = String(mark);
+        }
+      }
+      const known = verifiedImports.get(currentSeedNftKey());
+      if (!known || known.profileId !== prof.id) return;
+      importedVaultErgoTreeHex = known.vaultErgoTreeHex;
+      importedVerifierAstHex = known.verifierAstHex;
     }
 
     function activeRescueInfo() {
@@ -1379,7 +1427,9 @@
         document.getElementById("qvRecipientAddr").value = qvWalletCtx.changeAddress;
         if (qvWalletCtx.height) document.getElementById("txHeight").value = String(qvWalletCtx.height);
         if (hasUtxos && !lockedBefore) {
+          rememberLeafField();
           document.getElementById("qvPersonalNft").value = qvWalletCtx.utxos[0].boxId;
+          restoreImportedScript();
         }
         document.getElementById("qvLiveStatus").textContent = lockedBefore
           ? `Nautilus Testnet connected (${qvWalletCtx.changeAddress.slice(0, 14)}... | ${(Number(qvWalletCtx.balanceNano)/1e9).toFixed(3)} tERG) - Seed-Rescue Mode kept your recovered NFT field unchanged.`
@@ -1434,7 +1484,13 @@
         let nftHex = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
         if (qvWalletCtx && qvWalletCtx.utxos && qvWalletCtx.utxos.length > 0) {
           nftHex = qvWalletCtx.utxos[0].boxId;
+          if (rescuedSeedNftPairs.has(seedNftKey(seedHex, nftHex))) {
+            throw new Error(
+              "Refusing to mint or export a lock transaction in Seed-Rescue Mode: this seed/NFT pair came from an unverified backup. Generate a new seed, enter a different seed/NFT pair, or import a verified keystore."
+            );
+          }
           invalidatePersonalTx(true);
+          rememberLeafField();
           document.getElementById("qvPersonalNft").value = nftHex;
         }
         const treeHex = patchL1ErgoTreeForNft(nftHex, prof.id);
@@ -1458,6 +1514,8 @@
           unsignedTx.outputs[0].additionalRegisters = buildPersonalRegisters(prof, exactXmss.root, hotPkHex);
           invalidatePersonalTx(true);
           document.getElementById("qvPersonalNft").value = mintedId;
+          document.getElementById("qvPersonalLeafIdx").value = String(sessionLeafMark(seedHex, mintedId));
+          rememberLeafField();
           updatePersonalSummary();
         } else {
           if (submitViaNautilus) throw new Error("Connect Nautilus (Testnet Only) first before signing.");
@@ -1529,6 +1587,13 @@
         }
         const inputCreationHeight = parseStrictHeightField("qvPersonalCreationHeight", "Creation Height");
         const leafIdx = parseStrictLeafField(prof.maxLeaves, false);
+        const vaultSessionKey = seedNftKey(seedHex, nftHex);
+        const prevHwm = sessionHighWaterNextLeaf.get(vaultSessionKey) || 0;
+        if (leafIdx < prevHwm) {
+          throw new Error(
+            `STOP-on-rollback: leafIndex ${leafIdx} is below session high-water mark ${prevHwm} for this vault. Reconcile on-chain state before signing.`
+          );
+        }
         const lockNano  = nanoErg("qvPersonalLockErg");
         const spendNano = nanoErg("qvPersonalSpendErg");
         const feeNano   = 2000000n;
@@ -1578,11 +1643,10 @@
         }
         if (revision !== formRevision) return;
         const nextSafeLeaf = leafIdx + 1;
-        const vaultSessionKey = `${prof.id}:${nftHex}`;
-        const prevHwm = sessionHighWaterNextLeaf.get(vaultSessionKey) || 0;
-        const updatedNextLeaf = Math.max(prevHwm, nextSafeLeaf);
+        const updatedNextLeaf = Math.max(sessionHighWaterNextLeaf.get(vaultSessionKey) || 0, nextSafeLeaf);
         sessionHighWaterNextLeaf.set(vaultSessionKey, updatedNextLeaf);
         document.getElementById("qvPersonalLeafIdx").value = String(updatedNextLeaf);
+        rememberLeafField();
         lastPersonalSignedTx = built.tx;
         lastPersonalIsPreview = false;
         lastBuiltTxStr = JSON.stringify(built.tx, null, 2);
@@ -1650,8 +1714,7 @@
         const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
         const nftHex  = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
         const parsedLeaf = parseStrictLeafField(prof.maxLeaves, true);
-        const vaultSessionKey = `${prof.id}:${nftHex}`;
-        const leafIdx = Math.max(parsedLeaf, sessionHighWaterNextLeaf.get(vaultSessionKey) || 0);
+        const leafIdx = Math.max(parsedLeaf, sessionLeafMark(seedHex, nftHex));
         const env = await window.ErgoPqTxSdk.encryptKeystoreV1({
           templateId: prof.id,
           tierName: prof.tierName,
@@ -1689,8 +1752,9 @@
         const dec = await window.ErgoPqTxSdk.decryptKeystoreV1(env, pass, { allowUncheckedScript: rescueMode });
         if (revision !== formRevision) return;
         lastPersonalSignedTx = null;
-        const pairKey = `${String(dec.masterSeedHex || "").trim().toLowerCase()}:${String(dec.vaultNftHex || "").trim().toLowerCase()}`;
+        const pairKey = seedNftKey(dec.masterSeedHex, dec.vaultNftHex);
         if (rescueMode) {
+          verifiedImports.delete(pairKey);
           rescuedSeedNftPairs.set(pairKey, {
             tierName: dec.tierName,
             treeDepth: dec.treeDepth,
@@ -1713,17 +1777,19 @@
         }
         importedVaultErgoTreeHex = dec.vaultErgoTreeHex || null;
         importedVerifierAstHex = dec.verifierAstHex || null;
+        verifiedImports.set(pairKey, {
+          profileId: getSelectedProfile().id,
+          vaultErgoTreeHex: importedVaultErgoTreeHex,
+          verifierAstHex: importedVerifierAstHex
+        });
         document.getElementById("qvPersonalSeed").value = dec.masterSeedHex;
         document.getElementById("qvPersonalNft").value = dec.vaultNftHex;
-        document.getElementById("qvPersonalLeafIdx").value = String(dec.nextLeafIndex);
-        const impProf = getSelectedProfile();
-        const vaultSessionKey = `${impProf.id}:${dec.vaultNftHex.toLowerCase()}`;
-        sessionHighWaterNextLeaf.set(
-          vaultSessionKey,
-          Math.max(sessionHighWaterNextLeaf.get(vaultSessionKey) || 0, dec.nextLeafIndex)
-        );
+        const nextLeaf = Math.max(sessionHighWaterNextLeaf.get(pairKey) || 0, dec.nextLeafIndex);
+        sessionHighWaterNextLeaf.set(pairKey, nextLeaf);
+        document.getElementById("qvPersonalLeafIdx").value = String(nextLeaf);
+        rememberLeafField();
         updatePersonalSummary();
-        statusEl.textContent = `Decrypted & verified keystore (${dec.templateVersion || "v1-legacy"} | root=${dec.merkleRootHex} | nextLeafIndex=${dec.nextLeafIndex}). STOP before signing if on-chain R4 (or Hybrid R6) is below your local high-water mark.`;
+        statusEl.textContent = `Decrypted & verified keystore (${dec.templateVersion || "v1-legacy"} | root=${dec.merkleRootHex} | nextLeafIndex=${nextLeaf}). STOP before signing if on-chain R4 (or Hybrid R6) is below your local high-water mark.`;
       } catch (e) {
         statusEl.textContent = "Keystore Import Error: " + e.message;
       }
@@ -1733,8 +1799,9 @@
       const statusEl = document.getElementById("qvPersonalStatus");
       try {
         assertNotRescueMode("broadcast a transaction");
-        if (!lastPersonalSignedTx) await buildPersonalZeroSchnorrSpend();
-        if (!lastPersonalSignedTx) return;
+        if (!lastPersonalSignedTx) {
+          throw new Error("No signed personal transaction ready to broadcast. Sign a spend or build a storage-rent refresh first.");
+        }
         if (lastPersonalIsPreview) {
           throw new Error("Refusing to broadcast an offline preview transaction. Enter your live unspent Vault Input BoxId (and Recipient address for spends) first.");
         }
@@ -1791,16 +1858,19 @@
     document.getElementById("qvPersonalSeed").value = randomHex32();
     document.getElementById("qvPersonalNft").value = randomHex32();
     document.getElementById("qvGenSeedBtn").addEventListener("click", () => {
+      rememberLeafField();
       invalidatePersonalTx(true);
       document.getElementById("qvPersonalSeed").value = randomHex32();
-      if (!qvWalletCtx) document.getElementById("qvPersonalNft").value = randomHex32();
+      const boxes = (qvWalletCtx && qvWalletCtx.utxos) || [];
+      document.getElementById("qvPersonalNft").value = boxes.length ? boxes[0].boxId : randomHex32();
       document.getElementById("qvPersonalLeafIdx").value = "0";
+      rememberLeafField();
       updatePersonalSummary();
     });
-    document.getElementById("qvPersonalProfile").addEventListener("change", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
-    document.getElementById("qvPersonalLeafIdx").addEventListener("input", () => { invalidatePersonalTx(false); updatePersonalSummary(); });
-    document.getElementById("qvPersonalSeed").addEventListener("input", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
-    document.getElementById("qvPersonalNft").addEventListener("input", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
+    document.getElementById("qvPersonalProfile").addEventListener("change", () => { invalidatePersonalTx(true); restoreImportedScript(); updatePersonalSummary(); });
+    document.getElementById("qvPersonalLeafIdx").addEventListener("input", () => { invalidatePersonalTx(false); rememberLeafField(); updatePersonalSummary(); });
+    document.getElementById("qvPersonalSeed").addEventListener("input", () => { invalidatePersonalTx(true); restoreImportedScript(); updatePersonalSummary(); });
+    document.getElementById("qvPersonalNft").addEventListener("input", () => { invalidatePersonalTx(true); restoreImportedScript(); updatePersonalSummary(); });
     document.getElementById("qvPersonalVaultBoxId").addEventListener("input", () => invalidatePersonalTx(false));
     document.getElementById("qvPersonalCreationHeight").addEventListener("input", () => invalidatePersonalTx(false));
     document.getElementById("qvMintLockBtn").addEventListener("click", () => mintPersonalPqVault(true));

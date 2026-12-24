@@ -56,6 +56,13 @@ object EscapeWatchtower {
       nodeTxJson: String
   ) extends WatchtowerVerdict
 
+  /** The least value which a node accepts for each byte of an output (`minValuePerByte`, 360 unless the miners vote another one) */
+  private val MinValuePerByte = 360L
+
+  /** A node refuses an output below this value. The value itself, the transaction id and the output index are part of the size. */
+  private def leastValue(out: ErgoBoxCandidate, index: Short): Long =
+    out.toBox(scorex.util.bytesToId(new Array[Byte](32)), index).bytes.length * MinValuePerByte
+
   private def makePreHeader(height: Int): CPreHeader =
     CPreHeader(
       version = 3.toByte,
@@ -234,6 +241,11 @@ object EscapeWatchtower {
           )
         )
         val outs = IndexedSeq(shelterCand, new ErgoBoxCandidate(config.feeNanoErg, QuantumVaultContracts.CanonicalMinerFeeErgoTree, rescueCreationHeight))
+        // A leaf signs once: refuse here what a node would refuse for the whole transaction.
+        require(rescueCreationHeight >= vaultBox.creationHeight, "The current height is below the creation height of the vault box")
+        outs.zipWithIndex.foreach { case (out, i) =>
+          require(out.value >= leastValue(out, i.toShort), s"Rescue output $i is below the least value of a box of its size, ${leastValue(out, i.toShort)} nanoERG")
+        }
         val dig  = WotsPlus.outputsDigest(outs)
         val digHex = Base16.encode(dig).toLowerCase(java.util.Locale.ROOT)
         expectedOutputsDigestOpt.foreach { recDig =>

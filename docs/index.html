@@ -1232,6 +1232,15 @@
       return n;
     }
 
+    /** A block height as typed. A typing error stops here: it must never become another height, which could cost a leaf. */
+    function parseStrictHeightField(id, label) {
+      const raw = String(document.getElementById(id).value ?? "").trim();
+      if (!/^(?:0|[1-9]\d*)$/.test(raw)) {
+        throw new Error(`${label} must be a non-negative decimal integer (got ${JSON.stringify(raw)}).`);
+      }
+      return Number(raw);
+    }
+
     const sessionHighWaterNextLeaf = new Map();
 
     function updatePersonalSummary() {
@@ -1381,7 +1390,7 @@
         const prof = getSelectedProfile();
         const seedHex = (document.getElementById("qvPersonalSeed").value || "").trim().toLowerCase();
         const lockNano = nanoErg("qvPersonalLockErg");
-        const height = parseInt(document.getElementById("txHeight").value, 10) || 670787;
+        const height = parseStrictHeightField("txHeight", "Block Height");
         if (!/^[0-9a-f]{64}$/.test(seedHex)) throw new Error("Expected a 32-byte master seed");
         const hotPkHex = prof.kind === "hybrid" ? getHotOwnerPkHex() : undefined;
         let nftHex = (document.getElementById("qvPersonalNft").value || "").trim().toLowerCase();
@@ -1471,12 +1480,12 @@
             "Refusing to sign with your personal seed without a resolved live Vault Input BoxId (64-hex), its actual on-chain Creation Height, and an explicit Recipient address. Use the separate Demo Fixture Builder below for offline previews."
           );
         }
-        const inputCreationHeight = parseInt(rawCh, 10);
+        const inputCreationHeight = parseStrictHeightField("qvPersonalCreationHeight", "Creation Height");
         const leafIdx = parseStrictLeafField(prof.maxLeaves, false);
         const lockNano  = nanoErg("qvPersonalLockErg");
         const spendNano = nanoErg("qvPersonalSpendErg");
         const feeNano   = 2000000n;
-        const height    = parseInt(document.getElementById("txHeight").value, 10) || 670787;
+        const height    = parseStrictHeightField("txHeight", "Block Height");
         const recipTreeHex = TN_KIT.decodeAddress(customAddr).ergoTreeHex;
         const treeHex = importedVaultErgoTreeHex || patchL1ErgoTreeForNft(nftHex, prof.id);
         const isFinalLeaf = (leafIdx + 1 >= prof.maxLeaves);
@@ -1552,14 +1561,10 @@
             "Enter the live Vault Input BoxId (64-hex) and its real on-chain Creation Height before building a live solo 3-year rent refresh (no synthetic age fallback)."
           );
         }
-        const inputCreationHeight = parseInt(rawCh, 10);
+        const inputCreationHeight = parseStrictHeightField("qvPersonalCreationHeight", "Creation Height");
         const leafIdx = parseStrictLeafField(prof.maxLeaves, false);
         const lockNano = nanoErg("qvPersonalLockErg");
-        const rawHeight = (document.getElementById("txHeight").value || "").trim();
-        if (!/^[1-9]\d*$/.test(rawHeight)) {
-          throw new Error("Enter a valid positive live block height in Current Height before building a solo 3-year rent refresh.");
-        }
-        const height   = Number(rawHeight);
+        const height   = parseStrictHeightField("txHeight", "Block Height");
         const treeHex  = importedVaultErgoTreeHex || patchL1ErgoTreeForNft(nftHex, prof.id);
         const xmss     = PQ.buildXmssTree(PQ.TIERS[prof.tierName], prof.treeDepth, PQ.fromHex(seedHex), PQ.fromHex(nftHex), 0);
         const built = window.ErgoPqTxSdk.buildSoloRentRefreshTx({
@@ -1694,7 +1699,7 @@
         }
       }
       const sendErg = Math.max(1, Math.min(99, parseInt(document.getElementById("txAmountErg").value, 10) || 25));
-      const height = parseInt(document.getElementById("txHeight").value, 10) || 1900001;
+      const height = parseStrictHeightField("txHeight", "Block Height");
       const built = await window.ErgoPqTxSdk.buildAndSignHashVaultTx({
         ...fix,
         inputValue: 100_000_000_000,

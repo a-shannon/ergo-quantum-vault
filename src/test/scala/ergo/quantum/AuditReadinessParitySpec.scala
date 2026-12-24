@@ -10,10 +10,10 @@ import scorex.util.{ModifierId, bytesToId}
 import sigma.Extensions.ArrayOps
 import sigma.ast._
 import sigma.crypto.CryptoConstants
-import sigma.data.{AvlTreeData, CGroupElement, Digest32Coll}
+import sigma.data._
 import sigma.interpreter.{ContextExtension, ProverResult}
-import sigma.serialization.{ErgoTreeSerializer, ValueSerializer}
-import sigma.{Colls, Header, VersionContext}
+import sigma.serialization.{ErgoTreeSerializer, SigmaSerializer, ValueSerializer}
+import sigma.{Colls, Evaluation, Header, VersionContext}
 import sigmastate.crypto.DLogProtocol.DLogProverInput
 import sigmastate.eval.CPreHeader
 
@@ -36,6 +36,10 @@ import scala.sys.process._
   *      wrong-passphrase rejection, AAD/root/ErgoTree-hash tamper rejection, and strict `(tier, depth)` validation.
   *   6. Pure-JS `buildDepositMergeTx` sweeping 2 `DEPOSIT_BOX_L5` boxes (+8 ERG, canonical 0.001 ERG fee)
   *      into `HASH_L5_D4` verified end-to-end by Scala `SigmaPropVerifier`.
+  *   7. 64 B Stub-Tree vault: spend, merge, refresh, descriptor and keystore, plus the NUMS canaries.
+  *   8. The largest merge the JS builder allows (100 deposits), for roots of 32 and 16 bytes, within the node limits.
+  *   9. Differential check of the registers and script headers the JS builders accept against the Scala serializers.
+  *  10. The same for the constants the stateless wallet accepts in registers and context extensions, on random types.
   */
 class AuditReadinessParitySpec extends AnyFunSuite {
 
@@ -45,6 +49,28 @@ class AuditReadinessParitySpec extends AnyFunSuite {
 
   private val sdkAbsPath: String =
     Paths.get("docs", "ergo-pq-tx-sdk.js").toAbsolutePath.toString.replace("\\", "/")
+
+  /** The constant which a node reads from the bytes of one register, if it writes the same bytes back */
+  private def kept(bytes: Array[Byte]): Option[EvaluatedValue[_]] = atV6 {
+    scala.util.Try {
+      val reader = SigmaSerializer.startReader(bytes)
+      ValueSerializer.deserialize(reader) match {
+        case value: EvaluatedValue[_] if reader.remaining == 0 && ValueSerializer.serialize(value).sameElements(bytes) => Some(value)
+        case _ => None
+      }
+    }.toOption.flatten
+  }
+
+  private def isKept(bytes: Array[Byte]): Boolean = kept(bytes).isDefined
+
+  private def atV6[T](block: => T): T = VersionContext.withVersions(VersionContext.V6SoftForkVersion, VersionContext.V6SoftForkVersion)(block)
+
+  /** Changes of `canonical` which keep most of each constant */
+  private def alterations(canonical: Seq[Array[Byte]], random: scala.util.Random): Seq[Array[Byte]] = canonical.flatMap { b =>
+    val changed = for (p <- Seq(0, 1, 2, 34, 35, 36, 37, b.length - 1).distinct if p < b.length; x <- Seq[Byte](0, 1, 2, 8, 0x7f, -128, -1)) yield b.updated(p, x)
+    val longVlq = Seq(b.init ++ Array((b.last | 0x80).toByte, 0.toByte), b.init ++ Array((b.last | 0x80).toByte, 0x80.toByte, 0.toByte))
+    Seq(b.init, b :+ 0.toByte, b :+ random.nextInt().toByte) ++ longVlq ++ changed
+  }.filterNot(b => canonical.exists(_.sameElements(b)))
 
   private def runNode(jsBody: String): String = {
     val work = Files.createTempDirectory(Paths.get("target"), "audit-js-").toAbsolutePath
@@ -198,7 +224,10 @@ class AuditReadinessParitySpec extends AnyFunSuite {
       ("HASH_L1_D4",      Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 4))._2)),
       ("HASH_L1_D6",      Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(WotsPlus.L1_128),       QuantumVaultContracts.wotsEnv(testNft, 6))._2)),
       ("HYBRID_L1_D4",    Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.hybridTimelockVetoVaultScript(WotsPlus.L1_128), QuantumVaultContracts.hybridVaultEnv(testNft, 4, 720))._2)),
-      ("DEPOSIT_BOX_L5",  Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.VaultDepositBoxScript,                          QuantumVaultContracts.vaultDepositEnv(testNft, scriptHash, testXmss.root))._2))
+      ("DEPOSIT_BOX_L5",  Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.VaultDepositBoxScript,                          QuantumVaultContracts.vaultDepositEnv(testNft, scriptHash, testXmss.root))._2)),
+      // the roots of the tiers L3-192 and L1-128
+      ("DEPOSIT_24",      Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.VaultDepositBoxScript,                          QuantumVaultContracts.vaultDepositEnv(testNft, scriptHash, testXmss.root.take(24)))._2)),
+      ("DEPOSIT_16",      Base16.encode(QuantumVaultContracts.compileV6(QuantumVaultContracts.VaultDepositBoxScript,                          QuantumVaultContracts.vaultDepositEnv(testNft, scriptHash, testXmss.root.take(16)))._2))
     )
 
     val out = runNode(s"""
@@ -213,6 +242,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         console.log(id + "=" + sdk.patchTemplateErgoTree(id, "$testNftHex"));
       }
       console.log("DEPOSIT_BOX_L5=" + sdk.patchDepositBoxTemplate("$testNftHex", "$scriptHashHex", "$rootHex"));
+      for (const n of [24, 16]) console.log("DEPOSIT_" + n + "=" + sdk.patchDepositBoxTemplate("$testNftHex", "$scriptHashHex", "$rootHex".slice(0, 2 * n)));
     """)
     val got = out.linesIterator.map { l => val p = l.split("="); p(0) -> p(1) }.toMap
     expected.foreach { case (id, scalaHex) =>
@@ -569,6 +599,7 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         inputValue: ${100L * OneErg},
         inputCreationHeight: 670780,
         leafIndex: 0,
+        feeAmount: 0,
         height: 670786,
         isTerminal: true
       });
@@ -741,8 +772,8 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         inputCreationHeight: $h0,
         leafIndex: 0,
         depositInputs: [
-          { boxIdHex: "${Base16.encode(dep1.id)}", value: ${5L * OneErg}, creationHeight: ${h0 + 1} },
-          { boxIdHex: "${Base16.encode(dep2.id)}", value: ${3L * OneErg}, creationHeight: ${h0 + 2} }
+          { boxIdHex: "${Base16.encode(dep1.id)}", ergoTreeHex: depTreeHex, value: ${5L * OneErg}, creationHeight: ${h0 + 1} },
+          { boxIdHex: "${Base16.encode(dep2.id)}", ergoTreeHex: depTreeHex, value: ${3L * OneErg}, creationHeight: ${h0 + 2} }
         ],
         feeAmount: 1000000,
         height: ${h0 + 5}
@@ -836,14 +867,15 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         inputCreationHeight: $h0, leafIndex: 0, sendAmount: ${20L * OneErg},
         feeAmount: 1000000, height: ${h0 + 5}, isTerminal: false
       });
+      const depTreeHex = sdk.patchDepositBoxTemplate("$nftHex", "${Base16.encode(stubHash)}", "$rootHex");
       const mergeBuilt = sdk.buildDepositMergeTx({
         tierName: "L5-256", treeDepth: 4, masterSeedHex: "$seedHex", vaultNftHex: "$nftHex",
         vaultErgoTreeHex: desc.stubErgoTreeHex, verifierAstHex: desc.verifierAstHex,
         inputBoxIdHex: "${Base16.encode(nextStubBox.id)}", inputValue: ${100L * OneErg},
         inputCreationHeight: $h0, leafIndex: 1,
         depositInputs: [
-          { boxIdHex: "${Base16.encode(dep1.id)}", value: ${4L * OneErg}, creationHeight: ${h0 + 1} },
-          { boxIdHex: "${Base16.encode(dep2.id)}", value: ${6L * OneErg}, creationHeight: ${h0 + 2} }
+          { boxIdHex: "${Base16.encode(dep1.id)}", ergoTreeHex: depTreeHex, value: ${4L * OneErg}, creationHeight: ${h0 + 1} },
+          { boxIdHex: "${Base16.encode(dep2.id)}", ergoTreeHex: depTreeHex, value: ${6L * OneErg}, creationHeight: ${h0 + 2} }
         ],
         feeAmount: 1000000, height: ${h0 + 5}
       });
@@ -896,5 +928,177 @@ class AuditReadinessParitySpec extends AnyFunSuite {
     }
 
     info(s"[JS STUB64 + NUMS CANARY <-> SCALA 6.0.3] spendCost=$sCost | mergeCosts=${mCosts.mkString("/")} | refreshCost=$rCost | canaries=4/4 exact match")
+  }
+
+  for ((tier, tierName) <- Seq((WotsPlus.L5_256, "L5-256"), (WotsPlus.L1_128, "L1-128")))
+    test(s"8. The largest Pure-JS merge (100 deposits, $tierName) verifies TRUE on Scala 6.0.3 within the limits of a testnet node") {
+      val nft  = WotsPlus.randomBytes(32, 9801L)
+      val seed = WotsPlus.randomBytes(32, 9802L)
+      val root = WotsPlus.buildXmssTree(tier, 4, seed, nft, 0.toByte).root
+      val (vaultTree, vaultBytes) =
+        QuantumVaultContracts.compileV6(QuantumVaultContracts.statefulWotsVaultScript(tier), QuantumVaultContracts.wotsEnv(nft, 4))
+      val (depTree, depBytes) = QuantumVaultContracts.compileV6(
+        QuantumVaultContracts.VaultDepositBoxScript,
+        QuantumVaultContracts.vaultDepositEnv(nft, Blake2b256.hash(vaultBytes), root)
+      )
+      val h0 = 1_900_000
+      val nftTok: (TokenId, Long) = (Digest32Coll @@ nft.toColl, 1L)
+      val vaultBox = new ErgoBox(100L * OneErg, vaultTree, Colls.fromItems(nftTok), Map(R4 -> IntConstant(0), R5 -> ByteArrayConstant(root)), DummyTxId, 0.toShort, h0)
+      val deposits = (1 to 100).map(i => new ErgoBox(OneErg, depTree, Colls.emptyColl, Map.empty, DummyTxId, i.toShort, h0 + 1))
+
+      val jsJson = runNode(s"""
+        import assert from "node:assert/strict";
+        import { createRequire } from "node:module";
+        const require = createRequire(import.meta.url);
+        const sdk = require("$sdkAbsPath");
+        const depositInputs = ${deposits.map(d => "\"" + Base16.encode(d.id) + "\"").mkString("[", ", ", "]")}
+          .map((boxIdHex) => ({ boxIdHex, ergoTreeHex: "${Base16.encode(depBytes)}", value: $OneErg, creationHeight: ${h0 + 1} }));
+        const merge = (inputs) => sdk.buildDepositMergeTx({
+          tierName: "$tierName", treeDepth: 4, masterSeedHex: "${Base16.encode(seed)}", vaultNftHex: "${Base16.encode(nft)}",
+          vaultErgoTreeHex: "${Base16.encode(vaultBytes)}", inputBoxIdHex: "${Base16.encode(vaultBox.id)}",
+          inputValue: ${100L * OneErg}, inputCreationHeight: $h0, leafIndex: 0, depositInputs: inputs, feeAmount: 1000000, height: ${h0 + 5}
+        });
+        assert.throws(() => merge([...depositInputs, { ...depositInputs[0], boxIdHex: "ff".repeat(32) }]), /must list 1 to 100/);
+        console.log(JSON.stringify(merge(depositInputs)));
+      """)
+      val (exts, outs, _) = parseJsTxMulti(jsJson)
+      assert(outs.head.value == 200L * OneErg - 1_000_000L)
+      val (ok, costs, _) = verifySpendMulti(vaultBox +: deposits, exts, outs, h0 + 5)
+      assert(ok, "Pure-JS merge of 100 deposits failed")
+      // as a node counts: 10,000 for the interpreter, 2,000 for each input, 100 for each output and token, and the scripts
+      val total = 10_000L + 2_000L * exts.length + 100L * (outs.length + 2) + costs.sum
+      assert(total < 800_000L, s"above maxTransactionCost of the testnet settings: $total")
+      info(s"[JS MERGE OF 100 DEPOSITS, $tierName <-> SCALA 6.0.3] ok=true | vaultCost=${costs.head} | depositCost=${costs.last} | total=$total")
+    }
+
+  test("9. The registers and script headers which the JS builders accept are read and written back unchanged by Scala 6.0.3") {
+    val random = new scala.util.Random(20261224L)
+    def bytesOf(n: Int): Array[Byte] = { val a = new Array[Byte](n); random.nextBytes(a); a }
+    val generator = CGroupElement(CryptoConstants.dlogGroup.generator)
+    val byteArrays = Colls.fromItems(bytesOf(0).toColl, bytesOf(3).toColl, bytesOf(130).toColl)
+    val constants: Seq[EvaluatedValue[_ <: SType]] = Seq[EvaluatedValue[_ <: SType]](TrueLeaf, FalseLeaf) ++
+      Seq[Byte](0, 1, -1, Byte.MinValue, Byte.MaxValue).map(ByteConstant(_)) ++
+      Seq[Short](0, 1, -1, Short.MinValue, Short.MaxValue).map(ShortConstant(_)) ++
+      Seq(0, 1, -1, 63, -65, Int.MinValue, Int.MaxValue).map(IntConstant(_)) ++
+      Seq(0L, 1L, -1L, Long.MinValue, Long.MaxValue).map(LongConstant(_)) ++
+      Seq(GroupElementConstant(generator), SigmaPropConstant(sigma.data.ProveDlog(CryptoConstants.dlogGroup.generator))) ++
+      Seq(0, 1, 127, 128).map(n => ByteArrayConstant(bytesOf(n))) ++
+      Seq(IntArrayConstant(Array.empty[Int]), IntArrayConstant(Array(1, -2, Int.MinValue)), LongArrayConstant(Array(5L, -6L, Long.MaxValue))) ++
+      Seq(Constant[SType](byteArrays.asInstanceOf[SType#WrappedType], SCollection(SCollection(SByte)))) ++
+      (for (flags <- 0 to 7; valueLength <- Seq(None, Some(0), Some(200))) yield AvlTreeConstant(sigma.eval.SigmaDsl.avlTree(
+        AvlTreeData(bytesOf(33).toColl, sigma.data.AvlTreeFlags(flags.toByte), 32, valueLength))))
+
+    val canonical = atV6(constants.map(c => ValueSerializer.serialize(c)))
+    val altered = alterations(canonical, random)
+
+    def js(name: String, samples: Seq[Array[Byte]]): Seq[Boolean] = runNode(s"""
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      const sdk = require("$sdkAbsPath");
+      const isAccepted = (hex) => { try { sdk.$name(hex, "sample"); return true; } catch (_) { return false; } };
+      console.log(${samples.map(b => "\"" + Base16.encode(b) + "\"").mkString("[", ",", "]")}.map((hex) => isAccepted(hex) ? "1" : "0").join(""));
+    """).map(_ == '1')
+
+    assert(canonical.forall(isKept) && js("assertRegister", canonical).forall(identity))
+    val types = canonical.map(_.head).toSet
+    // the JS builders take no other sigma proposition than P2PK, and no point at infinity
+    def isLeftOut(b: Array[Byte]): Boolean = !types(b.head) || (b.head == 8 && b.lift(1) != Some(0xcd.toByte)) || (b.last == 0 && b.count(_ == 0) >= 33)
+    val verdicts = altered.zip(js("assertRegister", altered))
+    for ((b, accepted) <- verdicts) {
+      assert(!accepted || isKept(b), s"JS accepts a register which the node does not keep: ${Base16.encode(b)}")
+      assert(accepted || !isKept(b) || isLeftOut(b), s"JS refuses a register which the node keeps: ${Base16.encode(b)}")
+    }
+
+    // every header, with its size and an empty list of constants if it announces them, and the expression sigmaProp(true)
+    val scripts = (0 to 255).map { h =>
+      val body = (if ((h & 0x10) != 0) Array[Byte](0) else Array.emptyByteArray) ++ Array[Byte](0x08, 0xd3.toByte)
+      Array(h.toByte) ++ (if ((h & 0x08) != 0) Array(body.length.toByte) else Array.emptyByteArray) ++ body
+    }
+    val read = scripts.map(b => atV6 {
+      scala.util.Try(ErgoTreeSerializer.DefaultSerializer.deserializeErgoTree(b)).toOption.exists(_.isRightParsed)
+    })
+    for (((b, accepted), isRead) <- scripts.zip(js("assertErgoTree", scripts)).zip(read))
+      // the node ignores the three reserved bits, which no compiler sets
+      assert(accepted == (isRead && (b.head & 0xe0) == 0), f"header 0x${b.head & 0xff}%02x")
+    info(s"[JS REGISTERS <-> SCALA 6.0.3] ${canonical.length} canonical and ${altered.length} altered constants | ${verdicts.count(_._2)} altered ones are valid | ${read.count(identity)} headers read")
+  }
+
+  test("10. The constants which the stateless wallet accepts in registers and context extensions are read and written back unchanged by Scala 6.0.3") {
+    val random = new scala.util.Random(20261225L)
+    def bytesOf(n: Int): Array[Byte] = { val a = new Array[Byte](n); random.nextBytes(a); a }
+    val group = CryptoConstants.dlogGroup
+    def point() = group.exponentiate(group.generator, new java.math.BigInteger(1, bytesOf(16)))
+    val simple = IndexedSeq[SType](SBoolean, SByte, SShort, SInt, SLong, SBigInt, SGroupElement, SSigmaProp)
+    def typeOf(depth: Int): SType = random.nextInt(if (depth == 0) 10 else 16) match {
+      case i if i < 8 => simple(i)
+      case 8 => SUnit
+      case 9 => SAvlTree
+      case i if i < 13 => SCollection(Iterator.continually(typeOf(depth - 1)).find(!isEmptyType(_)).get)
+      case _ => STuple(IndexedSeq.fill(2 + random.nextInt(4))(typeOf(depth - 1)): _*)
+    }
+    def isEmptyType(t: SType): Boolean = t match {
+      case SUnit => true
+      case tuple: STuple => tuple.items.forall(isEmptyType)
+      case coll: SCollection[_] => isEmptyType(coll.elemType)
+      case _ => false
+    }
+    def proposition(depth: Int): SigmaBoolean = random.nextInt(if (depth == 0) 4 else 7) match {
+      case 0 => TrivialProp.TrueProp
+      case 1 => TrivialProp.FalseProp
+      case 2 => ProveDlog(point())
+      case 3 => ProveDHTuple(point(), point(), point(), point())
+      case i =>
+        val children = Seq.fill(1 + random.nextInt(3))(proposition(depth - 1))
+        if (i == 4) CAND(children) else if (i == 5) COR(children) else CTHRESHOLD(random.nextInt(children.length + 1), children)
+    }
+    def valueOf(t: SType): Any = t match {
+      case SBoolean => random.nextBoolean()
+      case SByte => random.nextInt().toByte
+      case SShort => random.nextInt().toShort
+      case SInt => random.nextInt() >> random.nextInt(32)
+      case SLong => random.nextLong() >> random.nextInt(64)
+      case SBigInt => CBigInt(new java.math.BigInteger(bytesOf(1 + random.nextInt(32))))
+      case SGroupElement => CGroupElement(if (random.nextInt(4) == 0) group.identity else point())
+      case SSigmaProp => CSigmaProp(proposition(2))
+      case SUnit => ()
+      case SAvlTree => sigma.eval.SigmaDsl.avlTree(AvlTreeData(bytesOf(33).toColl, AvlTreeFlags(random.nextInt(8).toByte), random.nextInt(300),
+        Some(random.nextInt(300)).filter(_ => random.nextBoolean())))
+      case STuple(Seq(a, b)) => (valueOf(a), valueOf(b))
+      case tuple: STuple => Colls.fromArray(tuple.items.map(valueOf).toArray[Any])(sigma.AnyType)
+      case coll: SCollection[_] =>
+        val elemType = Evaluation.stypeToRType(coll.elemType).asInstanceOf[RType[Any]]
+        Colls.fromArray(Seq.fill[Any](random.nextInt(4))(valueOf(coll.elemType)).toArray(elemType.classTag))(elemType)
+    }
+    val canonical = atV6(Seq.fill(300)(typeOf(3)).map(t => ValueSerializer.serialize(Constant[SType](valueOf(t).asInstanceOf[SType#WrappedType], t))))
+    val altered = alterations(canonical, random)
+    // the deepest type and the deepest SigmaProp a node reads: `Coll` 10 times around `Byte`, and 107 conjectures
+    def nested(depth: Int): Array[Byte] = 8.toByte +: (Array.fill(depth)(Array[Byte](0x96.toByte, 1)).flatten :+ 0xd3.toByte)
+    val deepest = Seq(Array.fill[Byte](8)(12) ++ Array[Byte](0x1a, 0), nested(107))
+
+    def js(samples: Seq[Array[Byte]]): Seq[Boolean] = runNode(s"""
+      import { assertValidSigmaConstantBytes } from "${Paths.get("scripts", "ergo-pq-slhdsa-wallet.mjs").toUri}";
+      const isAccepted = (hex) => { try { assertValidSigmaConstantBytes(Uint8Array.from(Buffer.from(hex, "hex")), "sample"); return true; } catch (_) { return false; } };
+      console.log(${samples.map(b => "\"" + Base16.encode(b) + "\"").mkString("[", ",", "]")}.map((hex) => isAccepted(hex) ? "1" : "0").join(""));
+    """).map(_ == '1')
+
+    /** The wallet leaves out expressions, the types a register can not hold or which need another library, and collections of nothing */
+    def isLeftOut(value: EvaluatedValue[_]): Boolean = {
+      def leftOut(t: SType): Boolean = t match {
+        case tuple: STuple => tuple.items.exists(leftOut)
+        case coll: SCollection[_] => isEmptyType(coll.elemType) || leftOut(coll.elemType)
+        case other => !(simple.contains(other) || other == SUnit || other == SAvlTree)
+      }
+      !value.isInstanceOf[Constant[_]] || leftOut(value.tpe.asInstanceOf[SType])
+    }
+    for (b <- canonical ++ deepest) assert(isKept(b), Base16.encode(b))
+    assert(js(canonical ++ deepest).forall(identity))
+    assert(!isKept(nested(108)) && !js(Seq(nested(108))).head)
+    val verdicts = altered.zip(js(altered))
+    for ((b, accepted) <- verdicts) {
+      val value = kept(b)
+      assert(!accepted || value.isDefined, s"JS accepts a constant which the node does not keep: ${Base16.encode(b)}")
+      assert(accepted || value.forall(isLeftOut), s"JS refuses a constant which the node keeps: ${Base16.encode(b)}")
+    }
+    info(s"[JS CONSTANTS <-> SCALA 6.0.3] ${canonical.length} random and ${altered.length} altered constants | ${verdicts.count(_._2)} altered ones are valid")
   }
 }

@@ -246,7 +246,9 @@ export function verifySlhDsaSha2_128s(
 ): boolean;
 /**
  * Throws unless `regBytes` is exactly one canonically encoded Sigma constant (zero trailing bytes, no
- * truncated payload, supported type). Applied to every `R4..R9` value by the box serializer.
+ * truncated payload, supported type): Boolean, Byte, Short, Int, Long, BigInt, GroupElement, SigmaProp, Unit,
+ * AvlTree, and Coll and tuples of those. Applied to the registers of every output and to every context variable,
+ * but not to the registers of a spent box, which are only hashed into its id.
  */
 export function assertValidSigmaConstantBytes(regBytes: Uint8Array, label?: string): void;
 /** Every `additionalRegisters` value must be exactly one canonical Sigma constant. */
@@ -344,16 +346,25 @@ export function estimateStatelessSlhDsaFee(params: {
   minFeeNano?: AmountInput;
 }): StatelessSlhDsaFeeEstimate;
 
-export interface SignedTxInputLike {
-  boxId: string;
-  spendingProof?: { proofBytes?: string; extension?: Record<string, string> };
-  extension?: Record<string, string>;
+/** The earlier name of {@link NodeSignedInput}. */
+export type SignedTxInputLike = NodeSignedInput;
+/** One output in the JSON form of a node. Numbers may be decimal strings. */
+export interface SignedTxOutputLike {
+  value: AmountInput;
+  ergoTree: string;
+  creationHeight: number | string;
+  assets: ErgoTokenAmount[];
+  additionalRegisters: Record<string, string>;
 }
+/**
+ * A signed transaction in the JSON form which a node reads. Every field a node requires is required
+ * here too: a transaction which a node can not decode is refused.
+ */
 export interface SignedTxLike {
-  id?: string;
-  inputs: SignedTxInputLike[];
-  dataInputs?: Array<string | { boxId: string }>;
-  outputs: ErgoBoxCandidateInput[];
+  id?: string | null;
+  inputs: NodeSignedInput[];
+  dataInputs: Array<{ boxId: string }>;
+  outputs: SignedTxOutputLike[];
 }
 export function assertEip12CosignExtensionParity(
   unsignedTx: { inputs: Eip12UnsignedInput[]; dataInputs?: Eip12BoxData[]; outputs: ErgoBoxCandidateInput[] },

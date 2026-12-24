@@ -10,13 +10,13 @@
  *   --quick   (default) Pure Node.js checks (~40-70s, requires only Node 22+):
  *             Rule B SDK (184 negatives, 9/9 classical Ergo derivation vectors, Scheme 101 recovery),
  *             10-address HD parity, Pure-JS SLH-DSA SDK (4/4 ACVP, 8/8 spend vectors,
- *             33 builder guards, FIPS 205 `mod 15` workload oracle (10/10 fixtures),
+ *             34 builder guards, FIPS 205 `mod 15` workload oracle (10/10 fixtures),
  *             live quickstart snippet, OpenSSL 3.5+ diff if available),
  *             Global Migration Simulator tests (incl. 1,440-case HTML parity),
  *             Wallet-mode PQ Readiness Scorecard (21 tests), and Docs guard.
  *   --wallet  Wallet & SDK focused subset (Rule B SDK, HD parity, SLH-DSA SDK,
  *             Wallet-mode PQ Readiness Scorecard (21 tests), docs guard).
- *   --full    All `--quick` checks PLUS full `sbt test` (175 Scala tests across 28 suites, ~3-4 min),
+ *   --full    All `--quick` checks PLUS full `sbt test` (180 Scala tests across 28 suites, ~3-4 min),
  *             live Scala <-> JS Rule B vector parity, and JS -> Scala `SigmaPropVerifier` (6/6).
  *
  * After the scorecard the runner prints one pasteable `REPLICATION_LINE:` (commit, OS, Node.js
@@ -186,7 +186,7 @@ runStep(
   }
 );
 
-// 3. Pure-JS SLH-DSA-SHA2-128s wallet SDK (ACVP, 8/8 spend vectors, OpenSSL 3.5+ diff, 33 guards,
+// 3. Pure-JS SLH-DSA-SHA2-128s wallet SDK (ACVP, 8/8 spend vectors, OpenSSL 3.5+ diff, 34 guards,
 //    FIPS 205 `mod 15` workload oracle)
 const bundlePath = path.join(targetDir, "eval-js-slhdsa-bundle.json");
 if (mode === "full" && fs.existsSync(bundlePath)) {

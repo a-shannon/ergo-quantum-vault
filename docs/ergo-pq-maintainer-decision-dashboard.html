@@ -1315,7 +1315,7 @@ table.data-table tr.row-highlight td {
 
 <footer class="footer">
   <div class="footer-box">
-    <div><strong>Local Reproducibility (<code>main</code>: Waves 1-5 baseline <code>8abce8cdf10d</code> + 2026-12-20 parity update):</strong> <code>node scripts/evaluate-all.mjs --quick</code> (6/6, ~40-70 s), <code>sbt test</code> (175 tests / 28 suites), <code>sbt benchSlhDsa</code> (Layer 2 hardware calibration).</div>
+    <div><strong>Local Reproducibility (<code>main</code>: Waves 1-5 baseline <code>8abce8cdf10d</code> + 2026-12-20 parity update):</strong> <code>node scripts/evaluate-all.mjs --quick</code> (6/6, ~40-70 s), <code>sbt test</code> (180 tests / 28 suites), <code>sbt benchSlhDsa</code> (Layer 2 hardware calibration).</div>
     <div><strong>Unit Convention:</strong> 1 block cost unit = 10 JIT units (<code>JitCost.toBlockCost = floor(value / 10)</code>). 100% offline standalone HTML; zero network calls.</div>
   </div>
 </footer>
@@ -2269,7 +2269,7 @@ table.data-table tr.row-highlight td {
         id: "Repo (8abce8cdf10d + 2026-12-20)",
         name: "Public Reference Repo (Waves 1-5 baseline 8abce8cdf10d + 2026-12-20 P6/P-521/wallet/HSM parity update)" + (state.P1 !== "defer" ? " + EIP-0055 (eips#112)" : ""),
         active: state.P1 !== "defer" || state.P3 !== "defer" || p4Active || state.P5 === "decouple",
-        why: (state.P1 !== "defer" ? "Review/merge EIP-0055 Rule B (\"ergo-pq/v1\"), verify " : "Verify ") + "main (6/6 quick eval, 175/175 Scala tests incl. updated P6-6 C1/C2/C3 gate" + (state.P3 !== "defer" ? ", sbt benchSlhDsa JVM calibration" : "") + ")" + (state.P1 === "w6" ? ", and stage Wave 6 PR after review." : ".")
+        why: (state.P1 !== "defer" ? "Review/merge EIP-0055 Rule B (\"ergo-pq/v1\"), verify " : "Verify ") + "main (6/6 quick eval, 180/180 Scala tests incl. updated P6-6 C1/C2/C3 gate" + (state.P3 !== "defer" ? ", sbt benchSlhDsa JVM calibration" : "") + ")" + (state.P1 === "w6" ? ", and stage Wave 6 PR after review." : ".")
       },
       {
         id: "Kit 01",

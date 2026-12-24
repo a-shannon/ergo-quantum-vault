@@ -899,7 +899,9 @@ export function validateDescriptorSchemaV1(d) {
   }
   for (const label of ["vaultType", "templateId"]) {
     const value = d.schemeParams?.[label] ?? null;
-    if (value !== null && typeof value !== "string") return fail(`schemeParams.${label} must be a string when provided`);
+    if (value !== null && !(typeof value === "string" && /^[\x20-\x7e]*$/.test(value))) {
+      return fail(`schemeParams.${label} must be a string of printable ASCII characters when provided`);
+    }
   }
   if (d.schemeId >= 100 && d.schemeId <= 255) {
     if (
@@ -975,7 +977,7 @@ export function validateDescriptorSchemaV1(d) {
         return fail("Stub-wrapped Scheme 2 stateless template requires canonical verifierVarId=7");
       }
     } else if (d.schemeParams !== undefined && d.schemeParams !== null) {
-      // A forbidden label is compared without regard to case and surrounding whitespace.
+      // A forbidden label is compared in lower case, without the spaces before and after it.
       const label = (key) => (d.schemeParams[key] ?? "").trim().toLowerCase();
       if (label("vaultType") === "stateless-slhdsa-pure" || label("templateId") === STATELESS_SLHDSA_PURE_TEMPLATE_ID) {
         return fail("Stateless SLH-DSA Pure template requires isStubWrapped=true (inline trees cross ergo#2251 1,717 B rent threshold)");

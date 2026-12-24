@@ -920,7 +920,7 @@ const REQUIRED_CLAIM_TIERS = {
   "m1-three-vectors-608": "offline-6.0.8",
   "l2-0xbb-proveslhdsa-softfork": "proposed",
   "lean4-formal-theorems-194-202": "lean-formal",
-  "scala-suite-totals-175-28": "scala-test",
+  "scala-suite-totals-180-28": "scala-test",
   "wallet-sdk-guards-and-scorecard": "node-test",
   "fips205-compression-counts": "node-test",
   "wallet-eip19-qr-and-p2sh-guard": "modeled",

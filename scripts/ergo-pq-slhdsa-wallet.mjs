@@ -802,8 +802,8 @@ function assertConsensusInputBox(box, label) {
   }
   const boxId = assertBoxIdHex(box.boxId, `${label}.boxId`);
   const txId = assertBoxIdHex(box.transactionId, `${label}.transactionId (required to recompute consensus ErgoBox.id)`);
-  if (!Number.isInteger(box.index) || box.index < 0 || box.index > 0xffff) {
-    throw new RangeError(`${label}.index must be an integer in 0..65535 (required to recompute consensus ErgoBox.id)`);
+  if (!Number.isInteger(box.index) || box.index < 0 || box.index > MAX_BOX_INDEX) {
+    throw new RangeError(`${label}.index must be an integer in 0..${MAX_BOX_INDEX} (required to recompute consensus ErgoBox.id)`);
   }
   const derived = computeErgoBoxIdHex(box, txId, box.index);
   if (derived !== boxId) {
@@ -827,6 +827,11 @@ function resolveVaultDomainBytes(vaultKind, network) {
   throw new Error(`Invalid vaultKind '${vaultKind}' (expected 'pure' or 'hybrid')`);
 }
 
+const DECIMAL = /^(?:0|[1-9][0-9]*)$/; // a node refuses a leading zero
+const MAX_LONG = 0x7fffffffffffffffn;
+const MAX_TX_ITEMS = 32_767; // inputs, data inputs or outputs of one transaction
+const MAX_BOX_INDEX = MAX_TX_ITEMS - 1;
+
 function parseNonNegativeBigInt(val, label) {
   if (typeof val === "bigint") {
     if (val < 0n) throw new RangeError(`${label} must be non-negative: ${val}`);
@@ -841,8 +846,8 @@ function parseNonNegativeBigInt(val, label) {
     return BigInt(val);
   }
   if (typeof val === "string") {
-    if (!/^[0-9]+$/.test(val)) {
-      throw new RangeError(`${label} decimal string must contain digits only: ${val}`);
+    if (!DECIMAL.test(val)) {
+      throw new RangeError(`${label} decimal string must contain digits only, without a leading zero: ${val}`);
     }
     return BigInt(val);
   }
@@ -857,7 +862,7 @@ function parseStrictCreationHeight(val) {
     return val;
   }
   if (typeof val === "string") {
-    if (!/^[0-9]+$/.test(val)) {
+    if (!DECIMAL.test(val)) {
       throw new RangeError(`Invalid creationHeight: ${val}`);
     }
     const n = Number(val);
@@ -881,7 +886,9 @@ function parseStrictCreationHeight(val) {
 // Coll[T] at any nesting, and tuples of those. Everything else fails closed (Option, SString, SAny, SBox,
 // SContext, SGlobal, SHeader, SPreHeader, SUnsignedBigInt, type variables, functions).
 
-const SIGMA_CONST_MAX_DEPTH = 32;
+// Nesting limits of a node: `MaxTypeDepth` (8), and `MaxTreeDepth` (110), of which the register itself takes two.
+const SIGMA_TYPE_MAX_DEPTH = 8;
+const SIGMA_DATA_MAX_DEPTH = 108;
 const SIGMA_PRIM_BOOLEAN = 1;
 const SIGMA_PRIM_BYTE = 2;
 const SIGMA_PRIM_SHORT = 3;
@@ -948,7 +955,7 @@ function sigmaEmbeddableType(r, code) {
 }
 
 function readSigmaType(r, depth) {
-  if (depth > SIGMA_CONST_MAX_DEPTH) r.fail(`type nesting deeper than ${SIGMA_CONST_MAX_DEPTH}`);
+  if (depth > SIGMA_TYPE_MAX_DEPTH) r.fail(`type nesting deeper than ${SIGMA_TYPE_MAX_DEPTH}`);
   const c = r.u8("type code");
   if (c === 0) r.fail("invalid type code 0x00");
   const next = () => readSigmaType(r, depth + 1);
@@ -1063,7 +1070,7 @@ const SIGMA_CONJECTURE_MIN_CHILDREN = 1;
 const SIGMA_CONJECTURE_MAX_CHILDREN = 255;
 
 function readSigmaBoolean(r, depth) {
-  if (depth > SIGMA_CONST_MAX_DEPTH) r.fail(`SigmaProp nesting deeper than ${SIGMA_CONST_MAX_DEPTH}`);
+  if (depth > SIGMA_DATA_MAX_DEPTH) r.fail(`SigmaProp nesting deeper than ${SIGMA_DATA_MAX_DEPTH}`);
   const op = r.u8("SigmaProp opcode");
   switch (op) {
     case 0xcd: // ProveDlog
@@ -1096,7 +1103,7 @@ function readSigmaBoolean(r, depth) {
 }
 
 function readSigmaData(r, t, depth) {
-  if (depth > SIGMA_CONST_MAX_DEPTH) r.fail(`data nesting deeper than ${SIGMA_CONST_MAX_DEPTH}`);
+  if (depth > SIGMA_DATA_MAX_DEPTH) r.fail(`data nesting deeper than ${SIGMA_DATA_MAX_DEPTH}`);
   if (t.k === "unit") return;
   if (t.k === "avl") {
     r.take(33, "AvlTree digest");
@@ -1240,8 +1247,13 @@ function normalizeCandidateForSerializer(out) {
  * Every `R4..R9` value must be exactly one canonical Sigma constant (see `assertValidSigmaConstantBytes`).
  */
 export function serializeBoxCandidateBytesWithoutRefForDigest(out) {
+  return boxBytesWithoutRef(out, assertValidSigmaConstantBytes);
+}
+
+/** Bytes of a box without its reference. `checkRegister` gets the bytes and the name of each register of a new box. */
+function boxBytesWithoutRef(out, checkRegister = () => {}) {
   const box = normalizeCandidateForSerializer(out);
-  if (box.value <= 0n || box.value > 0x7fffffffffffffffn) {
+  if (box.value <= 0n || box.value > MAX_LONG) {
     throw new RangeError(`Invalid box value for consensus serialization: ${box.value}`);
   }
   if (!Number.isInteger(box.creationHeight) || box.creationHeight < 0 || box.creationHeight > 0x7fffffff) {
@@ -1258,7 +1270,7 @@ export function serializeBoxCandidateBytesWithoutRefForDigest(out) {
   for (const a of box.assets) {
     const tid = fromHexStrict(a.tokenId, "tokenId");
     if (tid.length !== 32) throw new Error("TokenId must be 32 bytes");
-    if (a.amount <= 0n || a.amount > 0x7fffffffffffffffn) {
+    if (a.amount <= 0n || a.amount > MAX_LONG) {
       throw new RangeError(`Invalid asset amount: ${a.amount}`);
     }
     parts.push(tid, putULongVlq(a.amount));
@@ -1272,7 +1284,7 @@ export function serializeBoxCandidateBytesWithoutRefForDigest(out) {
   parts.push(new Uint8Array([regKeys.length]));
   for (const k of regKeys) {
     const regBytes = fromHexStrict(regs[k], `additionalRegisters.${k}`);
-    assertValidSigmaConstantBytes(regBytes, `additionalRegisters.${k}`);
+    checkRegister(regBytes, `additionalRegisters.${k}`);
     parts.push(regBytes);
   }
   return concatUint8(...parts);
@@ -1283,12 +1295,16 @@ function fullBoxSize(bytesWithoutRef, index) {
   return bytesWithoutRef.length + 32 + putULongVlq(index).length;
 }
 
-/** Compute exact Ergo consensus `ErgoBox.id` (`blake2b256(bytesWithoutRef || txId || vlq(u16(index)))`). */
+/**
+ * Compute exact Ergo consensus `ErgoBox.id` (`blake2b256(bytesWithoutRef || txId || vlq(u16(index)))`).
+ * The registers are hashed as given: anyone can send a box with a register of a type which this library does not read,
+ * and the box can still be spent. If the id is the one on chain, the bytes are too.
+ */
 export function computeErgoBoxIdHex(candidate, transactionIdHex, index) {
-  const bwr = serializeBoxCandidateBytesWithoutRefForDigest(candidate);
+  const bwr = boxBytesWithoutRef(candidate);
   const txIdBytes = fromHexStrict(assertBoxIdHex(transactionIdHex, "transactionIdHex"), "transactionIdHex");
-  if (!Number.isInteger(index) || index < 0 || index > 0xffff) {
-    throw new RangeError(`Box index must be in 0..65535, got ${index}`);
+  if (!Number.isInteger(index) || index < 0 || index > MAX_BOX_INDEX) {
+    throw new RangeError(`Box index must be in 0..${MAX_BOX_INDEX}, got ${index}`);
   }
   const idxBytes = putULongVlq(index);
   return pq.toHex(pq.blake2b256(concatUint8(bwr, txIdBytes, idxBytes)));
@@ -1326,8 +1342,8 @@ function formatNodeOutput(out, amountFormat = "number") {
 function formatEip12InputBox(box, extension, idx) {
   const boxId = assertBoxIdHex(box.boxId, `vaultInputs[${idx}].boxId`);
   const txId = assertBoxIdHex(box.transactionId, `vaultInputs[${idx}].transactionId (required for EIP-12 unsignedTx)`);
-  if (!Number.isInteger(box.index) || box.index < 0 || box.index > 0xffff) {
-    throw new RangeError(`vaultInputs[${idx}].index must be an integer in 0..65535 for EIP-12 unsignedTx`);
+  if (!Number.isInteger(box.index) || box.index < 0 || box.index > MAX_BOX_INDEX) {
+    throw new RangeError(`vaultInputs[${idx}].index must be an integer in 0..${MAX_BOX_INDEX} for EIP-12 unsignedTx`);
   }
   const c = normalizeCandidateForSerializer(box);
   const derivedBoxId = computeErgoBoxIdHex(box, txId, box.index);
@@ -1365,8 +1381,8 @@ function formatEip12DataInput(item, idx) {
     item.value !== undefined;
   if (hasFullFields) {
     const txId = assertBoxIdHex(item.transactionId, `dataInputs[${idx}].transactionId`);
-    if (!Number.isInteger(item.index) || item.index < 0 || item.index > 0xffff) {
-      throw new RangeError(`dataInputs[${idx}].index must be an integer in 0..65535`);
+    if (!Number.isInteger(item.index) || item.index < 0 || item.index > MAX_BOX_INDEX) {
+      throw new RangeError(`dataInputs[${idx}].index must be an integer in 0..${MAX_BOX_INDEX}`);
     }
     const c = normalizeCandidateForSerializer(item);
     const derivedBoxId = computeErgoBoxIdHex(item, txId, item.index);
@@ -1387,6 +1403,35 @@ function formatEip12DataInput(item, idx) {
     };
   }
   return { boxId };
+}
+
+function formatEip12DataInputs(dataInputs, label) {
+  const items = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i));
+  assertDataInputIds(items.map((d) => d.boxId), label);
+  return items;
+}
+
+/** A node refuses more than one pair of equal data inputs, and one pair has no use. */
+function assertDataInputIds(ids, label) {
+  if (ids.length > MAX_TX_ITEMS) throw new Error(`${label}: more than ${MAX_TX_ITEMS} data inputs`);
+  if (new Set(ids).size !== ids.length) throw new Error(`${label}: duplicate data input`);
+}
+
+/** Totals of normalized boxes. A node refuses a total above the largest signed 64-bit integer. */
+function totalsOf(boxes, label) {
+  const add = (total, amount, what) => {
+    if (total + amount > MAX_LONG) throw new RangeError(`${label}: the total of ${what} exceeds ${MAX_LONG}`);
+    return total + amount;
+  };
+  const tokens = new Map();
+  let erg = 0n;
+  for (const box of boxes) {
+    erg = add(erg, box.value, "nanoERG");
+    for (const { tokenId, amount } of box.assets) {
+      tokens.set(tokenId, add(tokens.get(tokenId) || 0n, amount, `token ${tokenId}`));
+    }
+  }
+  return { erg, tokens };
 }
 
 /**
@@ -1564,6 +1609,12 @@ function validateSpendOutputsAndConservation(
   if (!Array.isArray(externalInputs)) {
     throw new TypeError(`${modeLabel}: externalInputs must be an array`);
   }
+  if (outputs.length > MAX_TX_ITEMS || vaultInputs.length + externalInputs.length > MAX_TX_ITEMS) {
+    throw new Error(`${modeLabel}: a transaction has at most ${MAX_TX_ITEMS} inputs and ${MAX_TX_ITEMS} outputs`);
+  }
+  if (typeof requireFeeOutput !== "boolean") {
+    throw new TypeError(`${modeLabel}: requireFeeOutput must be a boolean`);
+  }
   const stubCap = parseStrictSafeInt(maxOwnStubOutputBytes, `${modeLabel}: maxOwnStubOutputBytes`, 1);
   if (typeof allowOversizedStub !== "boolean") {
     throw new TypeError(`${modeLabel}: allowOversizedStub must be a boolean`);
@@ -1593,19 +1644,15 @@ function validateSpendOutputsAndConservation(
   const firstInputId = assertBoxIdHex(vaultInputs[0].boxId, "vaultInputs[0].boxId");
 
   let maxInputCreationHeight = 0;
-  let inErg = 0n;
-  const inTokens = new Map();
+  const inBoxes = [];
   const seenBoxIds = new Set();
   for (let i = 0; i < vaultInputs.length; i++) {
     seenBoxIds.add(assertBoxIdHex(vaultInputs[i].boxId, `vaultInputs[${i}].boxId`));
     const c = normalizeCandidateForSerializer(vaultInputs[i]);
     if (c.creationHeight > maxInputCreationHeight) maxInputCreationHeight = c.creationHeight;
-    inErg += c.value;
-    for (const a of c.assets) {
-      inTokens.set(a.tokenId, (inTokens.get(a.tokenId) || 0n) + a.amount);
-    }
+    inBoxes.push(c);
   }
-  let extErg = 0n;
+  const { erg: inErg } = totalsOf(inBoxes, `${modeLabel}: vaultInputs`);
   for (let i = 0; i < externalInputs.length; i++) {
     const extId = assertConsensusInputBox(externalInputs[i], `externalInputs[${i}]`);
     if (seenBoxIds.has(extId)) {
@@ -1622,20 +1669,17 @@ function validateSpendOutputsAndConservation(
       throw new Error(`${modeLabel}: externalInputs[${i}].creationHeight (${c.creationHeight}) exceeds height (${height})`);
     }
     if (c.creationHeight > maxInputCreationHeight) maxInputCreationHeight = c.creationHeight;
-    extErg += c.value;
-    for (const a of c.assets) {
-      inTokens.set(a.tokenId, (inTokens.get(a.tokenId) || 0n) + a.amount);
-    }
+    inBoxes.push(c);
   }
-  const totalInErg = inErg + extErg;
+  const { erg: totalInErg, tokens: inTokens } = totalsOf(inBoxes, `${modeLabel}: inputs`);
 
-  let outErg = 0n;
-  const outTokens = new Map();
+  const outBoxes = [];
   let hasCanonicalFee = false;
   let totalFee = 0n;
 
   for (let i = 0; i < outputs.length; i++) {
     const c = normalizeCandidateForSerializer(outputs[i]);
+    txSdk.assertErgoTree(c.ergoTreeHex, `${modeLabel}: output[${i}].ergoTree`);
     const bwr = serializeBoxCandidateBytesWithoutRefForDigest(outputs[i]);
     const exactBoxBytes = fullBoxSize(bwr, i);
     if (exactBoxBytes > CONSENSUS_MAX_BOX_SIZE_BYTES) {
@@ -1672,11 +1716,9 @@ function validateSpendOutputsAndConservation(
         );
       }
     }
-    outErg += c.value;
-    for (const a of c.assets) {
-      outTokens.set(a.tokenId, (outTokens.get(a.tokenId) || 0n) + a.amount);
-    }
+    outBoxes.push(c);
   }
+  const { erg: outErg, tokens: outTokens } = totalsOf(outBoxes, `${modeLabel}: outputs`);
 
   if (requireFeeOutput && !hasCanonicalFee) {
     throw new Error(
@@ -1785,7 +1827,7 @@ export function buildStatelessSlhDsaPureSpendTx(params) {
   const vaultInputIds = vaultInputs.map((b) => assertBoxIdHex(b.boxId, "boxId"));
   const externalInputIds = externalInputs.map((b) => assertBoxIdHex(b.boxId, "externalInputs.boxId"));
   const inputIds = [...vaultInputIds, ...externalInputIds];
-  const dataIds = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i).boxId);
+  const dataIds = formatEip12DataInputs(dataInputs, "PureMode0").map((d) => d.boxId);
 
   const txDigest = computeStatelessSlhDsaTxDigest({
     vaultKind: "pure",
@@ -1913,7 +1955,7 @@ export function buildStatelessSlhDsaHybridMode0Tx(params) {
   // Validate all EIP-12 inputs and dataInputs (including consensus ErgoBox.id recomputation) BEFORE computing SLH-DSA signature
   const preValidatedVaultInputs = vaultInputs.map((box, idx) => formatEip12InputBox(box, {}, idx));
   const preValidatedExtInputs = externalInputs.map((box, idx) => formatEip12InputBox(box, {}, vaultInputs.length + idx));
-  const formattedDataInputs = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i));
+  const formattedDataInputs = formatEip12DataInputs(dataInputs, "HybridMode0");
   const formattedOutputs = outputs.map((o) => formatNodeOutput(o, "string"));
 
   const inputIds = [...preValidatedVaultInputs.map((b) => b.boxId), ...preValidatedExtInputs.map((b) => b.boxId)];
@@ -2050,7 +2092,7 @@ export function buildStatelessSlhDsaHybridEscapeTx(params) {
   const vaultInputIds = vaultInputs.map((b) => assertBoxIdHex(b.boxId, "boxId"));
   const externalInputIds = externalInputs.map((b) => assertBoxIdHex(b.boxId, "externalInputs.boxId"));
   const inputIds = [...vaultInputIds, ...externalInputIds];
-  const dataIds = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i).boxId);
+  const dataIds = formatEip12DataInputs(dataInputs, "HybridMode1").map((d) => d.boxId);
 
   const txDigest = computeStatelessSlhDsaTxDigest({
     vaultKind: "hybrid",
@@ -2189,13 +2231,6 @@ export function buildStatelessSlhDsaRentRefreshTx(params) {
   }
 
   const { assets } = normalizeCandidateForSerializer(vaultBox);
-  const inCandidate = {
-    value: inVal,
-    ergoTreeHex: stubHex,
-    creationHeight: vaultBox.creationHeight,
-    assets,
-    additionalRegisters: vaultBox.additionalRegisters || {},
-  };
   const succCandidate = {
     value: succVal,
     ergoTreeHex: stubHex,
@@ -2203,7 +2238,7 @@ export function buildStatelessSlhDsaRentRefreshTx(params) {
     assets,
     additionalRegisters: {},
   };
-  const inBytesLen = serializeBoxCandidateBytesWithoutRefForDigest(inCandidate).length;
+  const inBytesLen = boxBytesWithoutRef(vaultBox).length;
   const succBytesLen = serializeBoxCandidateBytesWithoutRefForDigest(succCandidate).length;
   if (succBytesLen > inBytesLen + 1) {
     throw new Error(
@@ -2320,20 +2355,21 @@ export function estimateStatelessSlhDsaFee({
   };
 }
 
+/** Entries of a ContextExtension which a node can read: at most 127, with ids from 0 to 127 and one constant each (see `assertValidSigmaConstantBytes`). */
 function canonicalExtensionEntries(ext, label) {
   if (!ext || typeof ext !== "object" || Array.isArray(ext)) {
     throw new Error(`${label} is missing (a connector stripped the ContextExtension); refuse to broadcast`);
   }
-  const entries = Object.keys(ext)
-    .sort((a, b) => Number(a) - Number(b))
-    .map((k) => {
-      if (!/^(0|[1-9]\d*)$/.test(k) || Number(k) > 127) throw new Error(`${label} has invalid key '${k}'`);
-      if (typeof ext[k] !== "string" || !/^([0-9a-f]{2})+$/i.test(ext[k])) {
-        throw new Error(`${label}["${k}"] must be a non-empty even hex string`);
-      }
-      return [k, ext[k].toLowerCase()];
-    });
-  return entries;
+  const keys = Object.keys(ext).sort((a, b) => Number(a) - Number(b));
+  if (keys.length > 127) throw new Error(`${label} has ${keys.length} entries, more than the 127 a node reads`);
+  return keys.map((k) => {
+    if (!DECIMAL.test(k) || Number(k) > 127) throw new Error(`${label} has invalid key '${k}'`);
+    if (typeof ext[k] !== "string" || !/^([0-9a-f]{2})+$/i.test(ext[k])) {
+      throw new Error(`${label}["${k}"] must be a non-empty even hex string`);
+    }
+    assertValidSigmaConstantBytes(Uint8Array.from(Buffer.from(ext[k], "hex")), `${label}["${k}"]`);
+    return [k, ext[k].toLowerCase()];
+  });
 }
 
 /**
@@ -2411,13 +2447,31 @@ function decodeSigmaCollByteHex(hex, label) {
   return Uint8Array.from(b.subarray(pos));
 }
 
-function inputExtensionOf(inp, label) {
-  const ext =
-    inp && inp.spendingProof && typeof inp.spendingProof === "object" && inp.spendingProof.extension
-      ? inp.spendingProof.extension
-      : inp && inp.extension;
-  if (!ext || typeof ext !== "object") throw new Error(`${label} carries no ContextExtension`);
-  return ext;
+/** The JSON form in which a node takes a signed transaction: it refuses one without these fields, and ignores others. */
+function assertNodeTransactionJson(signedTx) {
+  const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const { inputs, dataInputs, outputs, id } = isObject(signedTx) ? signedTx : {};
+  if (!Array.isArray(inputs) || inputs.length === 0) throw new Error("signedTx.inputs must be a non-empty array");
+  if (!Array.isArray(dataInputs)) throw new Error("signedTx.dataInputs must be an array");
+  if (!Array.isArray(outputs) || outputs.length === 0) throw new Error("signedTx.outputs must be a non-empty array");
+  if (inputs.length > MAX_TX_ITEMS || outputs.length > MAX_TX_ITEMS) {
+    throw new Error(`signedTx has more than ${MAX_TX_ITEMS} inputs or outputs`);
+  }
+  if (id !== undefined && id !== null && (typeof id !== "string" || !/^[0-9a-f]{64}$/i.test(id))) {
+    throw new Error("signedTx.id must be a 64-character hex string when provided");
+  }
+  inputs.forEach((input, i) => {
+    const proof = isObject(input) && isObject(input.spendingProof) ? input.spendingProof : {};
+    if (typeof proof.proofBytes !== "string" || !/^(?:[0-9a-f]{2})*$/i.test(proof.proofBytes)) {
+      throw new Error(`signedTx.inputs[${i}].spendingProof.proofBytes must be a hex string, which is empty without a proof`);
+    }
+    canonicalExtensionEntries(proof.extension, `signedTx.inputs[${i}].spendingProof.extension`);
+  });
+  outputs.forEach((output, i) => {
+    if (!isObject(output) || typeof output.ergoTree !== "string" || !Array.isArray(output.assets) || !isObject(output.additionalRegisters)) {
+      throw new Error(`signedTx.outputs[${i}] must have ergoTree, assets and additionalRegisters`);
+    }
+  });
 }
 
 /**
@@ -2430,6 +2484,18 @@ function inputExtensionOf(inp, label) {
  *   (consensus monotonic height) of every output,
  *   recomputed `txDigest`, and the `SLH-DSA-SHA2-128s` signature (Mode 1 also checks
  *   `blake2b256(escapeColdPk) == escapePqPkHash`). Mode 3 checks every on-chain refresh invariant.
+ *
+ * `signedTx` has to be in the JSON form a node takes: `spendingProof` with `proofBytes` and `extension` on every input,
+ * `dataInputs` as `{ boxId }` objects, and `ergoTree`, `assets` and `additionalRegisters` on every output.
+ *
+ * Input layout: the vault inputs come first, the first of them in Mode 0, 1 or 3 and the others in Mode 2, then external
+ * inputs. This is what the builders make. The contracts also allow other layouts, for example a vault input in Mode 0
+ * behind an external input, which this helper refuses.
+ *
+ * It does not check whether the boxes are on chain and unspent, nor whether the scripts of external inputs accept their
+ * proofs and context variables. An entry in `warnings` names each output whose script it can not read (neither a public
+ * key, nor the miner fee, nor this vault): ask a node about it. A register of an output or a context variable of a type
+ * which `assertValidSigmaConstantBytes` leaves out, such as Option, String, Box or UnsignedBigInt, is refused.
  *
  * Hybrid Mode 0 additionally requires a 56 B classical Schnorr `proofBytes` on `INPUTS(0)`; this helper
  * checks its presence only (`classicalSchnorrVerified: false`): verify it with a Sigma v6 node or
@@ -2472,10 +2538,8 @@ export function verifyStatelessSlhDsaTx(params = {}) {
   return state;
 }
 
-/** An input without `spendingProof` (EIP-12) or without `proofBytes` has an empty proof. */
-function assertEmptyProof({ spendingProof = {} }, message) {
-  const isObject = spendingProof !== null && typeof spendingProof === "object" && !Array.isArray(spendingProof);
-  if (!isObject || (spendingProof.proofBytes !== undefined && spendingProof.proofBytes !== "")) throw new Error(message);
+function assertEmptyProof(input, message) {
+  if (input.spendingProof.proofBytes !== "") throw new Error(message);
 }
 
 /** Consensus rules which every output has to follow in every mode: exact size, dust floor and creation height. */
@@ -2501,19 +2565,9 @@ function assertConsensusOutput(output, i, height, maxInputCreationHeight) {
 function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBoxes, height, vaultKind, network }) {
   resolveVaultDomainBytes(vaultKind, network);
   if (!Number.isInteger(height) || height < 0) throw new Error(`height must be a non-negative integer, got ${height}`);
-  if (!signedTx || !Array.isArray(signedTx.inputs) || signedTx.inputs.length === 0) {
-    throw new Error("signedTx.inputs must be a non-empty array");
-  }
+  assertNodeTransactionJson(signedTx);
   if (!Array.isArray(inputBoxes) || inputBoxes.length !== signedTx.inputs.length) {
     throw new Error("inputBoxes must list the full box of every signed input, in the same order");
-  }
-  if (!Array.isArray(signedTx.outputs) || signedTx.outputs.length === 0) {
-    throw new Error("signedTx.outputs must be a non-empty array");
-  }
-  if (signedTx.id !== undefined) {
-    if (typeof signedTx.id !== "string" || !/^[0-9a-f]{64}$/i.test(signedTx.id)) {
-      throw new Error("signedTx.id must be a 64-character hex string when provided");
-    }
   }
   const n = signedTx.inputs.length;
   state.inputCount = n;
@@ -2523,7 +2577,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   let maxInputCreationHeight = 0;
   for (let i = 0; i < n; i++) {
     const id = assertConsensusInputBox(inputBoxes[i], `inputBoxes[${i}]`);
-    const signedId = assertBoxIdHex(signedTx.inputs[i] && signedTx.inputs[i].boxId, `signedTx.inputs[${i}].boxId`);
+    const signedId = assertBoxIdHex(signedTx.inputs[i].boxId, `signedTx.inputs[${i}].boxId`);
     if (signedId !== id) throw new Error(`signedTx.inputs[${i}].boxId does not match inputBoxes[${i}] (reordered or substituted input)`);
     if (seen.has(id)) throw new Error(`duplicate input boxId ${id}`);
     seen.add(id);
@@ -2533,7 +2587,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     ids.push(id);
   }
 
-  const ext0 = inputExtensionOf(signedTx.inputs[0], "signedTx.inputs[0]");
+  const ext0 = signedTx.inputs[0].spendingProof.extension;
   const astBytes = decodeSigmaCollByteHex(ext0[String(VERIFIER_VAR_ID)], "signedTx.inputs[0] extension var 7 (verifier AST)");
   const astInfo = parseStatelessSlhDsaVerifierAst(astBytes, { vaultKind, network });
   const stubHex = astInfo.stubErgoTreeHex;
@@ -2553,7 +2607,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
       if (vaultInputCount !== i) {
         throw new Error(`signedTx.inputs[${i}] is a vault stub input placed after an external input (vault inputs must be contiguous from index 0)`);
       }
-      const ext = inputExtensionOf(signedTx.inputs[i], `signedTx.inputs[${i}]`);
+      const ext = signedTx.inputs[i].spendingProof.extension;
       const astI = decodeSigmaCollByteHex(ext[String(VERIFIER_VAR_ID)], `signedTx.inputs[${i}] extension var 7`);
       if (Buffer.from(astI).toString("hex") !== astHexLower) throw new Error(`signedTx.inputs[${i}] var 7 AST differs from INPUTS(0)`);
       modes.push(decodeSigmaByteHex(ext["0"], `signedTx.inputs[${i}] extension var 0 (mode)`));
@@ -2566,9 +2620,8 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     if (modes[i] !== 2) throw new Error(`signedTx.inputs[${i}] must use Mode 2 batch delegation, got mode ${modes[i]}`);
   }
 
-  const dataIds = (signedTx.dataInputs || []).map((d, i) =>
-    assertBoxIdHex(typeof d === "string" ? d : d && d.boxId, `signedTx.dataInputs[${i}]`)
-  );
+  const dataIds = signedTx.dataInputs.map((d, i) => assertBoxIdHex(d && d.boxId, `signedTx.dataInputs[${i}].boxId`));
+  assertDataInputIds(dataIds, "signedTx.dataInputs");
   if (!Array.isArray(dataInputBoxes)) throw new Error("dataInputBoxes must be an array");
   if (dataInputBoxes.length > 0) {
     if (dataInputBoxes.length !== dataIds.length) throw new Error("dataInputBoxes must match signedTx.dataInputs one-to-one");
@@ -2594,22 +2647,18 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
     state.anchorRemainingBlocks = CONSENSUS_STORAGE_PERIOD - age0;
   }
 
-  let inErg = 0n;
-  const inTokens = new Map();
-  for (const b of inputBoxes) {
-    const c = normalizeCandidateForSerializer(b);
-    inErg += c.value;
-    for (const a of c.assets) inTokens.set(a.tokenId, (inTokens.get(a.tokenId) || 0n) + a.amount);
-  }
-  let outErg = 0n;
+  const { erg: inErg, tokens: inTokens } = totalsOf(inputBoxes.map(normalizeCandidateForSerializer), "inputBoxes");
   let totalFee = 0n;
-  const outTokens = new Map();
-  for (let i = 0; i < signedTx.outputs.length; i++) {
-    const c = assertConsensusOutput(signedTx.outputs[i], i, height, maxInputCreationHeight);
-    if (c.ergoTreeHex === MINER_FEE_ERGO_TREE_HEX) totalFee += c.value;
-    outErg += c.value;
-    for (const a of c.assets) outTokens.set(a.tokenId, (outTokens.get(a.tokenId) || 0n) + a.amount);
-  }
+  const outBoxes = signedTx.outputs.map((output, i) => {
+    const c = assertConsensusOutput(output, i, height, maxInputCreationHeight);
+    if (c.ergoTreeHex === MINER_FEE_ERGO_TREE_HEX) {
+      totalFee += c.value;
+    } else if (c.ergoTreeHex !== stubHex && !txSdk.assertErgoTree(c.ergoTreeHex, `outputs[${i}].ergoTree`)) {
+      state.warnings.push(`outputs[${i}] pays to a script which this library can not read: ask a node whether it can be spent`);
+    }
+    return c;
+  });
+  const { erg: outErg, tokens: outTokens } = totalsOf(outBoxes, "signedTx.outputs");
   if (outErg !== inErg) throw new Error(`ERG conservation mismatch (inputs=${inErg}, outputs=${outErg})`);
   if (totalFee > DEFAULT_MAX_FEE_NANO) {
     state.warnings.push(`high miner fee (${totalFee} nanoERG > ${DEFAULT_MAX_FEE_NANO} nanoERG)`);
@@ -2652,8 +2701,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   }
   if (vaultKind === "hybrid" && mode === 0) {
     state.requiresSchnorrCoSign = true;
-    const proof = signedTx.inputs[0].spendingProof && signedTx.inputs[0].spendingProof.proofBytes;
-    if (typeof proof !== "string" || !/^[0-9a-f]{112}$/i.test(proof)) {
+    if (!/^[0-9a-f]{112}$/i.test(signedTx.inputs[0].spendingProof.proofBytes)) {
       throw new Error("Hybrid Mode 0 requires a 56 B classical Schnorr proofBytes on INPUTS(0) (presence-checked here; verify it with a Sigma v6 node or sigma-rust)");
     }
   } else {
@@ -2683,7 +2731,7 @@ function verifyMode3Into(state, { inputBox, outputs, stubHex, height, n, maxInpu
   if (Object.keys(succ.additionalRegisters || {}).length !== 0) throw new Error("Mode 3 successor must carry empty R4..R9");
   const minSucc = self.value - MAX_REFRESH_FEE_NANO > MIN_REFRESH_BOX_VALUE_NANO ? self.value - MAX_REFRESH_FEE_NANO : MIN_REFRESH_BOX_VALUE_NANO;
   if (succ.value < minSucc || succ.value > self.value) throw new Error("Mode 3 successor value outside [max(2,000,000, SELF.value - 2,000,000), SELF.value]");
-  const selfLen = serializeBoxCandidateBytesWithoutRefForDigest(inputBox).length;
+  const selfLen = boxBytesWithoutRef(inputBox).length;
   const succLen = serializeBoxCandidateBytesWithoutRefForDigest(outputs[0]).length;
   if (succLen > selfLen + 1) throw new Error("Mode 3 successor exceeds SELF.bytesWithoutRef.size + 1");
   let outErg = succ.value;

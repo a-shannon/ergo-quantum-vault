@@ -458,6 +458,59 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
     }
   }
 
+  test("Watchtower refuses a rescue which a node would not accept before it reserves the leaf") {
+    val pass = "fixture".toCharArray
+    val (env, owner) = EncryptedXmssKeystore.encryptSeed(nft, tier, 1, nft, 0, pass, 100000)
+    val shell = EncryptedXmssKeystore.hashVaultDescriptor(tier, 1, nft, nft.take(tier.hashLen))
+    val tree = compileV6(hybridTimelockVetoVaultScript(tier), hybridVaultEnv(nft, 1))._1
+    val pk = sigma.data.CGroupElement(sigmastate.crypto.DLogProtocol.DLogProverInput.random().publicImage.value)
+    // 45 more tokens make a shelter box of more than 2,777 bytes, whose least value is above the smallest `minBoxValue`
+    val tokens = Colls.fromItems(tok(nft) +: (1 to 45).map(i => tok(Blake2b256.hash(Array(i.toByte))).copy(_2 = Long.MaxValue)): _*)
+    /** The least value of a box with the other fields of `out`. A smaller value takes fewer bytes itself. */
+    def leastValue(out: ErgoBoxCandidate, index: Short): Long = Iterator.iterate(out) { o =>
+      new ErgoBoxCandidate(360L * o.toBox(DummyTxId, index).bytes.length, o.ergoTree, o.creationHeight, o.additionalTokens, o.additionalRegisters)
+    }.drop(3).next().value
+
+    /** The rescue of an armed vault of this value at `height`, and whether it left the keystore and its folder unchanged */
+    def rescue(value: Long, fee: Long, created: Int = height): (Try[EscapeWatchtower.WatchtowerVerdict], Boolean) = {
+      val dir = Files.createTempDirectory(Paths.get("target"), "rescue-limits-")
+      val path = dir.resolve("keystore.json")
+      def files = dir.toFile.list().toSet - "keystore.json.lock"
+      try {
+        EncryptedXmssKeystore.saveEnvelope(path, env)
+        val before = files
+        val box = new ErgoBox(value, tree, tokens, Map(R4 -> GroupElementConstant(pk), R5 -> IntConstant(1), R6 -> IntConstant(0),
+          R7 -> ByteArrayConstant(owner.root), R8 -> IntConstant(height + 720), R9 -> ByteArrayConstant(nft)), DummyTxId, 0, created)
+        assert(box.bytes.length <= ErgoBox.MaxBoxSize)
+        val config = EscapeWatchtower.TrustedVault(Base16.encode(Blake2b256.hash(tree.bytes)), Base16.encode(nft), Base16.encode(owner.root), shell, fee)
+        val verdict = EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, pass, config)
+        (verdict, files == before && EncryptedXmssKeystore.loadEnvelope(path) == env)
+      } finally {
+        dir.toFile.listFiles().foreach(_.delete())
+        Files.deleteIfExists(dir)
+      }
+    }
+    def outputsOf(value: Long, fee: Long, created: Int = height): IndexedSeq[ErgoBoxCandidate] = {
+      val (verdict, unchanged) = rescue(value, fee, created)
+      assert(!unchanged)
+      verdict.get.asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued].signedEscapeTx.outputCandidates
+    }
+    def assertRefused(message: String, value: Long, fee: Long, created: Int = height): Unit = {
+      val (verdict, unchanged) = rescue(value, fee, created)
+      assert(verdict.failed.get.getMessage.contains(message) && unchanged)
+    }
+
+    val Seq(shelter, feeBox) = outputsOf(OneErg, 1000000L)
+    val leastShelter = leastValue(shelter, 0)
+    assert(leastShelter > 1000000L)
+    val leastFee = leastValue(feeBox, 1)
+    val atLimits = outputsOf(leastShelter + leastFee, leastFee)
+    assert(atLimits.zipWithIndex.forall { case (out, i) => out.value == 360L * out.toBox(DummyTxId, i.toShort).bytes.length })
+    assertRefused("Rescue output 0", leastShelter + leastFee - 1, leastFee)
+    assertRefused("Rescue output 1", OneErg, leastFee - 1)
+    assertRefused("creation height", OneErg, 1000000L, created = height + 1)
+  }
+
   test("Depth-16 deployed state boxes remain below 4096 serialized bytes at every WOTS tier") {
     val assets = Colls.fromItems(tok(nft))
     val height = 2000000

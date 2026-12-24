@@ -117,14 +117,14 @@ function assertNoSecretFields(obj, label) {
   walk(obj, label);
 }
 
-function makeBox(value, ergoTreeHex, creationHeight, label, assets = [], index = 0) {
+function makeBox(value, ergoTreeHex, creationHeight, label, assets = [], index = 0, additionalRegisters = {}) {
   const txIdHex = pq.toHex(pq.blake2b256(Buffer.from(label, "ascii")));
   const cand = {
     value,
     ergoTree: ergoTreeHex,
     creationHeight,
     assets,
-    additionalRegisters: {},
+    additionalRegisters,
   };
   const boxId = computeErgoBoxIdHex(cand, txIdHex, index);
   return {
@@ -804,9 +804,9 @@ function main() {
   const flippedByte = (parseInt(origExt1.slice(-2), 16) ^ 0x01).toString(16).padStart(2, "0");
   tamperedTx.inputs[0].spendingProof.extension["1"] = origExt1.slice(0, -2) + flippedByte;
 
-  // 6. Comprehensive negative & >2^53 builder guards (33 guards: G1-G15 baseline + G16-G27 hardening
+  // 6. Comprehensive negative & >2^53 builder guards (34 guards: G1-G15 baseline + G16-G27 hardening
   //    + G28-G33: strict register constants, allowOversizedStub, verifier monotonic heights, allowExternalFunding,
-  //    unknown option/dust/fee-warning checks, and rejecting vault stub boxes in externalInputs)
+  //    unknown option/dust/fee-warning checks, what a node refuses (G32b), and rejecting vault stub boxes in externalInputs)
   let guardCount = 0;
 
   // G1: Values & token amounts > 2^53 rejected in default number mode, preserved bit-exact in string mode
@@ -1085,7 +1085,7 @@ function main() {
   );
   assert.throws(
     () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [{ ...jsPure0, index: undefined }], outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut], deterministic: true }),
-    /index must be an integer in 0\.\.65535/
+    /index must be an integer in 0\.\.32766/
   );
   guardCount += 1;
 
@@ -1331,8 +1331,8 @@ function main() {
   mustFail(verifyStatelessSlhDsaTx({ signedTx: escSwap, inputBoxes: [jsHyb1, jsHyb0], height: H, vaultKind: "hybrid" }), /escapePqPkHash/, "Mode 1 escape key substitution");
   guardCount += 1;
 
-  // G28: every R4..R9 value must be exactly one canonical Sigma constant (zero trailing bytes, no truncated
-  // payload, supported type). Enforced by the box serializer, so it covers outputs, inputs and dataInputs.
+  // G28: every R4..R9 value of an output must be exactly one canonical Sigma constant (zero trailing bytes, no truncated
+  // payload, supported type, nesting which a node reads). The registers of an input are proven by its id.
   const pk33 = classicalPkHex;
   const identity33 = "00".repeat(33);
   const validRegisterConstants = [
@@ -1355,6 +1355,7 @@ function main() {
     "62", // SUnit
     // SigmaProp conjecture bounds (R1B-M1): 1 and 255 children, CTHRESHOLD k = 0 and k = children
     "089601d3", "0897ff01" + "d3".repeat(255), "08980001d3", "08980202d3d3", "0898ff01ff01" + "d2".repeat(255),
+    "0c".repeat(8) + "1a00", "08" + "9601".repeat(107) + "d3", // the deepest type and the deepest SigmaProp a node reads
   ];
   for (const hex of validRegisterConstants) {
     assert.doesNotThrow(
@@ -1434,6 +1435,8 @@ function main() {
     ["0898800201d3", /CTHRESHOLD k 256 exceeds its child count 1/],
     ["1401" + "9600", /CAND child count 0 outside the consensus range/], // nested inside Coll[SigmaProp]
     ["089602d3" + "9700", /COR child count 0 outside the consensus range/], // empty conjecture as a child
+    ["0c".repeat(9) + "1a00", /type nesting deeper than 8/],
+    ["08" + "9601".repeat(108) + "d3", /SigmaProp nesting deeper than 108/],
   ];
   for (const [hex, re] of invalidRegisterConstants) {
     assert.throws(
@@ -1453,10 +1456,24 @@ function main() {
     () => serializeBoxCandidateBytesWithoutRefForDigest(regPayOut({ R4: "040200" })),
     /additionalRegisters\.R4: invalid Sigma register constant: 1 trailing byte\(s\)/
   );
-  // Input and dataInput boxes go through the same serializer (consensus ErgoBox.id recomputation)
+  // Anyone can send a box with a register which this library does not read, and the box can still be spent
+  const unreadRegisters = {
+    R4: "0903010203", // UnsignedBigInt
+    R5: "280402", // Option[Int]
+    R6: "830101007e0402" + "05", // an expression
+  };
+  const thirdPartyBox = makeBox(10 * ERG, pureStubHex, H - 10, "js_unread_registers", [], 0, unreadRegisters);
+  assert.throws(() => serializeBoxCandidateBytesWithoutRefForDigest(thirdPartyBox), /invalid Sigma register constant/);
+  const thirdPartySpend = buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [thirdPartyBox], dataInputs: [{ ...thirdPartyBox }], outputs: [regPayOut({}), feeOut], deterministic: true });
+  const vThirdParty = verifyStatelessSlhDsaTx({ signedTx: thirdPartySpend.tx, inputBoxes: [thirdPartyBox], dataInputBoxes: [thirdPartyBox], height: H, vaultKind: "pure" });
+  assert.equal(vThirdParty.ok, true, vThirdParty.reason);
+  const thirdPartyOld = makeBox(10 * ERG, pureStubHex, H - DEFAULT_STORAGE_RENT_REFRESH_AGE, "js_unread_old", [], 0, unreadRegisters);
+  const thirdPartyRefresh = buildStatelessSlhDsaRentRefreshTx({ vaultKind: "pure", height: H, vaultBox: thirdPartyOld, verifierAstBytesHex: pureAstHex });
+  const vThirdPartyRefresh = verifyStatelessSlhDsaTx({ signedTx: thirdPartyRefresh.tx, inputBoxes: [thirdPartyOld], height: H, vaultKind: "pure" });
+  assert.equal(vThirdPartyRefresh.ok, true, vThirdPartyRefresh.reason);
   assert.throws(
-    () => computeErgoBoxIdHex(regPayOut({ R4: "0e0361" }), "11".repeat(32), 0),
-    /additionalRegisters\.R4: invalid Sigma register constant: truncated/
+    () => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [{ ...thirdPartyBox, additionalRegisters: { ...unreadRegisters, R4: "0903010204" } }], outputs: [regPayOut({}), feeOut] }),
+    /does not match consensus ErgoBox\.id/
   );
   const regSpend = buildWithRegs({ R4: "0402", R5: "0e03616263", R6: "08cd" + pk33 });
   const vRegSpend = verifyStatelessSlhDsaTx({ signedTx: regSpend.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
@@ -1646,45 +1663,72 @@ function main() {
     [setFee(1), /outputs\[1\]\.value \(1\) is below consensus minValuePerByte dust floor/, "Mode 3 dust fee output"],
     [(tx) => { tx.outputs[1].creationHeight = H + 10; }, /outputs\[1\]\.creationHeight exceeds height/, "Mode 3 fee output from the future"],
     [(tx) => { tx.outputs[1].additionalRegisters = { R4: "deadbeef" }; }, /R4/, "Mode 3 malformed fee register"],
-    [(tx) => { tx.dataInputs = [{ boxId: "not-even-hex" }]; }, /signedTx\.dataInputs\[0\]/, "Mode 3 malformed data input"],
+    [(tx) => { tx.dataInputs = [{ boxId: "not-even-hex" }]; }, /signedTx\.dataInputs\[0\]\.boxId/, "Mode 3 malformed data input"],
   ]) mustFail(refreshWith(change), reason, label);
   // So is a value which is not plain hex or decimal text, or which is given twice with a different content.
   for (const [change, reason, label] of [
     [(tx) => { tx.outputs[0].ergoTreeHex = payTreeHex; }, /ergoTree and ergoTreeHex differ/, "two different scripts"],
-    [(tx) => { tx.inputs[0].spendingProof.proofBytes = ["ab"]; }, /Mode 3 rent refresh requires empty proofBytes/, "Mode 3 proof in an array"],
+    [(tx) => { tx.inputs[0].spendingProof.proofBytes = ["ab"]; }, /spendingProof\.proofBytes must be a hex string/, "Mode 3 proof in an array"],
     [(tx) => { tx.outputs[1].value = ` ${tx.outputs[1].value}`; }, /value decimal string must contain digits only/, "value with a space"],
     [(tx) => { tx.outputs[1].creationHeight = `${H}\n`; }, /Invalid creationHeight/, "creationHeight with a line end"],
   ]) mustFail(refreshWith(change), reason, label);
   const notPlainHex = [(hex) => [hex], () => "", () => null, (hex) => ` ${hex}`, (hex) => `${hex}\n`];
   for (const [set, reason] of [
-    [(tx, change) => { const [out] = tx.outputs; out.ergoTreeHex = out.ergoTree; out.ergoTree = change(out.ergoTree); }, /ergoTree must be a non-empty even hex string/],
+    [(tx, change) => { const [out] = tx.outputs; out.ergoTreeHex = out.ergoTree; out.ergoTree = change(out.ergoTree); }, /ergoTree must be a non-empty even hex string|outputs\[0\] must have ergoTree/],
     [(tx, change) => { tx.outputs[0].ergoTreeHex = change(tx.outputs[0].ergoTree); }, /ergoTreeHex must be a non-empty even hex string/],
     [(tx, change) => { tx.outputs[0].assets[0].tokenId = change(tx.outputs[0].assets[0].tokenId); }, /assets\[0\]\.tokenId must be a non-empty even hex string/],
     [(tx, change) => { tx.outputs[1].additionalRegisters = { R4: change("0402") }; }, /additionalRegisters\.R4 must be a non-empty even hex string/],
     [(tx, change) => { tx.inputs[0].boxId = change(tx.inputs[0].boxId); }, /signedTx\.inputs\[0\]\.boxId must be a string of 64 hex characters/],
-    [(tx, change) => { tx.dataInputs = [{ boxId: change(jsPure0.boxId) }]; }, /signedTx\.dataInputs\[0\] must be a string of 64 hex characters/],
+    [(tx, change) => { tx.dataInputs = [{ boxId: change(jsPure0.boxId) }]; }, /signedTx\.dataInputs\[0\]\.boxId must be a string of 64 hex characters/],
   ]) {
     for (const change of notPlainHex) mustFail(refreshWith((tx) => set(tx, change)), reason, `${set} with ${change}`);
     const upperCase = refreshWith((tx) => set(tx, (hex) => hex.toUpperCase()));
     assert.equal(upperCase.ok, true, `${set}: ${upperCase.reason}`);
   }
-  // An input may come without a proof (EIP-12, with the extension next to it), but a proof which is given is an object.
+  // A node refuses a transaction without one of its JSON fields, and does not read the extension of an EIP-12 input.
   const withProof = (proof) => refreshWith((tx) => {
     tx.inputs[0].extension = tx.inputs[0].spendingProof.extension;
     tx.inputs[0].spendingProof = proof;
   });
-  for (const proof of [undefined, {}]) assert.equal(withProof(proof).ok, true, withProof(proof).reason);
-  for (const proof of ["ab", "", ["ab"], [], null, false, true, 0]) {
-    mustFail(withProof(proof), /Mode 3 rent refresh requires empty proofBytes/, `spendingProof ${JSON.stringify(proof)}`);
+  const { extension: refreshExtension } = pureRefresh.tx.inputs[0].spendingProof;
+  assert.equal(withProof({ proofBytes: "", extension: refreshExtension }).ok, true);
+  for (const proof of [undefined, "ab", "", ["ab"], [], null, false, true, 0, {}, { extension: refreshExtension },
+    ...[null, ["ab"], "a", "zz", " "].map((proofBytes) => ({ proofBytes, extension: refreshExtension }))]) {
+    mustFail(withProof(proof), /signedTx\.inputs\[0\]\.spendingProof\.proofBytes must be a hex string/, `spendingProof ${JSON.stringify(proof)}`);
   }
-  for (const [built, boxes, index, reason] of [
-    [pureSingle, [jsPure0], 0, /Mode 0 \(pure\) requires empty proofBytes/],
-    [pureBatch, [jsMt0, jsMt1, jsMt2], 1, /inputs\[1\] requires empty proofBytes/],
-  ]) {
-    const tx = JSON.parse(JSON.stringify(built.tx));
-    tx.inputs[index].spendingProof.proofBytes = ["ab"];
-    mustFail(verifyStatelessSlhDsaTx({ signedTx: tx, inputBoxes: boxes, height: H, vaultKind: "pure" }), reason, `proof of input ${index} in an array`);
+  for (const extension of [undefined, null, [], "00"]) {
+    mustFail(withProof({ proofBytes: "", extension }), /signedTx\.inputs\[0\]\.spendingProof\.extension is missing/, `extension ${JSON.stringify(extension)}`);
   }
+  for (const [change, reason] of [
+    [(tx) => { tx.inputs[0] = null; }, /inputs\[0\]\.spendingProof\.proofBytes/],
+    [(tx) => { tx.inputs = []; }, /signedTx\.inputs must be a non-empty array/],
+    [(tx) => { delete tx.dataInputs; }, /signedTx\.dataInputs must be an array/],
+    [(tx) => { tx.dataInputs = [jsPure0.boxId]; }, /signedTx\.dataInputs\[0\]\.boxId must be a string/],
+    [(tx) => { tx.dataInputs = [{ boxId: jsPure0.boxId }, { boxId: jsPure0.boxId.toUpperCase() }]; }, /duplicate data input/],
+    [(tx) => { tx.outputs = []; }, /signedTx\.outputs must be a non-empty array/],
+    [(tx) => { tx.outputs[1] = null; }, /signedTx\.outputs\[1\] must have ergoTree, assets and additionalRegisters/],
+    [(tx) => { delete tx.outputs[1].assets; }, /signedTx\.outputs\[1\] must have/],
+    [(tx) => { delete tx.outputs[1].additionalRegisters; }, /signedTx\.outputs\[1\] must have/],
+    [(tx) => { tx.outputs[1].additionalRegisters = null; }, /signedTx\.outputs\[1\] must have/],
+    [(tx) => { tx.outputs[1].additionalRegisters = []; }, /signedTx\.outputs\[1\] must have/],
+    [(tx) => { tx.outputs[1].ergoTreeHex = tx.outputs[1].ergoTree; delete tx.outputs[1].ergoTree; }, /signedTx\.outputs\[1\] must have/],
+    [(tx) => { tx.outputs[1].value = `0${tx.outputs[1].value}`; }, /without a leading zero/],
+    [(tx) => { tx.outputs[1].creationHeight = `0${H}`; }, /Invalid creationHeight/],
+    [(tx) => { tx.outputs = Array(32_768).fill({}); }, /signedTx has more than 32767 inputs or outputs/],
+    [(tx) => { tx.outputs = Array(32_767).fill({}); }, /signedTx\.outputs\[0\] must have/],
+    [(tx) => { tx.inputs = Array(32_768).fill({}); }, /signedTx has more than 32767 inputs or outputs/],
+    [(tx) => { tx.inputs = Array(32_767).fill({}); }, /signedTx\.inputs\[0\]\.spendingProof/],
+    [(tx) => { tx.dataInputs = Array(32_768).fill({ boxId: jsPure0.boxId }); }, /more than 32767 data inputs/],
+    [(tx) => { tx.dataInputs = Array(32_767).fill({ boxId: jsPure0.boxId }); }, /duplicate data input/],
+  ]) mustFail(refreshWith(change), reason, String(change));
+  for (const signedTx of [undefined, null, [], "tx"]) {
+    mustFail(verifyStatelessSlhDsaTx({ signedTx, inputBoxes: [jsOld], height: H, vaultKind: "pure" }), /signedTx\.inputs must be a non-empty array/, `signedTx ${JSON.stringify(signedTx)}`);
+  }
+  for (const change of [
+    (tx) => { tx.id = null; },
+    (tx) => { tx.outputs[1].value = String(tx.outputs[1].value); tx.outputs[1].creationHeight = String(H); },
+    (tx) => { tx.dataInputs = [{ boxId: jsPure0.boxId }, { boxId: jsHyb0.boxId }]; },
+  ]) assert.equal(refreshWith(change).ok, true, refreshWith(change).reason);
   // An output of exactly 4,096 B (transaction id and 1 B index included) is accepted, one byte more is not.
   const outsOfSize = (size) => {
     const outs = heightOuts(inH, inH);
@@ -1888,6 +1932,105 @@ function main() {
     /below consensus minValuePerByte dust floor/,
     "dust output"
   );
+  guardCount += 1;
+
+  // G32b: what a node refuses, or can not read, is refused before signing, and by the verifier
+  const payOut = (change = {}) => ({ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {}, ...change });
+  const threeBuilders = [
+    ["PureMode0", (args) => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], deterministic: true, ...args })],
+    ["HybridMode0", (args) => buildStatelessSlhDsaHybridMode0Tx({ primarySeed48: hybPrimMat.seed48Hex, classicalPkHex, escapePqPkHashHex: hybEscMat.publicKeyHashHex, height: H, vaultInputs: [jsHyb0], deterministic: true, ...args })],
+    ["HybridMode1", (args) => buildStatelessSlhDsaHybridEscapeTx({ escapeColdSeed48: hybEscMat.seed48Hex, classicalPkHex, primaryPqPkHex: hybPrimMat.publicKeyHex, escapeKeyCustody: "separate-cold-seed", height: H, vaultInputs: [jsHyb0], deterministic: true, ...args })],
+  ];
+  const twoIds = [jsPure0.boxId, jsOld.boxId.toUpperCase()];
+  for (const [label, build] of threeBuilders) {
+    for (const [args, reason] of [
+      [{ outputs: [payOut({ ergoTree: "0008cd" + offCurvePointHex }), feeOut] }, /output\[0\]\.ergoTree is not a valid script: it does not hold exactly one public key/],
+      [{ outputs: [payOut({ ergoTree: "1b0208" }), feeOut] }, /output\[0\]\.ergoTree is not a valid script: its size is not the length of its bytes/],
+      [{ outputs: [payOut({ value: `0${10 * ERG - 2_000_000}` }), feeOut] }, /without a leading zero/],
+      [{ outputs: [payOut({ creationHeight: `0${H}` }), feeOut] }, /Invalid creationHeight/],
+      [{ outputs: Array(32_768).fill(null) }, /a transaction has at most 32767 inputs and 32767 outputs/],
+      [{ outputs: Array(32_767).fill(null) }, /Box candidate must be an object/],
+      [{ outputs: [payOut(), feeOut], dataInputs: [...twoIds, twoIds[0].toUpperCase()] }, /duplicate data input/],
+      [{ outputs: [payOut(), feeOut], dataInputs: Array(32_768).fill(twoIds[0]) }, /more than 32767 data inputs/],
+      [{ outputs: [payOut(), feeOut], dataInputs: Array(32_767).fill(twoIds[0]) }, /duplicate data input/],
+      ...["true", 1, 0, null].map((requireFeeOutput) => [{ outputs: [payOut(), feeOut], requireFeeOutput }, /requireFeeOutput must be a boolean/]),
+    ]) assert.throws(() => build(args), (err) => reason.test(err.message) && (err.message.startsWith(label) || /leading zero|creationHeight|Box candidate/.test(err.message)), `${label} ${reason}`);
+    const built = build({ outputs: [payOut(), feeOut], dataInputs: twoIds });
+    assert.deepEqual((built.tx || built.unsignedTx).dataInputs, twoIds.map((id) => ({ boxId: id.toLowerCase() })));
+  }
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, vaultInputs: [jsPure0], externalInputs: Array(32_767).fill(extBox), allowExternalFunding: true, outputs: overOuts }),
+    /at most 32767 inputs/
+  );
+  assert.throws(
+    () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, vaultInputs: [jsPure0], externalInputs: Array(32_766).fill(extBox), allowExternalFunding: true, outputs: overOuts }),
+    /duplicate input boxId/
+  );
+
+  // the last output of the largest transaction has the index 32,766
+  const lastOutput = makeBox(10 * ERG, pureStubHex, H - 10, "js_last_output", [], 32_766);
+  assert.equal(buildStatelessSlhDsaPureSpendTx({ ...fundArgs, vaultInputs: [lastOutput], outputs: [payOut(), feeOut] }).tx.inputs[0].boxId, lastOutput.boxId);
+  assert.throws(() => makeBox(10 * ERG, pureStubHex, H - 10, "js_last_output", [], 32_767), /Box index must be in 0\.\.32766/);
+  assert.throws(() => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, vaultInputs: [{ ...lastOutput, index: 32_767 }], outputs: [payOut(), feeOut] }), /vaultInputs\[0\]\.index must be an integer in 0\.\.32766/);
+  for (const dataInput of [{ ...jsOld, index: 32_767 }, { ...jsOld, index: -1 }]) {
+    assert.throws(() => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, dataInputs: [dataInput], outputs: [payOut(), feeOut] }), /dataInputs\[0\]\.index must be an integer in 0\.\.32766/);
+  }
+
+  // a node adds up amounts as signed 64-bit integers: here for a token which the transaction creates
+  const maxLong = 0x7fffffffffffffffn;
+  const minting = (first, second) => [
+    payOut({ value: 5 * ERG, assets: [{ tokenId: jsPure0.boxId, amount: first }] }),
+    payOut({ value: 5 * ERG - 2_000_000, assets: [{ tokenId: jsPure0.boxId, amount: second }] }),
+    feeOut,
+  ];
+  const minted = buildStatelessSlhDsaPureSpendTx({ ...fundArgs, amountFormat: "string", outputs: minting(maxLong - 1n, 1n) });
+  const vMinted = verifyStatelessSlhDsaTx({ signedTx: minted.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  assert.equal(vMinted.ok, true, vMinted.reason);
+  const tooMany = /the total of token [0-9a-f]{64} exceeds 9223372036854775807/;
+  assert.throws(() => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: minting(maxLong, 1n) }), tooMany);
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: { ...minted.tx, outputs: minting(maxLong, 1n) }, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }), tooMany, "token total above 2^63 - 1");
+  const richBoxes = [maxLong, 1n].map((amount, i) => makeBox(5 * ERG, pureStubHex, H - 10, `js_rich_${i}`, [{ tokenId: tokA, amount }]));
+  assert.throws(() => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, vaultInputs: richBoxes, outputs: [payOut(), feeOut], allowTokenBurn: [tokA] }), tooMany);
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: signPureTxManually(richBoxes, [payOut(), feeOut]), inputBoxes: richBoxes, height: H, vaultKind: "pure" }), tooMany, "token total of the inputs above 2^63 - 1");
+  const richErg = [maxLong, 1n].map((value, i) => makeBox(value, pureStubHex, H - 10, `js_rich_erg_${i}`));
+  assert.throws(() => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, vaultInputs: richErg, outputs: [payOut(), feeOut] }), /the total of nanoERG exceeds/);
+
+  // every input has a context extension which a node can read, an external one too
+  const withExtension = (index, change) => {
+    const tx = JSON.parse(JSON.stringify(extBuilt.tx));
+    change(tx.inputs[index].spendingProof.extension);
+    return verifyStatelessSlhDsaTx({ signedTx: tx, inputBoxes: [jsPure0, extBox], height: H, vaultKind: "pure" });
+  };
+  const fill = (from, to) => (ext) => { for (let k = from; k <= to; k++) if (!(k in ext)) ext[k] = "0402"; };
+  for (const index of [0, 1]) {
+    for (const key of ["-1", "128", "00", "01", "+3", "1e1", " 3", ""]) {
+      mustFail(withExtension(index, (ext) => { ext[key] = "0402"; }), new RegExp(`signedTx\\.inputs\\[${index}\\]\\.spendingProof\\.extension has invalid key`), `key '${key}'`);
+    }
+    for (const [value, reason] of [["", /must be a non-empty even hex string/], ["0", /even hex/], [null, /even hex/], [["0402"], /even hex/],
+      ["0e0361", /truncated Coll\[Byte\] payload/], ["040200", /trailing byte/], ["048000", /non-canonical VLQ/], ["0903010203", /unsupported embeddable type code 9/]]) {
+      mustFail(withExtension(index, (ext) => { ext["9"] = value; }), reason, `value ${JSON.stringify(value)}`);
+    }
+    const full = withExtension(index, fill(0, 126));
+    assert.equal(full.ok, true, full.reason);
+    mustFail(withExtension(index, fill(0, 127)), /has 128 entries, more than the 127 a node reads/, "128 entries");
+    assert.equal(withExtension(index, (ext) => { ext["127"] = "0302"; }).ok, true);
+  }
+  assert.throws(() => assertEip12CosignExtensionParity(
+    { ...hybMode0.unsignedTx, inputs: [{ ...hybMode0.unsignedTx.inputs[0], extension: { ...hybMode0.unsignedTx.inputs[0].extension, 9: "0e0361" } }] },
+    simulateCosign(hybMode0.unsignedTx)
+  ), /unsignedTx\.inputs\[0\]\.extension\["9"\]: invalid Sigma register constant: truncated/);
+
+  // an output script: refused if no node reads it, named in a warning if only a node can tell
+  const trueTree = "10010101d17300"; // sigmaProp(true)
+  const verifyOutputs = (outputs) => verifyStatelessSlhDsaTx({ signedTx: signPureTxManually([jsPure0], outputs), inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  mustFail(verifyOutputs([payOut({ ergoTree: "0008cd" + offCurvePointHex }), feeOut]), /outputs\[0\]\.ergoTree is not a valid script/, "public key off the curve");
+  mustFail(verifyOutputs([payOut({ ergoTree: "04" + trueTree.slice(2) }), feeOut]), /outputs\[0\]\.ergoTree is not a valid script: 0x04 is not the header/, "script of version 4");
+  const toScript = verifyOutputs([payOut({ value: 5 * ERG, ergoTree: trueTree }), payOut({ value: 4 * ERG, ergoTree: pureStubHex }), payOut({ value: 1 * ERG - 2_000_000 }), feeOut]);
+  assert.equal(toScript.ok, true, toScript.reason);
+  assert.deepEqual(toScript.warnings, ["outputs[0] pays to a script which this library can not read: ask a node whether it can be spent"]);
+  const refreshToBadFee = JSON.parse(JSON.stringify(pureRefresh.tx));
+  refreshToBadFee.outputs[1].ergoTree = "1b0208";
+  mustFail(verifyStatelessSlhDsaTx({ signedTx: refreshToBadFee, inputBoxes: [jsOld], height: H, vaultKind: "pure" }), /OUTPUTS\(1\) must be a token-free canonical miner fee output/, "Mode 3 fee script");
   guardCount += 1;
 
   // G33: Vault stub boxes MUST NOT be passed in externalInputs (would omit Mode 2 delegation and var 7 AST)

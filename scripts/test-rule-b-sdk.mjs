@@ -672,12 +672,20 @@ async function main() {
     "P4b inline Scheme 2 claiming pure template"
   );
   for (const [key, label] of [["vaultType", "stateless-slhdsa-pure"], ["templateId", "ergo-slhdsa-pure-v1"]]) {
-    for (const value of [label, label.toUpperCase(), ` ${label}\n`]) {
+    for (const value of [label, label.toUpperCase(), ` ${label}  `]) {
       const res = validateDescriptorSchemaV1({ ...s2Desc, schemeParams: { [key]: value } });
       assert.equal(res.ok, false, `inline Scheme 2 with ${key} ${JSON.stringify(value)} must be rejected`);
       assert.match(res.reason, /Pure template requires isStubWrapped=true/);
     }
-    assert.equal(validateDescriptorSchemaV1({ ...s2Desc, schemeParams: { [key]: null } }).ok, true);
+    // other blanks and letters which only some languages trim or fold can not hide a label
+    for (const value of [`${label}\n`, `\u00a0${label}`, `${label}\x1f`, `${label}\x7f`, label.replace("s", "\u017f")]) {
+      const res = validateDescriptorSchemaV1({ ...s2Desc, schemeParams: { [key]: value } });
+      assert.equal(res.ok, false, `${key} ${JSON.stringify(value)} must be rejected`);
+      assert.match(res.reason, new RegExp(`schemeParams\\.${key} must be a string of printable ASCII characters`));
+    }
+    for (const value of [null, "", " my own ~label~ "]) {
+      assert.equal(validateDescriptorSchemaV1({ ...s2Desc, schemeParams: { [key]: value } }).ok, true, `${key} ${JSON.stringify(value)}`);
+    }
   }
   const smuggledHyb = {
     ...validHyb,
@@ -913,7 +921,7 @@ async function main() {
       { expectedErgoTreeHex: dummyV4InlineTreeHex }
     );
     assert.equal(arrayLabelRes.ok, false, `array ${label} must be rejected`);
-    assert.match(arrayLabelRes.reason, new RegExp(`schemeParams\\.${label} must be a string when provided`));
+    assert.match(arrayLabelRes.reason, new RegExp(`schemeParams\\.${label} must be a string of printable ASCII characters when provided`));
   }
 
   // Bypass 4: Hash-only inline Scheme 2 import (header version uninspectable) MUST fail closed pre-activation

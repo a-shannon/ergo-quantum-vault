@@ -3,7 +3,7 @@
 **Audience:** Ergo core maintainers and reviewers (`ergo`, `sigmastate-interpreter`, `sigma-rust`)
 **Date:** 2026-12-20
 **Status:** Unaudited pre-production reference research. No consensus change is active on mainnet or testnet. No upstream PR for `0xBA`, `0xBB` or Layer 1 has been opened ahead of these decisions.
-**Reference pins:** unmodified `ergo-6.0.8.jar` (`ergo@c1a69f65`, `sigma-state 6.0.7`, mainnet epoch `#1,934,336`); upstream `sigma-rust@e8689340`; local Layer 2 prototypes `sigmastate-interpreter@40212134` and `sigma-rust@13233575` (read-only deep audit, 2026-12-18); reference repository `a-shannon/ergo-quantum-vault` Waves 1-5 baseline `8abce8cdf10d` (`8abce8cdf10df52f8a4b43f1589aae29ff8853c1`; consolidated squash of PR `#16` at `d90159aa3555` plus Windows CRLF test fix `8abce8cdf10d`; `5,000` block cost fix live; fresh clone passes `node scripts/evaluate-all.mjs --quick` `6/6`; `175/175` Scala tests / `28` suites; 2026-12-20 update adds P6 Option C3 Lane 2 gate/test parity, classical P-521/`decaf448` boundary, and wallet/HSM/relay release-gate clarifications); Lean `4.24.0` (`194` named theorems + `8` projections = `202` audited entries on `main`, standard axioms only; Wave 6 adds `48`, see the Section 4 addendum).
+**Reference pins:** unmodified `ergo-6.0.8.jar` (`ergo@c1a69f65`, `sigma-state 6.0.7`, mainnet epoch `#1,934,336`); upstream `sigma-rust@e8689340`; local Layer 2 prototypes `sigmastate-interpreter@40212134` and `sigma-rust@13233575` (read-only deep audit, 2026-12-18); reference repository `a-shannon/ergo-quantum-vault` Waves 1-5 baseline `8abce8cdf10d` (`8abce8cdf10df52f8a4b43f1589aae29ff8853c1`; consolidated squash of PR `#16` at `d90159aa3555` plus Windows CRLF test fix `8abce8cdf10d`; `5,000` block cost fix live; fresh clone passes `node scripts/evaluate-all.mjs --quick` `6/6`; `180/180` Scala tests / `28` suites; 2026-12-20 update adds P6 Option C3 Lane 2 gate/test parity, classical P-521/`decaf448` boundary, and wallet/HSM/relay release-gate clarifications); Lean `4.24.0` (`194` named theorems + `8` projections = `202` audited entries on `main`, standard axioms only; Wave 6 adds `48`, see the Section 4 addendum).
 
 ---
 
@@ -402,7 +402,7 @@ Order constraints: P6 precedes the P4 freeze. P2 ships inside the P3 activation.
 | 10 | All consensus | Release, soft-fork vote (`32,768` blocks at `> 90%`), activation (`32,768` blocks) | Step 9 | Activated Layers 1 and 2 |
 | 11 | P1 | Production custody release in wallets | Steps 2 and 3 close | Mainnet PQ wallets |
 
-**Reproduce the headline numbers locally (fresh clone of `a-shannon/ergo-quantum-vault` `main`; Waves 1-5 baseline `8abce8cdf10d` + 2026-12-20 parity update):** `node scripts/evaluate-all.mjs --quick` (`6/6`, about `40` to `70` s, prints a pasteable `REPLICATION_LINE`), `sbt test` (`175` tests across `28` suites), and `sbt benchSlhDsa` (Layer 2 `0xBA` hardware calibration).
+**Reproduce the headline numbers locally (fresh clone of `a-shannon/ergo-quantum-vault` `main`; Waves 1-5 baseline `8abce8cdf10d` + 2026-12-20 parity update):** `node scripts/evaluate-all.mjs --quick` (`6/6`, about `40` to `70` s, prints a pasteable `REPLICATION_LINE`), `sbt test` (`180` tests across `28` suites), and `sbt benchSlhDsa` (Layer 2 `0xBA` hardware calibration).
 
 ---
 

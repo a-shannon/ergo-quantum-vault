@@ -1263,6 +1263,9 @@
       throw new Error("The vault box is too old to merge deposits: refresh it first.");
     }
     const vaultInputVal = parseNonNegBigInt(params.inputValue, "inputValue");
+    if (vaultInputVal <= 0n) {
+      throw new Error("inputValue must be a positive integer nanoERG value.");
+    }
     let totalDepErg = 0n;
     const inputIds = [inputBoxId];
     for (const d of depositInputs) {
@@ -1718,7 +1721,11 @@
     const maxLeaves = 1 << treeDepth;
     const [givenScriptHex, givenVerifierHex] = [payload.vaultErgoTreeHex, payload.verifierAstHex]
       .map((hex) => (hex ? String(hex).trim().toLowerCase() : undefined));
-    const givenTemplate = findTemplate(givenScriptHex && !extractStubV7PinnedHash(givenScriptHex) ? givenScriptHex : givenVerifierHex);
+    const isGivenStub = Boolean(givenScriptHex && extractStubV7PinnedHash(givenScriptHex));
+    const givenTemplate = findTemplate(givenScriptHex && !isGivenStub ? givenScriptHex : givenVerifierHex);
+    if (!payload.templateId && (givenScriptHex || givenVerifierHex) && !givenTemplate) {
+      throw new Error("Keystore templateId is required when vaultErgoTreeHex or verifierAstHex is not a known template.");
+    }
     const templateId = resolveKeystoreTemplateId({ templateId: payload.templateId || (givenTemplate && givenTemplate.id) }, tierName, treeDepth);
     const masterSeedHex = assertHex32(payload.masterSeedHex, "masterSeedHex");
     const vaultNftHex = assertHex32(payload.vaultNftHex, "vaultNftHex");
@@ -1735,8 +1742,8 @@
     const vaultErgoTreeHex = givenScriptHex ||
       (stubDesc ? stubDesc.stubErgoTreeHex : patchTemplateErgoTree(templateId, vaultNftHex));
     const vaultErgoTreeHashHex = pq.toHex(pq.blake2b256(pq.fromHex(vaultErgoTreeHex)));
-    const verifierAstHex = givenVerifierHex || (stubDesc ? stubDesc.verifierAstHex : undefined);
     const verifierHashHex = extractStubV7PinnedHash(vaultErgoTreeHex) || undefined;
+    const verifierAstHex = verifierHashHex ? (givenVerifierHex || (stubDesc ? stubDesc.verifierAstHex : undefined)) : undefined;
     // No keystore which could not be opened again, or which holds the script of another vault
     if (givenTemplate && givenTemplate.id !== templateId) {
       throw new Error(`The given vaultErgoTreeHex or verifierAstHex is of ${givenTemplate.id}, not of ${templateId}.`);
@@ -1805,9 +1812,11 @@
   }
 
   /**
-   * Opens a keystore, and checks that its XMSS root and its script are the ones of its vault. The script may be a template of
-   * an earlier version. `allowUncheckedScript: true` leaves out the check of the script, so that its owner can still get the
-   * seed out of a keystore with a wrong script.
+   * Opens a keystore, and checks that its XMSS root, leaf index and script are valid for its vault. The script may be a
+   * template of an earlier version. Keystores of the first published versions (a1f8995, 1ecf918) did not hold a script and
+   * are refused by default because their template names referred to older scripts. `allowUncheckedScript: true` still
+   * checks the XMSS Merkle root and leaves out the script and `nextLeafIndex <= maxLeaves` checks, so that its owner can
+   * recover the seed from a legacy, out-of-range or mismatched keystore without deriving an address or signing.
    */
   async function decryptKeystoreV1(envelope, passphrase, opts) {
     const pq = getPq();
@@ -1867,41 +1876,52 @@
     if (decDepth < 1 || decDepth > 16) throw new Error(`Invalid treeDepth (${decDepth}) inside decrypted keystore.`);
     const decMaxLeaves = 1 << decDepth;
     const decNextLeaf = parseNonNegInt(decoded.nextLeafIndex, "decoded.nextLeafIndex");
-    if (decNextLeaf > decMaxLeaves) {
-      throw new Error(`Invalid nextLeafIndex (${decNextLeaf}) exceeds maxLeaves (${decMaxLeaves}) inside decrypted keystore.`);
-    }
     const tree = pq.buildXmssTree(tier, decDepth, pq.fromHex(decoded.masterSeedHex), pq.fromHex(decoded.vaultNftHex), 0);
     const derivedRoot = pq.toHex(tree.root);
     if (derivedRoot !== envelope.merkleRootHex || derivedRoot !== decoded.merkleRootHex) {
       throw new Error("Keystore integrity check failed: derived XMSS Merkle root does not match envelope!");
     }
     if (allowUncheckedScript) return decoded;
+    if (decNextLeaf > decMaxLeaves) {
+      throw new Error(
+        `Invalid nextLeafIndex (${decNextLeaf}) exceeds maxLeaves (${decMaxLeaves}) inside decrypted keystore. Pass allowUncheckedScript: true (or use Rescue Seed Only on the page) to recover the seed.`
+      );
+    }
+    if (!decoded.vaultErgoTreeHex) {
+      if (envelope.vaultErgoTreeHashHex) {
+        throw new Error("Keystore integrity check failed: vaultErgoTreeHex hash does not match envelope!");
+      }
+      throw new Error(
+        "Keystore has no vaultErgoTreeHex (written by an early pre-script version such as a1f8995 or 1ecf918 whose template names referred to older scripts). Pass allowUncheckedScript: true (or use Rescue Seed Only on the page) to recover the seed only."
+      );
+    }
+    const cleanTreeHex = String(decoded.vaultErgoTreeHex).trim();
     if (envelope.vaultErgoTreeHashHex) {
-      const derivedTreeHash = pq.toHex(pq.blake2b256(pq.fromHex(decoded.vaultErgoTreeHex || "")));
+      const derivedTreeHash = pq.toHex(pq.blake2b256(pq.fromHex(cleanTreeHex)));
       if (derivedTreeHash !== envelope.vaultErgoTreeHashHex) {
         throw new Error("Keystore integrity check failed: vaultErgoTreeHex hash does not match envelope!");
       }
     }
-    const pinnedStubHash = extractStubV7PinnedHash(decoded.vaultErgoTreeHex);
+    const pinnedStubHash = extractStubV7PinnedHash(cleanTreeHex);
     if (pinnedStubHash) {
-      if (!decoded.verifierAstHex) {
-        throw new Error("Stub-Tree keystore integrity check failed: missing verifierAstHex!");
+      const cleanVerifierHex = typeof decoded.verifierAstHex === "string" ? decoded.verifierAstHex.trim() : "";
+      if (!cleanVerifierHex) {
+        throw new Error("Stub-Tree keystore integrity check failed: missing verifierAstHex! Pass allowUncheckedScript: true (or use Rescue Seed Only on the page) to recover the seed.");
       }
-      const actualAstHash = pq.toHex(pq.blake2b256(pq.fromHex(decoded.verifierAstHex)));
+      const actualAstHash = pq.toHex(pq.blake2b256(pq.fromHex(cleanVerifierHex)));
       if (actualAstHash !== pinnedStubHash) {
-        throw new Error("Stub-Tree keystore integrity check failed: verifierAstHex hash does not match stub ErgoTree!");
+        throw new Error("Stub-Tree keystore integrity check failed: verifierAstHex hash does not match stub ErgoTree! Pass allowUncheckedScript: true (or use Rescue Seed Only on the page) to recover the seed.");
       }
+      if (decoded.verifierAstHex !== cleanVerifierHex) decoded.verifierAstHex = cleanVerifierHex;
     }
-    if (decoded.vaultErgoTreeHex) { // the first keystores did not hold the script
-      assertErgoTree(decoded.vaultErgoTreeHex, "vaultErgoTreeHex");
-      const code = (pinnedStubHash ? decoded.verifierAstHex : decoded.vaultErgoTreeHex).toLowerCase();
-      const tpl = findTemplate(code);
-      if (!isCodeOfVault(code, tpl, Boolean(pinnedStubHash), tier.name, decDepth, decoded.vaultNftHex)) {
-        throw new Error("Keystore integrity check failed: vaultErgoTreeHex is not the script of a vault with this tier, depth and NFT!");
-      }
-      // earlier versions wrote HASH_* for every script without a stated templateId
-      if (tpl && tpl.version === TEMPLATE_VERSION) decoded.templateId = tpl.id;
+    assertErgoTree(cleanTreeHex, "vaultErgoTreeHex");
+    const code = (pinnedStubHash ? decoded.verifierAstHex : cleanTreeHex).toLowerCase();
+    const tpl = findTemplate(code);
+    if (!isCodeOfVault(code, tpl, Boolean(pinnedStubHash), tier.name, decDepth, decoded.vaultNftHex)) {
+      throw new Error("Keystore integrity check failed: vaultErgoTreeHex is not the script of a vault with this tier, depth and NFT! Pass allowUncheckedScript: true (or use Rescue Seed Only on the page) to recover the seed.");
     }
+    // earlier versions wrote HASH_* for every script without a stated templateId
+    if (tpl && tpl.version === TEMPLATE_VERSION) decoded.templateId = tpl.id;
     return decoded;
   }
 

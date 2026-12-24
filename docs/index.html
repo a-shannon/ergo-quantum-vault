@@ -1166,8 +1166,7 @@
     let lastPersonalIsPreview = true;
     let importedVaultErgoTreeHex = null;
     let importedVerifierAstHex = null;
-    let importedRescueOnly = false;
-    let importedRescueInfo = null;
+    const rescuedSeedNftPairs = new Map();
     let qvWalletCtx = null;
     let qvActiveApi = "https://api-testnet.ergoplatform.com";
     const TN_KIT = window.ErgoTestnetKit;
@@ -1247,14 +1246,31 @@
 
     const sessionHighWaterNextLeaf = new Map();
 
+    function currentSeedNftKey() {
+      const seedEl = document.getElementById("qvPersonalSeed");
+      const nftEl = document.getElementById("qvPersonalNft");
+      const seed = String(seedEl ? seedEl.value : "").trim().toLowerCase();
+      const nft = String(nftEl ? nftEl.value : "").trim().toLowerCase();
+      return `${seed}:${nft}`;
+    }
+
+    function activeRescueInfo() {
+      return rescuedSeedNftPairs.get(currentSeedNftKey()) || null;
+    }
+
+    function isRescueLocked() {
+      return rescuedSeedNftPairs.has(currentSeedNftKey());
+    }
+
     function updatePersonalSummary() {
       const el = document.getElementById("qvPersonalSummary");
       if (!el || !TN_KIT) return;
       try {
-        if (importedRescueOnly && importedRescueInfo) {
+        const rescueInfo = activeRescueInfo();
+        if (rescueInfo) {
           el.replaceChildren(
-            element("div", "", "color:var(--amber);", element("strong", "", "", "Seed-Rescue Mode (Read-Only):"), ` tier=${importedRescueInfo.tierName}, depth=${importedRescueInfo.treeDepth}, XMSS Root=`, element("code", "", "color:var(--green);", `${importedRescueInfo.merkleRootHex}`), ` | nextLeafIndex=${importedRescueInfo.nextLeafIndex}`),
-            element("div", "", "margin-top:4px;color:var(--amber);", "No vault P2S address is derived because the backup's script or leaf index was not verified (for example, an early pre-script backup or out-of-range leaf index). Signing, refresh, minting and keystore export are disabled until you regenerate or replace the seed/NFT or inspect the live on-chain script offline.")
+            element("div", "", "color:var(--amber);", element("strong", "", "", "Seed-Rescue Mode (Read-Only):"), ` tier=${rescueInfo.tierName}, depth=${rescueInfo.treeDepth}, XMSS Root=`, element("code", "", "color:var(--green);", `${rescueInfo.merkleRootHex}`), ` | nextLeafIndex=${rescueInfo.nextLeafIndex}`),
+            element("div", "", "margin-top:4px;color:var(--amber);", "No vault P2S address is derived because the backup's script or leaf index was not verified (for example, an early pre-script backup or out-of-range leaf index). Signing, refresh, minting, broadcast and export stay disabled for this seed/NFT pair until you generate a new seed, enter a different seed/NFT pair, or import a verified keystore.")
           );
           return;
         }
@@ -1271,7 +1287,7 @@
         const xmss = PQ.buildXmssTree(PQ.TIERS[prof.tierName], prof.treeDepth, PQ.fromHex(seedHex), PQ.fromHex(nftHex), 0);
         const rootHex = PQ.toHex(xmss.root);
         const regLabel = prof.kind === "hybrid" ? "R7 (Hybrid Escape)" : "R5 (Hash Vault)";
-        if (prof.kind === "stub-hash") {
+        if (prof.kind === "stub-hash" && (!importedVaultErgoTreeHex || importedVerifierAstHex)) {
           const stub = importedVaultErgoTreeHex && importedVerifierAstHex
             ? {
                 testnetP2s: window.ErgoPqTxSdk.encodeP2SAddress(importedVaultErgoTreeHex, "testnet"),
@@ -1287,8 +1303,9 @@
           element("div", "", "margin-top:4px;color:var(--amber);", element("b", "", "", "Mandatory Backup Rule:"), ` Click "Export & Verify 64 B Stub Descriptor JSON" before funding; recovery requires the exact ${stub.verifierAstByteLength} B verifier AST or sufficient authenticated information to reconstruct it.`)
         );
         } else {
+          const scriptBytes = importedVaultErgoTreeHex ? PQ.fromHex(importedVaultErgoTreeHex).length : prof.bytes;
           el.replaceChildren(
-          element("div", "", "", element("strong", "", "", `Derived ${prof.label} (${prof.bytes.toLocaleString()} B Sigma v6):`), ` XMSS Root (${regLabel}): `, element("code", "", "color:var(--green);", `${rootHex}`), ` (${prof.maxLeaves} one-time keys | nextLeafIndex=${leafIdx})`),
+          element("div", "", "", element("strong", "", "", `Derived ${prof.label} (${scriptBytes.toLocaleString()} B Sigma v6):`), ` XMSS Root (${regLabel}): `, element("code", "", "color:var(--green);", `${rootHex}`), ` (${prof.maxLeaves} one-time keys | nextLeafIndex=${leafIdx})`),
           element("div", "", "margin-top:4px;", "Personal Testnet P2S: ", element("code", "", "color:var(--muted);", `${p2s.slice(0, 56)}...${p2s.slice(-14)}`), ` (${p2s.length} chars)`)
         );
         }
@@ -1357,14 +1374,16 @@
       try {
         qvWalletCtx = await TN_KIT.connectNautilus({ requireTestnet: true });
         const hasUtxos = Boolean(qvWalletCtx.utxos && qvWalletCtx.utxos.length);
-        invalidatePersonalTx(hasUtxos);
+        const lockedBefore = isRescueLocked();
+        invalidatePersonalTx(hasUtxos && !lockedBefore);
         document.getElementById("qvRecipientAddr").value = qvWalletCtx.changeAddress;
         if (qvWalletCtx.height) document.getElementById("txHeight").value = String(qvWalletCtx.height);
-        if (hasUtxos) {
+        if (hasUtxos && !lockedBefore) {
           document.getElementById("qvPersonalNft").value = qvWalletCtx.utxos[0].boxId;
         }
-        document.getElementById("qvLiveStatus").textContent =
-          `Nautilus Testnet connected (${qvWalletCtx.changeAddress.slice(0, 14)}... | ${(Number(qvWalletCtx.balanceNano)/1e9).toFixed(3)} tERG) - recipient & personal NFT ID auto-filled!`;
+        document.getElementById("qvLiveStatus").textContent = lockedBefore
+          ? `Nautilus Testnet connected (${qvWalletCtx.changeAddress.slice(0, 14)}... | ${(Number(qvWalletCtx.balanceNano)/1e9).toFixed(3)} tERG) - Seed-Rescue Mode kept your recovered NFT field unchanged.`
+          : `Nautilus Testnet connected (${qvWalletCtx.changeAddress.slice(0, 14)}... | ${(Number(qvWalletCtx.balanceNano)/1e9).toFixed(3)} tERG) - recipient & personal NFT ID auto-filled!`;
         updatePersonalSummary();
         buildBrowserTx();
       } catch (e) {
@@ -1469,23 +1488,19 @@
     }
 
     function assertNotRescueMode(action) {
-      if (importedRescueOnly) {
+      if (isRescueLocked()) {
         throw new Error(
-          `Refusing to ${action} in Seed-Rescue Mode: this keystore's script or leaf index was not verified. Inspect the live on-chain script offline, or regenerate/replace the seed and NFT for a fresh vault.`
+          `Refusing to ${action} in Seed-Rescue Mode: this seed/NFT pair came from an unverified backup. Generate a new seed, enter a different seed/NFT pair, or import a verified keystore.`
         );
       }
     }
 
-    function invalidatePersonalTx(resetImported, resetRescue = false) {
+    function invalidatePersonalTx(resetImported) {
       formRevision++;
       lastPersonalSignedTx = null;
       if (resetImported) {
         importedVaultErgoTreeHex = null;
         importedVerifierAstHex = null;
-      }
-      if (resetRescue) {
-        importedRescueOnly = false;
-        importedRescueInfo = null;
       }
     }
 
@@ -1673,26 +1688,26 @@
         const env = JSON.parse(await file.text());
         const dec = await window.ErgoPqTxSdk.decryptKeystoreV1(env, pass, { allowUncheckedScript: rescueMode });
         if (revision !== formRevision) return;
+        lastPersonalSignedTx = null;
+        const pairKey = `${String(dec.masterSeedHex || "").trim().toLowerCase()}:${String(dec.vaultNftHex || "").trim().toLowerCase()}`;
         if (rescueMode) {
-          importedRescueOnly = true;
-          importedRescueInfo = {
+          rescuedSeedNftPairs.set(pairKey, {
             tierName: dec.tierName,
             treeDepth: dec.treeDepth,
             merkleRootHex: dec.merkleRootHex,
             nextLeafIndex: dec.nextLeafIndex,
             templateId: dec.templateId || null
-          };
+          });
           importedVaultErgoTreeHex = null;
           importedVerifierAstHex = null;
           document.getElementById("qvPersonalSeed").value = dec.masterSeedHex;
           document.getElementById("qvPersonalNft").value = dec.vaultNftHex;
           document.getElementById("qvPersonalLeafIdx").value = String(dec.nextLeafIndex);
           updatePersonalSummary();
-          statusEl.textContent = `Seed-Rescue Import succeeded (XMSS root verified: ${dec.merkleRootHex} | nextLeafIndex=${dec.nextLeafIndex}). Read-only mode: no vault address is shown, and signing, refresh and export are disabled.`;
+          statusEl.textContent = `Seed-Rescue Import succeeded (XMSS root verified: ${dec.merkleRootHex} | nextLeafIndex=${dec.nextLeafIndex}). Read-only mode: no vault address is shown, and signing, refresh, minting, broadcast and export are disabled for this seed/NFT pair.`;
           return;
         }
-        importedRescueOnly = false;
-        importedRescueInfo = null;
+        rescuedSeedNftPairs.delete(pairKey);
         if (dec.templateId && document.getElementById("qvPersonalProfile")) {
           document.getElementById("qvPersonalProfile").value = dec.templateId;
         }
@@ -1717,6 +1732,7 @@
     async function broadcastPersonalZeroSchnorrTx() {
       const statusEl = document.getElementById("qvPersonalStatus");
       try {
+        assertNotRescueMode("broadcast a transaction");
         if (!lastPersonalSignedTx) await buildPersonalZeroSchnorrSpend();
         if (!lastPersonalSignedTx) return;
         if (lastPersonalIsPreview) {
@@ -1775,15 +1791,16 @@
     document.getElementById("qvPersonalSeed").value = randomHex32();
     document.getElementById("qvPersonalNft").value = randomHex32();
     document.getElementById("qvGenSeedBtn").addEventListener("click", () => {
-      invalidatePersonalTx(true, true);
+      invalidatePersonalTx(true);
       document.getElementById("qvPersonalSeed").value = randomHex32();
       if (!qvWalletCtx) document.getElementById("qvPersonalNft").value = randomHex32();
+      document.getElementById("qvPersonalLeafIdx").value = "0";
       updatePersonalSummary();
     });
-    document.getElementById("qvPersonalProfile").addEventListener("change", () => { invalidatePersonalTx(true, false); updatePersonalSummary(); });
+    document.getElementById("qvPersonalProfile").addEventListener("change", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
     document.getElementById("qvPersonalLeafIdx").addEventListener("input", () => { invalidatePersonalTx(false); updatePersonalSummary(); });
-    document.getElementById("qvPersonalSeed").addEventListener("input", () => { invalidatePersonalTx(true, true); updatePersonalSummary(); });
-    document.getElementById("qvPersonalNft").addEventListener("input", () => { invalidatePersonalTx(true, true); updatePersonalSummary(); });
+    document.getElementById("qvPersonalSeed").addEventListener("input", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
+    document.getElementById("qvPersonalNft").addEventListener("input", () => { invalidatePersonalTx(true); updatePersonalSummary(); });
     document.getElementById("qvPersonalVaultBoxId").addEventListener("input", () => invalidatePersonalTx(false));
     document.getElementById("qvPersonalCreationHeight").addEventListener("input", () => invalidatePersonalTx(false));
     document.getElementById("qvMintLockBtn").addEventListener("click", () => mintPersonalPqVault(true));

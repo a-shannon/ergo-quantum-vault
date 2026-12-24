@@ -777,11 +777,10 @@ function concatUint8(...parts) {
 }
 
 function assertBoxIdHex(hex, label) {
-  const clean = String(hex || "").trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(clean)) {
-    throw new Error(`${label} must be 64 lowercase hex characters (32-byte box ID)`);
+  if (typeof hex !== "string" || !/^[0-9a-f]{64}$/i.test(hex)) {
+    throw new Error(`${label} must be a string of 64 hex characters (32-byte box ID)`);
   }
-  return clean;
+  return hex.toLowerCase();
 }
 
 function parseStrictSafeInt(val, label, minValue) {
@@ -842,11 +841,10 @@ function parseNonNegativeBigInt(val, label) {
     return BigInt(val);
   }
   if (typeof val === "string") {
-    const clean = val.trim();
-    if (!/^[0-9]+$/.test(clean)) {
+    if (!/^[0-9]+$/.test(val)) {
       throw new RangeError(`${label} decimal string must contain digits only: ${val}`);
     }
-    return BigInt(clean);
+    return BigInt(val);
   }
   throw new TypeError(`${label} must be bigint, safe integer, or decimal string`);
 }
@@ -859,11 +857,10 @@ function parseStrictCreationHeight(val) {
     return val;
   }
   if (typeof val === "string") {
-    const clean = val.trim();
-    if (!/^[0-9]+$/.test(clean)) {
+    if (!/^[0-9]+$/.test(val)) {
       throw new RangeError(`Invalid creationHeight: ${val}`);
     }
-    const n = Number(clean);
+    const n = Number(val);
     if (!Number.isInteger(n) || n < 0 || n > 0x7fffffff) {
       throw new RangeError(`Invalid creationHeight: ${val}`);
     }
@@ -1200,15 +1197,20 @@ export function assertValidSigmaConstantBytes(regBytes, label = "register") {
 }
 
 function normalizeHex(value, label) {
-  if (typeof value !== "string") throw new TypeError(`${label} must be a hex string`);
-  return value.trim().toLowerCase();
+  if (typeof value !== "string" || !/^(?:[0-9a-f]{2})+$/i.test(value)) {
+    throw new TypeError(`${label} must be a non-empty even hex string`);
+  }
+  return value.toLowerCase();
 }
 
 /** Script of a box, given as `ergoTree`, `ergoTreeHex` or both with the same value. */
 function ergoTreeHexOf(box) {
-  const [tree, alias] = [box.ergoTree, box.ergoTreeHex].map((v) => normalizeHex(v ?? "", "ergoTree"));
-  if (tree && alias && tree !== alias) throw new Error("ergoTree and ergoTreeHex differ");
-  return tree || alias;
+  const { ergoTree, ergoTreeHex } = box;
+  const tree = normalizeHex(ergoTree === undefined ? ergoTreeHex : ergoTree, "ergoTree");
+  if (ergoTreeHex !== undefined && normalizeHex(ergoTreeHex, "ergoTreeHex") !== tree) {
+    throw new Error("ergoTree and ergoTreeHex differ");
+  }
+  return tree;
 }
 
 function normalizeCandidateForSerializer(out) {
@@ -1218,7 +1220,7 @@ function normalizeCandidateForSerializer(out) {
   const rawRegs = out.additionalRegisters || {};
   const normalizedRegs = {};
   for (const k of Object.keys(rawRegs).sort()) {
-    normalizedRegs[k] = typeof rawRegs[k] === "string" ? rawRegs[k].trim().toLowerCase() : rawRegs[k];
+    normalizedRegs[k] = normalizeHex(rawRegs[k], `additionalRegisters.${k}`);
   }
   return {
     value: parseNonNegativeBigInt(out.value, "box.value"),
@@ -1246,7 +1248,6 @@ export function serializeBoxCandidateBytesWithoutRefForDigest(out) {
     throw new RangeError(`Invalid creationHeight: ${box.creationHeight}`);
   }
   const treeBytes = fromHexStrict(box.ergoTreeHex, "ergoTreeHex");
-  if (treeBytes.length === 0) throw new Error("ergoTreeHex must be non-empty");
 
   const parts = [putULongVlq(box.value), treeBytes, putULongVlq(box.creationHeight)];
 
@@ -1270,17 +1271,16 @@ export function serializeBoxCandidateBytesWithoutRefForDigest(out) {
   }
   parts.push(new Uint8Array([regKeys.length]));
   for (const k of regKeys) {
-    if (typeof regs[k] !== "string" || regs[k].trim().length === 0) {
-      throw new Error(`additionalRegisters.${k} must be a non-empty even hex string`);
-    }
-    const regBytes = fromHexStrict(regs[k].trim(), `additionalRegisters.${k}`);
-    if (regBytes.length === 0) {
-      throw new Error(`additionalRegisters.${k} must decode to at least 1 byte`);
-    }
+    const regBytes = fromHexStrict(regs[k], `additionalRegisters.${k}`);
     assertValidSigmaConstantBytes(regBytes, `additionalRegisters.${k}`);
     parts.push(regBytes);
   }
   return concatUint8(...parts);
+}
+
+/** Size of the full box: `bytesWithoutRef`, 32 B transaction id and VLQ output index (1 B below 128, 2 B below 16,384, else 3 B). */
+function fullBoxSize(bytesWithoutRef, index) {
+  return bytesWithoutRef.length + 32 + putULongVlq(index).length;
 }
 
 /** Compute exact Ergo consensus `ErgoBox.id` (`blake2b256(bytesWithoutRef || txId || vlq(u16(index)))`). */
@@ -1637,8 +1637,7 @@ function validateSpendOutputsAndConservation(
   for (let i = 0; i < outputs.length; i++) {
     const c = normalizeCandidateForSerializer(outputs[i]);
     const bwr = serializeBoxCandidateBytesWithoutRefForDigest(outputs[i]);
-    // exact full box size: bytesWithoutRef + 32 B txId + VLQ(output index) (1 B below 128, else 2 B)
-    const exactBoxBytes = bwr.length + 32 + (i < 128 ? 1 : 2);
+    const exactBoxBytes = fullBoxSize(bwr, i);
     if (exactBoxBytes > CONSENSUS_MAX_BOX_SIZE_BYTES) {
       throw new Error(
         `${modeLabel}: output[${i}] is ${exactBoxBytes} B (bwr=${bwr.length} B + txId + index), exceeding the Ergo consensus MaxBoxSize (${CONSENSUS_MAX_BOX_SIZE_BYTES} B)`
@@ -1666,10 +1665,10 @@ function validateSpendOutputsAndConservation(
       totalFee += c.value;
     }
     if (c.ergoTreeHex === expectedStubHex) {
-      const fullBoxBytes = bwr.length + 34; // 32 B txId + worst-case 2 B VLQ output index
+      const fullBoxBytes = Math.max(exactBoxBytes, bwr.length + 34); // counts at least 2 B for the output index
       if (fullBoxBytes > stubCap) {
         throw new Error(
-          `${modeLabel}: output[${i}] to own 64 B stub is ${fullBoxBytes} B (bwr=${bwr.length} B + 34 B ref), exceeding maxOwnStubOutputBytes (${stubCap} B, ergo#2251 safety cap)`
+          `${modeLabel}: output[${i}] to own 64 B stub is ${fullBoxBytes} B (bwr=${bwr.length} B + ${fullBoxBytes - bwr.length} B ref), exceeding maxOwnStubOutputBytes (${stubCap} B, ergo#2251 safety cap)`
         );
       }
     }
@@ -2131,7 +2130,7 @@ export function buildStatelessSlhDsaHybridEscapeTx(params) {
  *   - `succ.value >= 2,000,000`, canonical `verifierAstBytesHex` template for `(vaultKind, network)`,
  *   - exact script and token preservation, empty `R4..R9` (incoming third-party `R4..R9` are stripped),
  *     canonical token-free miner fee output,
- *   - `succ.bytesWithoutRef.length <= self.bytesWithoutRef.length + 1`,
+ *   - `succ.bytesWithoutRef.length <= self.bytesWithoutRef.length + 1`, and a full successor box of at most 4,096 B,
  *   - consensus `ErgoBox.id` recomputation of `vaultBox` (requires `transactionId` and `index`).
  */
 export function buildStatelessSlhDsaRentRefreshTx(params) {
@@ -2189,10 +2188,7 @@ export function buildStatelessSlhDsaRentRefreshTx(params) {
     );
   }
 
-  const assets = (vaultBox.assets || []).map((a, idx) => ({
-    tokenId: String(a.tokenId).trim().toLowerCase(),
-    amount: parseNonNegativeBigInt(a.amount, `vaultBox.assets[${idx}].amount`),
-  }));
+  const { assets } = normalizeCandidateForSerializer(vaultBox);
   const inCandidate = {
     value: inVal,
     ergoTreeHex: stubHex,
@@ -2225,6 +2221,7 @@ export function buildStatelessSlhDsaRentRefreshTx(params) {
       additionalRegisters: {},
     });
   }
+  outputs.forEach((output, i) => assertConsensusOutput(output, i, height, vaultBox.creationHeight));
 
   return {
     vaultKind,
@@ -2475,15 +2472,16 @@ export function verifyStatelessSlhDsaTx(params = {}) {
   return state;
 }
 
-function assertEmptyProof(input, message) {
-  const proof = input.spendingProof && input.spendingProof.proofBytes;
-  if (proof !== undefined && proof !== "") throw new Error(message);
+/** An input without `spendingProof` (EIP-12) or without `proofBytes` has an empty proof. */
+function assertEmptyProof({ spendingProof = {} }, message) {
+  const isObject = spendingProof !== null && typeof spendingProof === "object" && !Array.isArray(spendingProof);
+  if (!isObject || (spendingProof.proofBytes !== undefined && spendingProof.proofBytes !== "")) throw new Error(message);
 }
 
 /** Consensus rules which every output has to follow in every mode: exact size, dust floor and creation height. */
 function assertConsensusOutput(output, i, height, maxInputCreationHeight) {
   const bwr = serializeBoxCandidateBytesWithoutRefForDigest(output);
-  const exactBoxBytes = bwr.length + 32 + (i < 128 ? 1 : 2);
+  const exactBoxBytes = fullBoxSize(bwr, i);
   if (exactBoxBytes > CONSENSUS_MAX_BOX_SIZE_BYTES) {
     throw new Error(`outputs[${i}] is ${exactBoxBytes} B, exceeding the consensus MaxBoxSize (${CONSENSUS_MAX_BOX_SIZE_BYTES} B)`);
   }

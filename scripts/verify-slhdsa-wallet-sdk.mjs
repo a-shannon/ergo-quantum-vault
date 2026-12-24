@@ -1046,6 +1046,18 @@ function main() {
     () => buildStatelessSlhDsaRentRefreshTx({ vaultKind: "pure", height: H, vaultBox: makeBox(10 * ERG, pureStubHex, 10, "js_bloat"), verifierAstBytesHex: pureAstHex, feeNano: 0n }),
     /exceeds SELF\.bytesWithoutRef\.size \+ 1/
   );
+  // Here the creationHeight of the successor takes 1 B more, so that a box of exactly 4,096 B can not be refreshed.
+  const refreshOfSize = (size) => {
+    const assets = Array.from({ length: 98 }, (_, i) => ({
+      tokenId: pq.toHex(pq.blake2b256(Buffer.from(`refresh-tok-${i}`, "ascii"))),
+      amount: i < size - 4025 ? 2n ** 62n : 2n ** 55n, // 9 B or 8 B
+    }));
+    const vaultBox = makeBox(4_000_000, pureStubHex, 16_000, "js_full_refresh", assets);
+    assert.equal(slhDsaWalletModule.serializeBoxCandidateBytesWithoutRefForDigest(vaultBox).length + 33, size);
+    return () => buildStatelessSlhDsaRentRefreshTx({ vaultKind: "pure", height: 16_000 + DEFAULT_STORAGE_RENT_REFRESH_AGE, vaultBox, verifierAstBytesHex: pureAstHex, amountFormat: "string" });
+  };
+  assert.equal(refreshOfSize(4095)().mode, 3);
+  assert.throws(refreshOfSize(4096), /outputs\[0\] is 4097 B, exceeding the consensus MaxBoxSize \(4096 B\)/);
   guardCount += 1;
 
   // G16-G19 (H1, critical): an indexer that omits a token from an input box JSON while keeping the genuine
@@ -1258,6 +1270,15 @@ function main() {
   const reordered = simulateCosign(twoIn.unsignedTx);
   reordered.inputs.reverse();
   assert.throws(() => assertEip12CosignExtensionParity(twoIn.unsignedTx, reordered), /reordered or replaced/);
+  const withData = { ...hybMode0.unsignedTx, dataInputs: [{ boxId: "ab".repeat(32) }] };
+  assert.equal(assertEip12CosignExtensionParity(withData, simulateCosign(withData)).ok, true);
+  for (const field of ["inputs", "dataInputs"]) {
+    for (const change of [(id) => [id], (id) => ` ${id}`, (id) => `${id}\n`]) {
+      const badId = simulateCosign(withData);
+      badId[field][0].boxId = change(badId[field][0].boxId);
+      assert.throws(() => assertEip12CosignExtensionParity(withData, badId), new RegExp(`signedTx\\.${field}\\[0\\].* must be a string of 64 hex characters`));
+    }
+  }
   guardCount += 1;
 
   // G27: verifyStatelessSlhDsaTx offline verification (positives across Modes 0/1/2/3 + real upstream sigma-rust co-signed Hybrid Mode 0)
@@ -1627,13 +1648,35 @@ function main() {
     [(tx) => { tx.outputs[1].additionalRegisters = { R4: "deadbeef" }; }, /R4/, "Mode 3 malformed fee register"],
     [(tx) => { tx.dataInputs = [{ boxId: "not-even-hex" }]; }, /signedTx\.dataInputs\[0\]/, "Mode 3 malformed data input"],
   ]) mustFail(refreshWith(change), reason, label);
-  // So is a value which a node can not decode, or which is given twice with a different content.
+  // So is a value which is not plain hex or decimal text, or which is given twice with a different content.
   for (const [change, reason, label] of [
-    [(tx) => { tx.outputs[0].ergoTree = [tx.outputs[0].ergoTree]; }, /ergoTree must be a hex string/, "ergoTree in an array"],
     [(tx) => { tx.outputs[0].ergoTreeHex = payTreeHex; }, /ergoTree and ergoTreeHex differ/, "two different scripts"],
-    [(tx) => { tx.outputs[0].assets[0].tokenId = [tx.outputs[0].assets[0].tokenId]; }, /assets\[0\]\.tokenId must be a hex string/, "token id in an array"],
     [(tx) => { tx.inputs[0].spendingProof.proofBytes = ["ab"]; }, /Mode 3 rent refresh requires empty proofBytes/, "Mode 3 proof in an array"],
+    [(tx) => { tx.outputs[1].value = ` ${tx.outputs[1].value}`; }, /value decimal string must contain digits only/, "value with a space"],
+    [(tx) => { tx.outputs[1].creationHeight = `${H}\n`; }, /Invalid creationHeight/, "creationHeight with a line end"],
   ]) mustFail(refreshWith(change), reason, label);
+  const notPlainHex = [(hex) => [hex], () => "", () => null, (hex) => ` ${hex}`, (hex) => `${hex}\n`];
+  for (const [set, reason] of [
+    [(tx, change) => { const [out] = tx.outputs; out.ergoTreeHex = out.ergoTree; out.ergoTree = change(out.ergoTree); }, /ergoTree must be a non-empty even hex string/],
+    [(tx, change) => { tx.outputs[0].ergoTreeHex = change(tx.outputs[0].ergoTree); }, /ergoTreeHex must be a non-empty even hex string/],
+    [(tx, change) => { tx.outputs[0].assets[0].tokenId = change(tx.outputs[0].assets[0].tokenId); }, /assets\[0\]\.tokenId must be a non-empty even hex string/],
+    [(tx, change) => { tx.outputs[1].additionalRegisters = { R4: change("0402") }; }, /additionalRegisters\.R4 must be a non-empty even hex string/],
+    [(tx, change) => { tx.inputs[0].boxId = change(tx.inputs[0].boxId); }, /signedTx\.inputs\[0\]\.boxId must be a string of 64 hex characters/],
+    [(tx, change) => { tx.dataInputs = [{ boxId: change(jsPure0.boxId) }]; }, /signedTx\.dataInputs\[0\] must be a string of 64 hex characters/],
+  ]) {
+    for (const change of notPlainHex) mustFail(refreshWith((tx) => set(tx, change)), reason, `${set} with ${change}`);
+    const upperCase = refreshWith((tx) => set(tx, (hex) => hex.toUpperCase()));
+    assert.equal(upperCase.ok, true, `${set}: ${upperCase.reason}`);
+  }
+  // An input may come without a proof (EIP-12, with the extension next to it), but a proof which is given is an object.
+  const withProof = (proof) => refreshWith((tx) => {
+    tx.inputs[0].extension = tx.inputs[0].spendingProof.extension;
+    tx.inputs[0].spendingProof = proof;
+  });
+  for (const proof of [undefined, {}]) assert.equal(withProof(proof).ok, true, withProof(proof).reason);
+  for (const proof of ["ab", "", ["ab"], [], null, false, true, 0]) {
+    mustFail(withProof(proof), /Mode 3 rent refresh requires empty proofBytes/, `spendingProof ${JSON.stringify(proof)}`);
+  }
   for (const [built, boxes, index, reason] of [
     [pureSingle, [jsPure0], 0, /Mode 0 \(pure\) requires empty proofBytes/],
     [pureBatch, [jsMt0, jsMt1, jsMt2], 1, /inputs\[1\] requires empty proofBytes/],
@@ -1655,6 +1698,22 @@ function main() {
   const vMaxSize = verifyOfSize(4096);
   assert.equal(vMaxSize.ok, true, vMaxSize.reason);
   mustFail(verifyOfSize(4097), /outputs\[0\] is 4097 B, exceeding the consensus MaxBoxSize \(4096 B\)/, "output above the consensus box size");
+  // From number 16,384 on, the index of an output takes 3 B.
+  const smallOut = { value: 40_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} };
+  const manyOuts = (last) => [feeOut, ...Array(16_383).fill(smallOut), { ...last, value: 10 * ERG - 2_000_000 - 16_383 * 40_000 }];
+  const buildMany = (last) => buildStatelessSlhDsaPureSpendTx({ seed48: pureMat.seed48Hex, height: H, vaultInputs: [jsPure0], outputs: manyOuts(last), deterministic: true });
+  const largest = buildMany(outsOfSize(4094)[0]);
+  const vLargest = verifyStatelessSlhDsaTx({ signedTx: largest.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  assert.equal(vLargest.ok, true, vLargest.reason);
+  const [tooLarge] = outsOfSize(4095);
+  assert.throws(() => buildMany(tooLarge), /output\[16384\] is 4097 B \(bwr=4062 B \+ txId \+ index\), exceeding the Ergo consensus MaxBoxSize/);
+  mustFail(
+    verifyStatelessSlhDsaTx({ signedTx: { ...largest.tx, outputs: manyOuts(tooLarge) }, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }),
+    /outputs\[16384\] is 4097 B, exceeding the consensus MaxBoxSize \(4096 B\)/,
+    "output 16,384 above the consensus box size"
+  );
+  const ownStubOfSize = (length) => ({ ...smallOut, ergoTree: pureStubHex, additionalRegisters: { R4: `0e${(length & 0x7f | 0x80).toString(16)}${(length >> 7).toString(16).padStart(2, "0")}${"00".repeat(length)}` } });
+  assert.throws(() => buildMany(ownStubOfSize(747)), /output\[16384\] to own 64 B stub is 859 B \(bwr=824 B \+ 35 B ref\), exceeding maxOwnStubOutputBytes \(858 B/);
   guardCount += 1;
 
   // G31: allowExternalFunding is a strict boolean and never permits under-conserving vault ERG
@@ -1719,21 +1778,23 @@ function main() {
     () => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, outputs: [{ value: 1, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, { value: 10 * ERG - 2_000_001, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} }, feeOut] }),
     /dust floor/
   );
-  const spacedRegTx = buildStatelessSlhDsaPureSpendTx({
+  const registerTx = (R4) => buildStatelessSlhDsaPureSpendTx({
     ...fundArgs,
-    outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: { R4: "  048080C994FDFFFFFFFF01  " } }, feeOut],
+    outputs: [{ value: 10 * ERG - 2_000_000, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: { R4 } }, feeOut],
   });
-  assert.equal(spacedRegTx.tx.outputs[0].additionalRegisters.R4, "048080c994fdffffffff01");
-  const spacedRegVer = verifyStatelessSlhDsaTx({ signedTx: spacedRegTx.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
-  assert.equal(spacedRegVer.ok, true, spacedRegVer.reason);
+  const upperRegTx = registerTx("048080C994FDFFFFFFFF01");
+  assert.equal(upperRegTx.tx.outputs[0].additionalRegisters.R4, "048080c994fdffffffff01");
+  const upperRegVer = verifyStatelessSlhDsaTx({ signedTx: upperRegTx.tx, inputBoxes: [jsPure0], height: H, vaultKind: "pure" });
+  assert.equal(upperRegVer.ok, true, upperRegVer.reason);
+  assert.throws(() => registerTx("  048080C994FDFFFFFFFF01  "), /additionalRegisters\.R4 must be a non-empty even hex string/);
   mustFail(
-    verifyStatelessSlhDsaTx({ signedTx: { ...spacedRegTx.tx, id: "not-hex" }, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }),
+    verifyStatelessSlhDsaTx({ signedTx: { ...upperRegTx.tx, id: "not-hex" }, inputBoxes: [jsPure0], height: H, vaultKind: "pure" }),
     /signedTx\.id must be a 64-character hex string/,
     "malformed signedTx.id rejected"
   );
   mustFail(
     verifyStatelessSlhDsaTx({
-      signedTx: { ...spacedRegTx.tx, inputs: [{ ...spacedRegTx.tx.inputs[0], spendingProof: { ...spacedRegTx.tx.inputs[0].spendingProof, proofBytes: "aa" } }] },
+      signedTx: { ...upperRegTx.tx, inputs: [{ ...upperRegTx.tx.inputs[0], spendingProof: { ...upperRegTx.tx.inputs[0].spendingProof, proofBytes: "aa" } }] },
       inputBoxes: [jsPure0],
       height: H,
       vaultKind: "pure",
@@ -1813,7 +1874,7 @@ function main() {
   mustFail(
     verifyStatelessSlhDsaTx({
       signedTx: {
-        ...spacedRegTx.tx,
+        ...upperRegTx.tx,
         outputs: [
           { value: 1, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} },
           { value: 10 * ERG - 2_000_001, ergoTree: payTreeHex, creationHeight: H, assets: [], additionalRegisters: {} },

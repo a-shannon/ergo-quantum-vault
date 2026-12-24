@@ -671,6 +671,14 @@ async function main() {
     }),
     "P4b inline Scheme 2 claiming pure template"
   );
+  for (const [key, label] of [["vaultType", "stateless-slhdsa-pure"], ["templateId", "ergo-slhdsa-pure-v1"]]) {
+    for (const value of [label, label.toUpperCase(), ` ${label}\n`]) {
+      const res = validateDescriptorSchemaV1({ ...s2Desc, schemeParams: { [key]: value } });
+      assert.equal(res.ok, false, `inline Scheme 2 with ${key} ${JSON.stringify(value)} must be rejected`);
+      assert.match(res.reason, /Pure template requires isStubWrapped=true/);
+    }
+    assert.equal(validateDescriptorSchemaV1({ ...s2Desc, schemeParams: { [key]: null } }).ok, true);
+  }
   const smuggledHyb = {
     ...validHyb,
     verifierAstBytesHex: evilAstHex,

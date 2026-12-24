@@ -43,7 +43,7 @@ export function bip39Seed(mnemonic, passphrase = "") {
 }
 
 export function deriveRoot(seed64) {
-  assert.equal(seed64.length, 64, "Expected 64-byte BIP39 seed");
+  assert.ok(isUint8Array(seed64) && seed64.length === 64, "Expected 64-byte BIP39 seed");
   const out = hmacSha512(DOMAIN_KEY, seed64);
   return {
     key: Buffer.from(out.subarray(0, 32)),
@@ -89,7 +89,8 @@ export function deriveLeaf(seed64, account, scheme, use, index) {
 }
 
 export function expand(leaf32, labelAscii, lengthBytes) {
-  assert.equal(leaf32.length, 32, "Expected 32-byte leaf");
+  assert.ok(isUint8Array(leaf32) && leaf32.length === 32, "Expected 32-byte leaf");
+  assert.ok(typeof labelAscii === "string" && /^[\x20-\x7e]+$/.test(labelAscii), "Expected a non-empty printable ASCII label");
   assert.ok(
     Number.isInteger(lengthBytes) && lengthBytes >= 1 && lengthBytes <= 64,
     `Invalid expand length: ${lengthBytes}`
@@ -249,6 +250,11 @@ function main() {
   assert.equal(root1.key.toString("hex"), set1.rootKeyHex, "Set 1 rootKey mismatch");
   assert.equal(root1.chainCode.toString("hex"), set1.rootChainCodeHex, "Set 1 rootChainCode mismatch");
 
+  for (const seed of [new Uint8Array(63), new Uint8Array(65), new Uint16Array(64), "a".repeat(64), Array.from(seed1)]) {
+    assert.throws(() => deriveRoot(seed), /64-byte BIP39 seed/);
+  }
+  assert.deepEqual(deriveRoot(vm.runInNewContext("Uint8Array.from(bytes)", { bytes: seed1 })), root1);
+
   const n429 = deriveHardenedChild(root1, ERGO_COIN_TYPE);
   for (const field of ["key", "chainCode"]) {
     for (const width of [31, 33]) {
@@ -274,6 +280,12 @@ function main() {
   assert.equal(s2Leaf0.toString("hex"), set1.scheme2.leaf_0_2_0_0_hex);
   const s2Seed48 = expand(s2Leaf0, set1.scheme2.expandLabel, 48);
   assert.equal(s2Seed48.toString("hex"), set1.scheme2.expand48Hex);
+  for (const leaf of [new Uint8Array(31), new Uint8Array(33), new Uint16Array(32), "a".repeat(32)]) {
+    assert.throws(() => expand(leaf, set1.scheme2.expandLabel, 48), /32-byte leaf/);
+  }
+  for (const label of ["", "line\nend", "end\n", "\u00e9", ["slh-dsa-sha2-128s"], null]) {
+    assert.throws(() => expand(s2Leaf0, label, 48), /printable ASCII label/);
+  }
   const s2Pk = deriveSlhDsaSha2_128sPkFromSeed48(s2Seed48);
   assert.equal(s2Pk.toString("hex"), set1.scheme2.slhDsaSha2_128sPkHex, "Scheme 2 FIPS 205 SLH-DSA-SHA2-128s PK mismatch");
 

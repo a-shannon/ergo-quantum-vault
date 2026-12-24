@@ -975,10 +975,9 @@ export function validateDescriptorSchemaV1(d) {
         return fail("Stub-wrapped Scheme 2 stateless template requires canonical verifierVarId=7");
       }
     } else if (d.schemeParams !== undefined && d.schemeParams !== null) {
-      if (
-        d.schemeParams.vaultType === "stateless-slhdsa-pure" ||
-        d.schemeParams.templateId === STATELESS_SLHDSA_PURE_TEMPLATE_ID
-      ) {
+      // A forbidden label is compared without regard to case and surrounding whitespace.
+      const label = (key) => (d.schemeParams[key] ?? "").trim().toLowerCase();
+      if (label("vaultType") === "stateless-slhdsa-pure" || label("templateId") === STATELESS_SLHDSA_PURE_TEMPLATE_ID) {
         return fail("Stateless SLH-DSA Pure template requires isStubWrapped=true (inline trees cross ergo#2251 1,717 B rent threshold)");
       }
     }

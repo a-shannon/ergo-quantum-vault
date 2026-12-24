@@ -238,7 +238,9 @@ function fakeIndexedDb(records) {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-reservations-"));
 process.env.ERGO_XMSS_RESERVATIONS = dir;
 try {
-  assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, inputBoxIdHex: "00" }));
+  for (const inputBoxIdHex of ["00", [params.inputBoxIdHex]]) {
+    assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, inputBoxIdHex }), /inputBoxIdHex must be 64/);
+  }
   for (const badLeaf of ["", "   ", "0x3", "1.5", "-1", "01"]) {
     assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: badLeaf }), /non-negative (?:decimal )?integer/);
   }
@@ -273,8 +275,10 @@ try {
   for (const invalid of [{}, [...extraTokens, ...extraTokens], [{ tokenId: params.vaultNftHex, amount: 1 }]]) {
     assert.throws(() => sdk.buildSoloRentRefreshTx({ ...refresh, extraTokens: invalid }));
   }
-  const merge = sdk.buildDepositMergeTx({ ...params, leafIndex: 2, extraTokens,
-    depositInputs: [{ value: 1000000, boxIdHex: "bc".repeat(32) }] });
+  assert.throws(() => sdk.buildSoloRentRefreshTx({ ...refresh, storageRentRefreshAge: 0,
+    inputCreationHeight: refresh.height, creationHeight: refresh.height - 1 }), /creationHeight .* < inputCreationHeight/);
+  const deposit = { value: 1000000, boxIdHex: "bc".repeat(32), creationHeight: params.height };
+  const merge = sdk.buildDepositMergeTx({ ...params, leafIndex: 2, extraTokens, depositInputs: [deposit] });
   assert.deepEqual(merge.tx.outputs[0].assets.slice(1), extraTokens);
   // A terminal spend retires all the remaining leaves before it is signed (EIP-0055 Section 7).
   const leafCount = 1 << params.treeDepth;
@@ -296,6 +300,7 @@ try {
   for (const isTerminal of ["false", "true", 0, 1, null]) {
     assert.throws(() => sdk.buildAndSignHybridEscapeTx({ ...hybridClosing, isTerminal }), /isTerminal must be a boolean/);
     assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, isTerminal }), /isTerminal must be a boolean/);
+    assert.throws(() => sdk.buildAndSignHybridEscapeTx({ ...hybridClosing, carryNftToRecipient: isTerminal }), /carryNftToRecipient must be a boolean/);
   }
   assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 4 }), /STOP-on-rollback/);
   for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
@@ -303,6 +308,99 @@ try {
   assert.deepEqual(moved.assets, [{ tokenId: params.vaultNftHex, amount: 1 }, ...extraTokens]);
   assert.deepEqual(moved.additionalRegisters, registersWith("ab".repeat(32)));
   for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
+  // A request which can not give a valid transaction, or which pays a box nobody could spend, is refused before its leaf
+  // is reserved. A tree of two leaves keeps these tests fast.
+  const treeDepth = 1;
+  const root = pq.toHex(pq.buildXmssTree(pq.TIERS[params.tierName], treeDepth, pq.fromHex(params.masterSeedHex), pq.fromHex(params.vaultNftHex), 0).root);
+  const partial = (changes) => sdk.buildAndSignHashVaultTx({ ...params, treeDepth, ...changes });
+  const closing = (changes) => sdk.buildAndSignHashVaultTx({ ...closeAt(1), treeDepth, ...changes });
+  const escape = (changes) => sdk.buildAndSignHybridEscapeTx({ ...hybridClosing, treeDepth, leafIndex: 1, ...changes });
+  const merging = (changes) => sdk.buildDepositMergeTx({ ...params, treeDepth, depositInputs: [deposit], ...changes });
+  const refuse = (build, changes, reason) => {
+    assert.throws(() => build(changes), reason);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  };
+  const accept = (build, changes) => {
+    const output = build(changes).tx.outputs;
+    for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
+    return output;
+  };
+  const int = (n) => pq.toHex(sdk.encodeIntConst(n));
+  const coll = (hex) => pq.toHex(sdk.encodeByteArrayConst(pq.fromHex(hex)));
+  const point = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+
+  const retired = /this terminal spend retires/;
+  const incomplete = /vault script of this NFT/;
+  for (const [build, changes, reason] of [
+    [closing, { recipientErgoTreeHex: params.vaultErgoTreeHex }, retired],
+    [closing, { recipientErgoTreeHex: `00${params.vaultNftHex}` }, retired],
+    [escape, { recipientErgoTreeHex: `00${root.toUpperCase()}`, carryNftToRecipient: true }, retired],
+    [partial, { recipientErgoTreeHex: params.vaultErgoTreeHex.toUpperCase() }, incomplete],
+    [partial, { recipientErgoTreeHex: template.stubErgoTreeHex }, incomplete],
+    [partial, { recipientErgoTreeHex: "00AA", vaultErgoTreeHex: "00aa" }, incomplete],
+    [partial, { recipientErgoTreeHex: "00aa", vaultErgoTreeHex: "00AA" }, incomplete],
+    [partial, { recipientErgoTreeHex: undefined, vaultErgoTreeHex: undefined }, /outputs\[0\] has no script/],
+  ]) refuse(build, changes, reason);
+  accept(partial, { recipientErgoTreeHex: `00${params.vaultNftHex}${root}` });
+  accept(escape, { recipientErgoTreeHex: `00${params.vaultNftHex}`, carryNftToRecipient: true });
+  assert.equal(accept(escape, { isTerminal: false, leafIndex: 0, sendAmount: 0, newHotOwnerPkHex: point }).length, 1); // no recipient
+
+  // A vault of this NFT is a valid recipient with the NFT and the registers of a resting vault under another root.
+  const freshRoot = coll("ab".repeat(root.length / 2));
+  const hashRegisters = { R4: int(leafCount - 1), R5: freshRoot };
+  const hybridRegisters = { R4: `07${point}`, R5: int(0), R6: int(1), R7: freshRoot, R8: int(0), R9: coll("") };
+  const notRoot = [coll("ab"), `10${coll("00".repeat(root.length / 2)).slice(2)}`];
+  for (const [recipientErgoTreeHex, fresh, wrong] of [
+    [params.vaultErgoTreeHex, hashRegisters, { R4: [int(-1), int(leafCount)], R5: notRoot, R6: [int(0)] }],
+    [hybridClosing.vaultErgoTreeHex, hybridRegisters, { R4: [int(0)], R5: [int(1)], R6: [int(-1), int(2)], R7: notRoot, R8: [int(1)], R9: [coll("00")] }],
+  ]) {
+    const moveTo = (recipientRegisters) => ({ carryNftToRecipient: true, recipientErgoTreeHex, recipientRegisters });
+    refuse(escape, moveTo(undefined), incomplete);
+    refuse(escape, moveTo(Object.fromEntries(Object.entries(fresh).slice(0, -1))), incomplete);
+    for (const [name, values] of Object.entries(wrong)) {
+      for (const value of values) refuse(escape, moveTo({ ...fresh, [name]: value }), incomplete);
+    }
+    const upperCase = Object.fromEntries(Object.entries(fresh).map(([name, hex]) => [name, hex.toUpperCase()]));
+    for (const registers of [fresh, upperCase]) assert.deepEqual(accept(escape, moveTo(registers))[0].additionalRegisters, registers);
+  }
+  // The script of a 64-byte stub does not name the NFT, so that only its registers and the NFT itself can be checked.
+  const toStub = { recipientErgoTreeHex: template.stubErgoTreeHex, recipientRegisters: { R4: int(15), R5: coll("ab".repeat(32)) } };
+  refuse(escape, toStub, incomplete);
+  accept(escape, { ...toStub, carryNftToRecipient: true });
+
+  // Consensus rules of the outputs: a script, at most 4,096 B, 360 nanoERG for each byte, and registers which a node keeps.
+  const manyTokens = Array.from({ length: 125 }, (_, i) => ({ tokenId: pq.toHex(pq.blake2b256(`token ${i}`)), amount: 1 }));
+  const tooBig = /outputs\[0\] is \d+ B, above the consensus maximum of 4096 B/;
+  for (const build of [partial, escape, merging]) refuse(build, { extraTokens: manyTokens }, tooBig);
+  assert.throws(() => sdk.buildSoloRentRefreshTx({ ...refresh, extraTokens: manyTokens }), tooBig);
+  refuse(partial, { recipientErgoTreeHex: "" }, /outputs\[1\] has no script/);
+  const pay = (value, recipientRegisters) => ({ extraTokens: [], inputValue: value, sendAmount: value, feeAmount: 0, recipientRegisters });
+  const filled = (length) => ({ R4: coll("00".repeat(length)) });
+  const [sample] = accept(escape, pay(2000000, filled(3000)));
+  const fullLength = 3000 + 4096 - 33 - sdk.serializeBoxCandidateBytesWithoutRef({ ...sample, ergoTreeHex: sample.ergoTree }).length;
+  refuse(escape, pay(2000000, filled(fullLength + 1)), /outputs\[0\] is 4097 B, above/);
+  refuse(escape, pay(4096 * 360 - 1, filled(fullLength)), /below the consensus minimum of 1474560 nanoERG for 4096 B/);
+  accept(escape, pay(4096 * 360, filled(fullLength)));
+  for (const value of ["", "0101", "02", "020000", "0480", "048000", "110180", "100204", "0e02ab", "0e01abcd", "08ce00",
+    `07${"00".repeat(33)}`, `08cd${"00".repeat(33)}`]) {
+    refuse(escape, pay(2000000, { R4: value }), /outputs\[0\]\.R4 must be one canonical constant/);
+  }
+  for (const registers of [
+    { R4: "02ff", R5: int(-5), R6: pq.toHex(sdk.encodeLongConst(-7)), R7: `07${point}`, R8: `08cd${point}`, R9: coll("00FF") },
+    { R4: pq.toHex(sdk.encodeIntArrayConst([1, -2])), R5: pq.toHex(sdk.encodeLongArrayConst([5, -6])).toUpperCase() },
+  ]) assert.deepEqual(accept(escape, pay(2000000, registers))[0].additionalRegisters, registers);
+
+  // No input can be newer than the outputs, also when the age limit is lifted.
+  for (const build of [partial, escape, merging]) {
+    refuse(build, { allowMatureBoxSign: true, inputCreationHeight: undefined }, /inputCreationHeight is required/);
+    refuse(build, { allowMatureBoxSign: true, inputCreationHeight: params.height + 1 }, /Invalid inputCreationHeight/);
+  }
+  refuse(merging, { depositInputs: [{ ...deposit, creationHeight: undefined }] }, /depositInputs\[\]\.creationHeight must be/);
+  refuse(merging, { depositInputs: [deposit, { ...deposit, creationHeight: params.height + 1 }] }, /Invalid depositInputs\[\]\.creationHeight/);
+  const mature = { height: params.inputCreationHeight + 800000 };
+  refuse(partial, mature, /approaching\/past 3-year/);
+  accept(partial, { ...mature, allowMatureBoxSign: true });
+
   const closed = sdk.buildAndSignHashVaultTx(closeAt(1));
   assert.equal(fs.readFileSync(hwmPath, "utf8"), String(leafCount));
   assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 2 }), /STOP-on-rollback/);

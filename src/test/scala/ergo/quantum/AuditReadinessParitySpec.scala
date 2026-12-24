@@ -741,8 +741,8 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         inputCreationHeight: $h0,
         leafIndex: 0,
         depositInputs: [
-          { boxIdHex: "${Base16.encode(dep1.id)}", value: ${5L * OneErg} },
-          { boxIdHex: "${Base16.encode(dep2.id)}", value: ${3L * OneErg} }
+          { boxIdHex: "${Base16.encode(dep1.id)}", value: ${5L * OneErg}, creationHeight: ${h0 + 1} },
+          { boxIdHex: "${Base16.encode(dep2.id)}", value: ${3L * OneErg}, creationHeight: ${h0 + 2} }
         ],
         feeAmount: 1000000,
         height: ${h0 + 5}
@@ -842,8 +842,8 @@ class AuditReadinessParitySpec extends AnyFunSuite {
         inputBoxIdHex: "${Base16.encode(nextStubBox.id)}", inputValue: ${100L * OneErg},
         inputCreationHeight: $h0, leafIndex: 1,
         depositInputs: [
-          { boxIdHex: "${Base16.encode(dep1.id)}", value: ${4L * OneErg} },
-          { boxIdHex: "${Base16.encode(dep2.id)}", value: ${6L * OneErg} }
+          { boxIdHex: "${Base16.encode(dep1.id)}", value: ${4L * OneErg}, creationHeight: ${h0 + 1} },
+          { boxIdHex: "${Base16.encode(dep2.id)}", value: ${6L * OneErg}, creationHeight: ${h0 + 2} }
         ],
         feeAmount: 1000000, height: ${h0 + 5}
       });

@@ -55,6 +55,8 @@
   const CONSENSUS_STORAGE_PERIOD = 1_051_200;       // 4-year Ergo storage-rent period
   const MIN_REFRESH_VAULT_VALUE_NANO = 2_000_000n;  // >= 4,096 B * 360 nanoERG/B = 1,474,560
   const MAX_SOLO_REFRESH_FEE_NANO = 2_000_000n;
+  const CONSENSUS_MAX_BOX_SIZE_BYTES = 4_096;
+  const CONSENSUS_MIN_VALUE_PER_BYTE_NANO = 360n;
 
   // Canonical Ergo mainnet/testnet miner fee proposition (`ErgoScriptPredef.feeProposition(720)`).
   const MINER_FEE_ERGO_TREE_HEX =
@@ -202,7 +204,7 @@
   };
 
   function assertHex32(val, name) {
-    const clean = String(val || "").trim().toLowerCase().replace(/^0x/, "");
+    const clean = typeof val === "string" ? val.trim().toLowerCase().replace(/^0x/, "") : "";
     if (!/^[0-9a-f]{64}$/.test(clean)) {
       throw new Error(`${name} must be 64 lowercase hex characters (32 bytes).`);
     }
@@ -512,10 +514,9 @@
   }
 
   function assertMatureBoxGuard(height, inputCreationHeight, opts) {
-    if (opts && opts.allowMatureBoxSign === true) return;
     if (inputCreationHeight === undefined || inputCreationHeight === null) {
       throw new Error(
-        "inputCreationHeight is required to enforce the mature-box signing guard (refuses signing once age >= 787,400 blocks; pass allowMatureBoxSign: true only for explicit emergency override)."
+        "inputCreationHeight is required: no output can be older than the spent box, and the mature-box guard refuses signing once age >= 787,400 blocks (allowMatureBoxSign: true lifts only that age limit, as an explicit emergency override)."
       );
     }
     const h = parseNonNegInt(height, "height");
@@ -523,6 +524,7 @@
     if (ch > h) {
       throw new Error(`Invalid inputCreationHeight (${ch}) > height (${h}).`);
     }
+    if (opts.allowMatureBoxSign === true) return;
     const refreshAge = opts.storageRentRefreshAge !== undefined
       ? parseNonNegInt(opts.storageRentRefreshAge, "storageRentRefreshAge")
       : DEFAULT_STORAGE_RENT_REFRESH_AGE;
@@ -663,6 +665,98 @@
   }
 
   /**
+   * A register must be exactly what one of the encoders above writes (or a P2PK SigmaProp): the node refuses other
+   * bytes, or writes the same value in another way, which changes the bytes that were signed.
+   */
+  function assertRegister(hex, label) {
+    const pq = getPq();
+    const bytes = pq.fromHex(hex);
+    let pos = 1;
+    const vlq = () => {
+      let x = 0n;
+      for (let shift = 0n; pos < bytes.length; shift += 7n) {
+        const b = bytes[pos++];
+        x |= BigInt(b & 0x7f) << shift;
+        if (b < 0x80) break;
+      }
+      return x;
+    };
+    const signed = (bits) => {
+      const z = BigInt.asUintN(bits, vlq());
+      return BigInt.asIntN(bits, (z >> 1n) ^ -(z & 1n));
+    };
+    const int = () => Number(signed(32));
+    const long = () => signed(64);
+    const count = () => Math.min(Number(vlq()), bytes.length);
+    const many = (read) => Array.from({ length: count() }, read);
+    const encode = {
+      0x02: () => encodeByteConst(bytes[1]),
+      0x04: () => encodeIntConst(int()),
+      0x05: () => encodeLongConst(long()),
+      0x07: () => encodeGroupElementConst(bytes.slice(1)),
+      0x08: () => concatBytes(new Uint8Array([0x08, 0xcd]), encodeGroupElementConst(bytes.slice(2)).slice(1)),
+      0x0e: () => { const n = count(); return encodeByteArrayConst(bytes.slice(pos, pos + n)); },
+      0x10: () => encodeIntArrayConst(many(int)),
+      0x11: () => encodeLongArrayConst(many(long))
+    }[bytes[0]];
+    let canonical = false;
+    try { canonical = pq.toHex(encode()) === hex.toLowerCase(); } catch (_) { /* another type, or not a value of this one */ }
+    if (!canonical) {
+      throw new Error(`${label} must be one canonical constant: Byte, Int, Long, GroupElement, P2PK SigmaProp, Coll[Byte], Coll[Int] or Coll[Long].`);
+    }
+  }
+
+  /** Consensus rules of every output. A builder checks them before it reserves a one-time leaf for the transaction. */
+  function assertConsensusOutputs(outputs) {
+    outputs.forEach((output, i) => {
+      if (!output.ergoTreeHex) throw new Error(`outputs[${i}] has no script.`);
+      // the full box also holds the 32 B transaction id and the output index
+      const size = serializeBoxCandidateBytesWithoutRef(output).length + 32 + putULongVlq(i).length;
+      if (size > CONSENSUS_MAX_BOX_SIZE_BYTES) {
+        throw new Error(`outputs[${i}] is ${size} B, above the consensus maximum of ${CONSENSUS_MAX_BOX_SIZE_BYTES} B.`);
+      }
+      const minValue = BigInt(size) * CONSENSUS_MIN_VALUE_PER_BYTE_NANO;
+      if (BigInt(output.value) < minValue) {
+        throw new Error(`outputs[${i}].value (${output.value}) is below the consensus minimum of ${minValue} nanoERG for ${size} B.`);
+      }
+      for (const [name, hex] of Object.entries(output.additionalRegisters)) assertRegister(hex, `outputs[${i}].${name}`);
+    });
+  }
+
+  /** Whether `registers` are those of a resting vault box which still has a leaf to sign with. */
+  function areFreshVaultRegisters(vault, registers) {
+    const pq = getPq();
+    const { hashLen } = pq.TIERS[vault.tierName];
+    const leaves = Array.from({ length: 1 << vault.treeDepth }, (_, i) => pq.toHex(encodeIntConst(i)));
+    const leaf = (hex) => leaves.includes(hex);
+    const root = (hex) => hex.startsWith("0e") && hex.length === 2 * (2 + hashLen);
+    const rules = vault.kind === "hybrid"
+      ? { R4: (hex) => hex.startsWith("07"), R5: (hex) => hex === "0400", R6: leaf, R7: root, R8: (hex) => hex === "0400", R9: (hex) => hex === "0e00" }
+      : { R4: leaf, R5: root };
+    const names = Object.keys(rules);
+    return Object.keys(registers).sort().join() === names.join() &&
+      names.every((name) => rules[name](String(registers[name]).toLowerCase()));
+  }
+
+  /**
+   * Refuses a recipient box which nobody could spend: a vault script works only with the vault NFT and complete
+   * registers, and a terminal spend retires the XMSS root and burns the NFT unless the recipient gets it.
+   */
+  function assertRecipientCanSpend(output, vault, isTerminal) {
+    if (!output || !output.ergoTreeHex) return;
+    const script = String(output.ergoTreeHex).toLowerCase();
+    const hasNft = output.assets.some((asset) => asset.tokenId === vault.nftHex);
+    if (isTerminal && (script.includes(vault.rootHex) || (!hasNft && script.includes(vault.nftHex)))) {
+      throw new Error("The recipient script needs the XMSS root or the NFT which this terminal spend retires.");
+    }
+    const ownVault = script === String(vault.scriptHex).toLowerCase() ? vault : Object.values(VAULT_TEMPLATES)
+      .find((tpl) => tpl.kind !== "deposit" && patchTemplateErgoTree(tpl.id, vault.nftHex) === script);
+    if (ownVault && !(hasNft && areFreshVaultRegisters(ownVault, output.additionalRegisters))) {
+      throw new Error("The recipient is a vault script of this NFT: it needs the NFT and complete registers with a distinct XMSS root.");
+    }
+  }
+
+  /**
    * Exact canonical `WotsPlus.outputsDigest` matching ErgoScript:
    *   OUTPUTS.fold(blake2b256("ERGO_PQ_VAULT_OUTS_V2"), (acc, b) => blake2b256(acc ++ b.bytesWithoutRef))
    */
@@ -691,8 +785,8 @@
     }
   }
 
-  function parseTerminalFlag(value) {
-    if (value !== undefined && typeof value !== "boolean") throw new Error("isTerminal must be a boolean");
+  function parseFlag(value, name) {
+    if (value !== undefined && typeof value !== "boolean") throw new Error(`${name} must be a boolean`);
     return value === true;
   }
 
@@ -828,7 +922,7 @@
     const vaultNft = pq.fromHex(vaultNftHex);
     const leafIndex = parseNonNegInt(params.leafIndex, "leafIndex");
     const treeDepth = parseNonNegInt(params.treeDepth, "treeDepth");
-    const isTerminal = parseTerminalFlag(params.isTerminal);
+    const isTerminal = parseFlag(params.isTerminal, "isTerminal");
     const maxLeaves = 1 << treeDepth;
     if (leafIndex >= maxLeaves) {
       throw new Error(`leafIndex (${leafIndex}) out of range for maxLeaves=${maxLeaves}.`);
@@ -867,6 +961,9 @@
       assets: [],
       additionalRegisters: {}
     });
+    assertRecipientCanSpend(outputs[isTerminal ? 0 : 1], {
+      kind: "hash", tierName: tier.name, treeDepth, nftHex: vaultNftHex, rootHex: pq.toHex(tree.root), scriptHex: params.vaultErgoTreeHex
+    }, isTerminal);
 
     if (feeNano > 0n) {
       outputs.push({
@@ -883,6 +980,7 @@
     preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
     const verifierExtension = {};
     maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
+    assertConsensusOutputs(outputs);
     const outsDigest = computeOutputsDigest(outputs);
     return withReservedLeaf(tree, leafIndex, outsDigest, isTerminal, () => {
       const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
@@ -951,7 +1049,7 @@
 
     const depositInputs = Array.isArray(params.depositInputs) ? params.depositInputs : [];
     if (depositInputs.length === 0) {
-      throw new Error("depositInputs must contain at least one { boxIdHex, value } entry.");
+      throw new Error("depositInputs must contain at least one { boxIdHex, value, creationHeight } entry.");
     }
     const vaultInputVal = parseNonNegBigInt(params.inputValue, "inputValue");
     let totalDepErg = 0n;
@@ -962,6 +1060,10 @@
       }
       const dv = parseNonNegBigInt(d.value, "depositInputs[].value");
       if (dv === 0n) throw new Error("Deposit input value must be positive.");
+      const depositHeight = parseNonNegInt(d.creationHeight, "depositInputs[].creationHeight");
+      if (depositHeight > height) {
+        throw new Error(`Invalid depositInputs[].creationHeight (${depositHeight}) > height (${height}).`);
+      }
       totalDepErg += dv;
     }
 
@@ -1009,6 +1111,7 @@
     preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
     const verifierExtension = {};
     maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
+    assertConsensusOutputs(outputs);
     const outsDigest = computeOutputsDigest(outputs);
     return withReservedLeaf(tree, leafIndex, outsDigest, false, () => {
       const bundle = pq.signOutputs(tree, leafIndex, outsDigest);
@@ -1081,6 +1184,9 @@
       const inCh = parseNonNegInt(params.inputCreationHeight, "inputCreationHeight");
       if (inCh > height) {
         throw new Error(`Invalid inputCreationHeight (${inCh}) > height (${height}).`);
+      }
+      if (creationHeight < inCh) {
+        throw new Error(`Invalid creationHeight (${creationHeight}) < inputCreationHeight (${inCh}).`);
       }
       if (height - inCh < refreshAge) {
         throw new Error(`Box age (${height - inCh}) is below storageRentRefreshAge (${refreshAge}); solo refresh would be rejected by consensus.`);
@@ -1171,7 +1277,7 @@
     }
 
     if (!bypassGuards) {
-      for (const output of outputs) serializeBoxCandidateBytesWithoutRef({ ...output, ergoTreeHex: output.ergoTree });
+      assertConsensusOutputs(outputs.map((output) => ({ ...output, ergoTreeHex: output.ergoTree })));
       assertExactErgConservation(inputVal, outputs);
     }
 
@@ -1228,7 +1334,7 @@
     const vaultNft = pq.fromHex(vaultNftHex);
     const leafIndex = parseNonNegInt(params.leafIndex, "leafIndex");
     const treeDepth = parseNonNegInt(params.treeDepth, "treeDepth");
-    const isTerminal = parseTerminalFlag(params.isTerminal);
+    const isTerminal = parseFlag(params.isTerminal, "isTerminal");
     const maxLeaves = 1 << treeDepth;
     if (leafIndex >= maxLeaves) {
       throw new Error(`leafIndex (${leafIndex}) out of range for maxLeaves=${maxLeaves}.`);
@@ -1242,6 +1348,7 @@
       throw new Error("feeErgoTreeHex is required whenever feeAmount > 0 (exact ERG conservation).");
     }
 
+    const carryNftToRecipient = parseFlag(params.carryNftToRecipient, "carryNftToRecipient");
     const tree = pq.buildXmssTree(tier, treeDepth, masterSeed, vaultNft, 0);
 
     const outputs = [];
@@ -1286,10 +1393,13 @@
         value: toSafeNanoNumber(sweepNano, "sweepNano"),
         ergoTreeHex: params.recipientErgoTreeHex,
         creationHeight: height,
-        assets: params.carryNftToRecipient ? [{ tokenId: vaultNftHex, amount: 1 }] : [],
+        assets: carryNftToRecipient ? [{ tokenId: vaultNftHex, amount: 1 }] : [],
         additionalRegisters: recipientRegisters
       });
     }
+    assertRecipientCanSpend(outputs[isTerminal ? 0 : 1], {
+      kind: "hybrid", tierName: tier.name, treeDepth, nftHex: vaultNftHex, rootHex: pq.toHex(tree.root), scriptHex: params.vaultErgoTreeHex
+    }, isTerminal);
 
     if (feeNano > 0n) {
       outputs.push({
@@ -1306,6 +1416,7 @@
     preserveExtraTokens(outputs[0], vaultNftHex, params.extraTokens);
     const verifierExtension = {};
     maybeAttachStubVerifierExtension(verifierExtension, params.vaultErgoTreeHex, params.verifierAstHex);
+    assertConsensusOutputs(outputs);
     const outsDigest = computeOutputsDigest(outputs);
     return withReservedLeaf(tree, leafIndex, outsDigest, isTerminal, () => {
       const bundle = pq.signOutputs(tree, leafIndex, outsDigest);

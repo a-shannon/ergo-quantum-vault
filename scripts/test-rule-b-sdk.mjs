@@ -406,6 +406,8 @@ async function main() {
     schemeParams: { ...stubDesc.schemeParams, treeDepth: 16 },
   };
   expectFail(verifyDescriptorImportV1(hugeDepthDesc, { seed64: seed1 }), "s100 depth > maxTreeDepth");
+  const depth13Desc = { ...stubDesc, schemeParams: { ...stubDesc.schemeParams, treeDepth: 13 } };
+  expectFail(verifyDescriptorImportV1(depth13Desc, { seed64: seed1 }), "s100 depth 13 by default", /^Scheme 100 seed verification requires treeDepth <= 12, got 13$/);
   expectFail(verifyDescriptorImportV1(stubDesc, { seed64: seed1, maxTreeDepth: 31 }), "maxTreeDepth > 20");
   expectFail(verifyDescriptorImportV1(stubDesc, { seed64: seed1, maxTreeDepth: "4" }), "string maxTreeDepth");
 
@@ -591,6 +593,14 @@ async function main() {
     assert.equal(hybMissingClassical.ok, true);
     assert.equal(hybMissingClassical.scope, "section-5-stub-binding-only");
 
+    const hybWithoutNetwork = verifyDescriptorImportV1(hybDesc, {
+      expectedClassicalPkHex: PINNED_608_VECTORS.hybrid.classicalPkHex,
+      expectedEscapePqPkHashHex: coldEscHashHex,
+      seed64: seed1,
+    });
+    assert.equal(hybWithoutNetwork.ok, true);
+    assert.equal(hybWithoutNetwork.scope, "section-5-stub-binding-only");
+
     // Full wallet authentication via expectedEscapePqPkHashHex OR direct coldSeed64 verification
     const hybFull = verifyDescriptorImportV1(hybDesc, {
       expectedNetwork: net,
@@ -665,7 +675,7 @@ async function main() {
   };
   expectFail(verifyDescriptorImportV1(smuggledPure, {}), "smuggled pure AST");
   // Probe P1b/P1c: stub-wrapped Scheme 2 with null schemeParams or unknown templateId MUST fail closed even with valid seed64
-  expectFail(verifyDescriptorImportV1({ ...smuggledPure, schemeParams: null }, { seed64: seed1 }), "P1b stub Scheme 2 null schemeParams");
+  expectFail(verifyDescriptorImportV1({ ...smuggledPure, schemeParams: null }, { seed64: seed1 }), "P1b smuggled AST with null schemeParams");
   expectFail(verifyDescriptorImportV1({ ...smuggledPure, schemeParams: { vaultType: "stateless-slhdsa-pure", templateId: "evil-v1" } }, { seed64: seed1 }), "P1c stub Scheme 2 unknown templateId");
   expectFail(verifyDescriptorImportV1({ ...smuggledPure, schemeParams: { vaultType: "other", templateId: "ergo-slhdsa-pure-v1" } }, { seed64: seed1 }), "stub Scheme 2 bad vaultType");
   // Probe P3: non-7 verifierVarId on stub Scheme 2 or Scheme 101 MUST fail closed
@@ -1606,6 +1616,8 @@ async function main() {
   assert.equal(s1Exhausted.ok, true);
   assert.equal(s1Exhausted.authenticated, true);
   assert.equal(s1Exhausted.displayAddressAllowed, false);
+  const s3LastLeaf = verifyDescriptorImportV1({ ...s3Desc, highWaterLeafIndex: 7 }, { expectedErgoTreeHex: s3InlineTreeHex, seed64: seed1 });
+  assert.equal(s3LastLeaf.displayAddressAllowed, true);
   const s3Exhausted = verifyDescriptorImportV1({ ...s3Desc, highWaterLeafIndex: 8 }, { expectedErgoTreeHex: s3InlineTreeHex, seed64: seed1 });
   assert.equal(s3Exhausted.ok, true);
   assert.equal(s3Exhausted.authenticated, true);
@@ -1806,7 +1818,7 @@ async function main() {
     [s2Desc, inline(s2InlineTreeHex), /^options\.expectedErgoTreeHashHex must be 64-char hex$/, { expectedErgoTreeHashHex: digits(62) }],
     [s2Desc, inline(s2InlineTreeHex), /^Wallet-derived expectedErgoTreeHashHex [0-9a-f]{64} != descriptor/, { expectedErgoTreeHashHex: digits(64) }],
     [s2Desc, inline(s2InlineTreeHex), /^options\.maxTreeDepth must be an integer in 1\.\.20$/, ...field("maxTreeDepth", "4", 1.5, 0, 21)],
-    [s2Desc, inline(s2InlineTreeHex), /^options\.seed64 must be a 64-byte Uint8Array or Buffer$/, ...field("seed64", seed1.subarray(1), [...seed1])],
+    [s2Desc, inline(s2InlineTreeHex), /^options\.seed64 must be a 64-byte Uint8Array or Buffer$/, ...field("seed64", seed1.subarray(1), Uint8Array.of(...seed1, 0), [...seed1])],
     [s102Desc, inline(s2InlineTreeHex), /^Seed verification is not defined for experimental schemeId 102$/, { seed64: seed1 }],
   ]) {
     assert.equal(verifyDescriptorImportV1(descriptor, options).ok, true);

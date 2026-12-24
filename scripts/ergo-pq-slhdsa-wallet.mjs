@@ -1405,7 +1405,7 @@ function formatEip12InputBox(box, extension, idx) {
   };
 }
 
-function formatEip12DataInput(item, idx) {
+function formatEip12DataInput(item, idx, height) {
   if (typeof item === "string") {
     return { boxId: assertBoxIdHex(item, `dataInputs[${idx}]`) };
   }
@@ -1420,20 +1420,11 @@ function formatEip12DataInput(item, idx) {
     item.ergoTreeHex !== undefined ||
     item.value !== undefined;
   if (hasFullFields) {
-    const txId = assertBoxIdHex(item.transactionId, `dataInputs[${idx}].transactionId`);
-    if (!Number.isInteger(item.index) || item.index < 0 || item.index > MAX_BOX_INDEX) {
-      throw new RangeError(`dataInputs[${idx}].index must be an integer in 0..${MAX_BOX_INDEX}`);
-    }
+    assertDataInputBox(item, `dataInputs[${idx}]`, height);
     const c = normalizeCandidateForSerializer(item);
-    const derivedBoxId = computeErgoBoxIdHex(item, txId, item.index);
-    if (derivedBoxId !== boxId) {
-      throw new Error(
-        `dataInputs[${idx}].boxId (${boxId}) does not match consensus ErgoBox.id (${derivedBoxId}) derived from its EIP-12 fields`
-      );
-    }
     return {
       boxId,
-      transactionId: txId,
+      transactionId: item.transactionId.toLowerCase(),
       index: item.index,
       value: c.value.toString(),
       ergoTree: c.ergoTreeHex,
@@ -1445,8 +1436,15 @@ function formatEip12DataInput(item, idx) {
   return { boxId };
 }
 
-function formatEip12DataInputs(dataInputs, label) {
-  const items = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i));
+/** The checks of a full input box. Its height can not be above the one of the transaction, as the box is already on chain. */
+function assertDataInputBox(box, label, height) {
+  const boxId = assertConsensusInputBox(box, label);
+  if (box.creationHeight > height) throw new Error(`${label}.creationHeight ${box.creationHeight} invalid at height ${height}`);
+  return boxId;
+}
+
+function formatEip12DataInputs(dataInputs, label, height) {
+  const items = (dataInputs || []).map((d, i) => formatEip12DataInput(d, i, height));
   assertDataInputIds(items.map((d) => d.boxId), label);
   return items;
 }
@@ -1865,7 +1863,7 @@ export function buildStatelessSlhDsaPureSpendTx(params) {
   const vaultInputIds = vaultInputs.map((b) => assertBoxIdHex(b.boxId, "boxId"));
   const externalInputIds = externalInputs.map((b) => assertBoxIdHex(b.boxId, "externalInputs.boxId"));
   const inputIds = [...vaultInputIds, ...externalInputIds];
-  const dataIds = formatEip12DataInputs(dataInputs, "PureMode0").map((d) => d.boxId);
+  const dataIds = formatEip12DataInputs(dataInputs, "PureMode0", height).map((d) => d.boxId);
 
   const txDigest = computeStatelessSlhDsaTxDigest({
     vaultKind: "pure",
@@ -1992,7 +1990,7 @@ export function buildStatelessSlhDsaHybridMode0Tx(params) {
   // Validate all EIP-12 inputs and dataInputs (including consensus ErgoBox.id recomputation) BEFORE computing SLH-DSA signature
   const preValidatedVaultInputs = vaultInputs.map((box, idx) => formatEip12InputBox(box, {}, idx));
   const preValidatedExtInputs = externalInputs.map((box, idx) => formatEip12InputBox(box, {}, vaultInputs.length + idx));
-  const formattedDataInputs = formatEip12DataInputs(dataInputs, "HybridMode0");
+  const formattedDataInputs = formatEip12DataInputs(dataInputs, "HybridMode0", height);
   const formattedOutputs = outputs.map((o) => formatNodeOutput(o, "string"));
 
   const inputIds = [...preValidatedVaultInputs.map((b) => b.boxId), ...preValidatedExtInputs.map((b) => b.boxId)];
@@ -2135,7 +2133,7 @@ export function buildStatelessSlhDsaHybridEscapeTx(params) {
   const vaultInputIds = vaultInputs.map((b) => assertBoxIdHex(b.boxId, "boxId"));
   const externalInputIds = externalInputs.map((b) => assertBoxIdHex(b.boxId, "externalInputs.boxId"));
   const inputIds = [...vaultInputIds, ...externalInputIds];
-  const dataIds = formatEip12DataInputs(dataInputs, "HybridMode1").map((d) => d.boxId);
+  const dataIds = formatEip12DataInputs(dataInputs, "HybridMode1", height).map((d) => d.boxId);
 
   const txDigest = computeStatelessSlhDsaTxDigest({
     vaultKind: "hybrid",
@@ -2523,8 +2521,8 @@ function assertNodeTransactionJson(signedTx) {
  * co-signed by a third-party prover) against the full input boxes it spends:
  *   input count/order and consensus `ErgoBox.id` of every input (and of every supplied dataInput box),
  *   canonical verifier AST template + 64 B stub on every input, per-input mode layout (`0/1` anchor,
- *   `2` delegated, `3` solo), no claim of storage rent (variable 127 without a proof) on any input, Mode 2 anchor
- *   non-expiry, ERG conservation and no token creation,
+ *   `2` delegated, `3` solo), no claim of storage rent (variable 127 without a proof) on any input, and this variable on
+ *   at most one input with a proof, Mode 2 anchor non-expiry, ERG conservation and no token creation,
  *   exact size (at most 4,096 B), dust floor and `creationHeight` in `maxInputCreationHeight .. height`
  *   (consensus monotonic height) of every output,
  *   recomputed `txDigest`, and the `SLH-DSA-SHA2-128s` signature (Mode 1 also checks
@@ -2682,6 +2680,10 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
       throw new Error(`signedTx.inputs[${i}] claims storage rent: context variable 127 without a proof`);
     }
   });
+  // also with proofs, a node refuses two inputs with the same value of this variable (rule 125, from height 1,885,000)
+  if (signedTx.inputs.filter(({ spendingProof }) => spendingProof.extension["127"] !== undefined).length > 1) {
+    throw new Error("signedTx.inputs: more than one input has context variable 127, which names the output of a storage rent claim");
+  }
 
   const dataIds = signedTx.dataInputs.map((d, i) => assertBoxIdHex(d && d.boxId, `signedTx.dataInputs[${i}].boxId`));
   assertDataInputIds(dataIds, "signedTx.dataInputs");
@@ -2689,7 +2691,7 @@ function verifyStatelessSlhDsaTxInto(state, { signedTx, inputBoxes, dataInputBox
   if (dataInputBoxes.length > 0) {
     if (dataInputBoxes.length !== dataIds.length) throw new Error("dataInputBoxes must match signedTx.dataInputs one-to-one");
     for (let i = 0; i < dataIds.length; i++) {
-      const id = assertConsensusInputBox(dataInputBoxes[i], `dataInputBoxes[${i}]`);
+      const id = assertDataInputBox(dataInputBoxes[i], `dataInputBoxes[${i}]`, height);
       if (id !== dataIds[i]) throw new Error(`dataInputBoxes[${i}] does not match signedTx.dataInputs[${i}]`);
     }
   }

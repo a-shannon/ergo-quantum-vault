@@ -1677,10 +1677,12 @@ function main() {
   for (const [change, reason, label] of [
     [setFee(0), /value/, "Mode 3 zero fee output"],
     [setFee(1), /outputs\[1\]\.value \(1\) is below consensus minValuePerByte dust floor/, "Mode 3 dust fee output"],
+    [setFee(52_559), /outputs\[1\]\.value \(52559\) is below consensus minValuePerByte dust floor/, "Mode 3 fee output of 146 B just below the floor"],
     [(tx) => { tx.outputs[1].creationHeight = H + 10; }, /outputs\[1\]\.creationHeight exceeds height/, "Mode 3 fee output from the future"],
     [(tx) => { tx.outputs[1].additionalRegisters = { R4: "deadbeef" }; }, /R4/, "Mode 3 malformed fee register"],
     [(tx) => { tx.dataInputs = [{ boxId: "not-even-hex" }]; }, /signedTx\.dataInputs\[0\]\.boxId/, "Mode 3 malformed data input"],
   ]) mustFail(refreshWith(change), reason, label);
+  assert.equal(refreshWith(setFee(52_560)).ok, true, refreshWith(setFee(52_560)).reason);
   // So is a value which is not plain hex or decimal text, or which is given twice with a different content.
   for (const [change, reason, label] of [
     [(tx) => { tx.outputs[0].ergoTreeHex = payTreeHex; }, /ergoTree and ergoTreeHex differ/, "two different scripts"],
@@ -2091,6 +2093,8 @@ function main() {
   assert.equal(vTokens.sizeBytes, 15_898);
 
   // a node counts blocks as signed 32-bit integers, and takes the height of a box as a number
+  const withDataInput = (dataInput, build = threeBuilders[0][1]) => build({ dataInputs: [dataInput], outputs: [payOut(), feeOut] });
+  const verifyData = (dataBox) => verifyStatelessSlhDsaTx({ signedTx: withDataInput(dataBox.boxId).tx, inputBoxes: [jsPure0], dataInputBoxes: [dataBox], height: H, vaultKind: "pure" });
   for (const badHeight of [2 ** 31, -1, 1.5, String(H)]) {
     const reason = /height must be an integer in 0\.\.2147483647, got /;
     for (const [label, build] of threeBuilders) {
@@ -2104,7 +2108,21 @@ function main() {
     assert.throws(() => buildStatelessSlhDsaPureSpendTx({ ...fundArgs, externalInputs: [badBox(extBox)], allowExternalFunding: true, outputs: overOuts }), boxReason("externalInputs\\[0\\]"));
     assert.throws(() => buildStatelessSlhDsaRentRefreshTx({ vaultKind: "pure", height: H, vaultBox: badBox(jsOld), verifierAstBytesHex: pureAstHex }), boxReason("vaultBox"));
     mustFail(verifyStatelessSlhDsaTx({ signedTx: extBuilt.tx, inputBoxes: [jsPure0, badBox(extBox)], height: H, vaultKind: "pure" }), boxReason("inputBoxes\\[1\\]"), `creationHeight ${badHeight}`);
+    for (const [, build] of threeBuilders) assert.throws(() => withDataInput(badBox(jsOld), build), boxReason("dataInputs\\[0\\]"));
+    mustFail(verifyData(badBox(jsOld)), boxReason("dataInputBoxes\\[0\\]"), `creationHeight ${badHeight} of a data input`);
   }
+  // a data input is on chain already, so that it is not younger than the transaction
+  const [dataAtHeight, laterData] = [H, H + 1].map((creationHeight) => makeBox(ERG, payTreeHex, creationHeight, "js_data_height"));
+  const later = /dataInput(?:s|Boxes)\[0\]\.creationHeight 2000001 invalid at height 2000000$/;
+  for (const [, build] of threeBuilders) {
+    const { boxId, transactionId } = dataAtHeight;
+    const { tx, unsignedTx } = withDataInput({ ...dataAtHeight, boxId: boxId.toUpperCase(), transactionId: transactionId.toUpperCase() }, build);
+    assert.equal((tx || unsignedTx).dataInputs[0].boxId, boxId);
+    if (unsignedTx) assert.equal(unsignedTx.dataInputs[0].transactionId, transactionId);
+    assert.throws(() => withDataInput(laterData, build), later);
+  }
+  assert.equal(verifyData(dataAtHeight).ok, true, verifyData(dataAtHeight).reason);
+  mustFail(verifyData(laterData), later, "a data input younger than the transaction");
   const lastHeight = 2 ** 31 - 1;
   const lateBox = makeBox(10 * ERG, pureStubHex, lastHeight - DEFAULT_STORAGE_RENT_REFRESH_AGE, "js_last_height");
   const lastRefresh = buildStatelessSlhDsaRentRefreshTx({ vaultKind: "pure", height: lastHeight, vaultBox: lateBox, verifierAstBytesHex: pureAstHex });
@@ -2184,6 +2202,29 @@ function main() {
     const result = verifyStatelessSlhDsaTx({ signedTx: withRentVar, inputBoxes, height, vaultKind });
     if (claims) mustFail(result, new RegExp(`signedTx\\.inputs\\[${index}\\] claims storage rent`), "claim of storage rent");
     else assert.equal(result.ok, true, result.reason);
+  }
+  // with proofs, a node takes this variable in two inputs only if the values differ, where 0 as a Byte and 0 as a Short are equal
+  const secondExt = makeBox(ERG, payTreeHex, H - 10, "js_second_ext");
+  const [hybridFunded, pureFunded] = [
+    [threeBuilders[1][1], [extBox], [payOut({ value: 12 * ERG }), feeOut]],
+    [threeBuilders[0][1], [extBox, secondExt], [payOut({ value: 13 * ERG }), feeOut]],
+  ].map(([build, externalInputs, outputs]) => build({ allowExternalFunding: true, externalInputs, outputs }));
+  for (const [tx, inputBoxes, vaultKind, first] of [
+    [simulateCosign(hybridFunded.unsignedTx), [jsHyb0, extBox], "hybrid", 0],
+    [pureFunded.tx, [jsPure0, extBox, secondExt], "pure", 1],
+  ]) {
+    const withRentVars = (...values) => {
+      const signedTx = JSON.parse(JSON.stringify(tx));
+      signedTx.inputs.slice(first).forEach(({ spendingProof }, i) => {
+        spendingProof.proofBytes = "ab".repeat(56);
+        if (values[i]) spendingProof.extension["127"] = values[i];
+      });
+      return verifyStatelessSlhDsaTx({ signedTx, inputBoxes, height: H, vaultKind });
+    };
+    for (const values of [[], ["0300"], [undefined, "0300"]]) assert.equal(withRentVars(...values).ok, true, withRentVars(...values).reason);
+    for (const values of [["0300", "0300"], ["0200", "0300"], ["0300", "0302"]]) {
+      mustFail(withRentVars(...values), /^signedTx\.inputs: more than one input has context variable 127/, `variable 127 = ${values}`);
+    }
   }
 
   const refuses = (call, reason) => assert.throws(call, (err) => { assert.match(err.message, reason); return true; });
@@ -2438,7 +2479,8 @@ function main() {
     [/^outputs\[0\]\.value \(1\) is below consensus minValuePerByte dust floor$/, single(setOut(0, { value: 1 }))],
     [/^outputs\[0\]\.creationHeight exceeds height$/, single(setOut(0, { creationHeight: H + 1 }))],
     [/^ERG conservation mismatch \(inputs=10000000000, outputs=(?:9999999999|10000000001)\)$/, ...[-1, 1].map((more) => single(setOut(0, { value: 6 * ERG + more })))],
-    [/^output token [0-9a-f]{64} exceeds input supply$/, single(setOut(0, { assets: [{ tokenId: tokA, amount: 1 }] })), batch(setOut(0, { assets: [{ tokenId: tokA, amount: 41 }] }))],
+    [/^output token [0-9a-f]{64} exceeds input supply$/, single(setOut(0, { assets: [{ tokenId: tokA, amount: 1 }] })), batch(setOut(0, { assets: [{ tokenId: tokA, amount: 41 }] })),
+      ...[jsMt1, jsMt2].map(({ boxId }) => batch(setOut(0, { assets: [{ tokenId: tokA, amount: 40 }, { tokenId: boxId, amount: 1 }] })))], // no new token, whose id would be the one of the first input
     [/^signedTx\.inputs\[0\] extension var 1 \(signature\) must be a Sigma Coll\[Byte\] constant hex string$/, single((tx) => { delete tx.inputs[0].spendingProof.extension["1"]; })],
     [/^signedTx\.inputs\[0\] extension var 1 \(signature\) must start with Coll\[Byte\] type code 0x0e$/, single(setExt(0, "1", "0402"))],
     [/^SLH-DSA signature must be 7856 B, got 2$/, single(setExt(0, "1", "0e02abcd"))],

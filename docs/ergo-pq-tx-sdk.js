@@ -830,10 +830,18 @@
   }
 
   /**
-   * The vault whose box is spent, with the context variable which the script of a stub needs. The code of the vault is its
-   * script, or the verifier of a stub. If it is a template of this library, it has to be the one for this kind of vault,
-   * tier, tree depth and NFT. Any other code has to hold the id of the NFT, as every vault contract does. Otherwise no
-   * signature made here spends the box.
+   * Whether `code` is the code of a vault with this tier, tree depth and NFT: its script, or the verifier of a stub. If it is
+   * a template of this library (`tpl`), it has to be the one for them (a deposit box has no tree depth). Any other code has
+   * to hold the id of the NFT, as every vault contract does.
+   */
+  function isCodeOfVault(code, tpl, isStub, tierName, treeDepth, nftHex) {
+    return !tpl ? code.includes(nftHex) : (tpl.kind === "stub-hash") === isStub && tpl.tierName === tierName &&
+      tpl.treeDepth === treeDepth && tpl.nftHex === nftHex;
+  }
+
+  /**
+   * The vault whose box is spent, with the context variable which the script of a stub needs. Refuses a script which is not
+   * the one of this kind of vault with this tier, tree depth and NFT: no signature made here would spend the box.
    */
   function describeVault(kind, tier, treeDepth, nftHex, tree, { vaultErgoTreeHex, verifierAstHex }) {
     assertErgoTree(vaultErgoTreeHex, "vaultErgoTreeHex");
@@ -842,9 +850,8 @@
     const isStub = maybeAttachStubVerifierExtension(verifierExtension, scriptHex, verifierAstHex) > 0;
     const code = isStub ? String(verifierAstHex).trim().toLowerCase() : scriptHex;
     const tpl = findTemplate(code);
-    const isThisVault = !tpl ? code.includes(nftHex) : tpl.version === TEMPLATE_VERSION && tpl.kind.replace("stub-", "") === kind &&
-      tpl.tierName === tier.name && tpl.treeDepth === treeDepth && tpl.nftHex === nftHex;
-    if (!isThisVault) {
+    const isThisKind = !tpl || (tpl.version === TEMPLATE_VERSION && tpl.kind.replace("stub-", "") === kind);
+    if (!isThisKind || !isCodeOfVault(code, tpl, isStub, tier.name, treeDepth, nftHex)) {
       throw new Error(`vaultErgoTreeHex is not the script of a ${kind} vault of tier ${tier.name}, depth ${treeDepth} and this NFT.`);
     }
     return { kind, tierName: tier.name, treeDepth, nftHex, rootHex: getPq().toHex(tree.root), scriptHex, verifierExtension };
@@ -985,7 +992,7 @@
       const id = assertHex32(token.tokenId, "extra token ID");
       if (seen.has(id)) throw new Error("Duplicate input asset");
       seen.add(id);
-      output.assets.push({ tokenId: id, amount: toSafeNanoNumber(token.amount, "extra token amount") });
+      output.assets.push({ tokenId: id, amount: toSafeNanoNumber(parseNonNegBigInt(token.amount, "extra token amount"), "extra token amount") });
     }
   }
 
@@ -1528,9 +1535,9 @@
    * requiring ZERO `secp256k1` / `proveDlog` signature (`proofBytes = ""`, 0 B Schnorr).
    *
    * If someone else may know the hot key, do not sign from `state = 0`. Whoever holds this key can arm the box before the
-   * escape is in a block: the signed outputs no longer fit the armed box, and the leaf is lost. Arm the box yourself, or
-   * wait until it is armed, and sign from `state = 1`: until the unlock height, at least 720 blocks later, no other
-   * transaction can spend an armed box.
+   * escape is in a block and add value to it: the signed outputs then no longer fit, and the leaf is lost. Arm the box yourself, or
+   * wait until it is armed, and sign from `state = 1`: until the unlock height (at least 720 blocks later in the templates of
+   * this library), no other transaction can spend an armed box.
    */
   function buildAndSignHybridEscapeTx(params) {
     const pq = getPq();
@@ -1709,7 +1716,10 @@
       throw new Error(`treeDepth must be in 1..16, got: ${treeDepth}`);
     }
     const maxLeaves = 1 << treeDepth;
-    const templateId = resolveKeystoreTemplateId(payload, tierName, treeDepth);
+    const [givenScriptHex, givenVerifierHex] = [payload.vaultErgoTreeHex, payload.verifierAstHex]
+      .map((hex) => (hex ? String(hex).trim().toLowerCase() : undefined));
+    const givenTemplate = findTemplate(givenScriptHex && !extractStubV7PinnedHash(givenScriptHex) ? givenScriptHex : givenVerifierHex);
+    const templateId = resolveKeystoreTemplateId({ templateId: payload.templateId || (givenTemplate && givenTemplate.id) }, tierName, treeDepth);
     const masterSeedHex = assertHex32(payload.masterSeedHex, "masterSeedHex");
     const vaultNftHex = assertHex32(payload.vaultNftHex, "vaultNftHex");
     const tree = pq.buildXmssTree(tier, treeDepth, pq.fromHex(masterSeedHex), pq.fromHex(vaultNftHex), 0);
@@ -1722,19 +1732,16 @@
     const stubDesc = VAULT_TEMPLATES[templateId] && VAULT_TEMPLATES[templateId].kind === "stub-hash"
       ? deriveStubVault(templateId, vaultNftHex)
       : null;
-    const vaultErgoTreeHex = payload.vaultErgoTreeHex
-      ? String(payload.vaultErgoTreeHex).trim().toLowerCase()
-      : (stubDesc ? stubDesc.stubErgoTreeHex : patchTemplateErgoTree(templateId, vaultNftHex));
+    const vaultErgoTreeHex = givenScriptHex ||
+      (stubDesc ? stubDesc.stubErgoTreeHex : patchTemplateErgoTree(templateId, vaultNftHex));
     const vaultErgoTreeHashHex = pq.toHex(pq.blake2b256(pq.fromHex(vaultErgoTreeHex)));
-    const verifierAstHex = payload.verifierAstHex
-      ? String(payload.verifierAstHex).trim().toLowerCase()
-      : (stubDesc ? stubDesc.verifierAstHex : undefined);
-    // No keystore which could not be opened again, or which holds the script of another vault
-    maybeAttachStubVerifierExtension({}, vaultErgoTreeHex, verifierAstHex);
+    const verifierAstHex = givenVerifierHex || (stubDesc ? stubDesc.verifierAstHex : undefined);
     const verifierHashHex = extractStubV7PinnedHash(vaultErgoTreeHex) || undefined;
-    if (!(verifierHashHex ? verifierAstHex : vaultErgoTreeHex).includes(vaultNftHex)) {
-      throw new Error("vaultErgoTreeHex is not the script of a vault with this NFT.");
+    // No keystore which could not be opened again, or which holds the script of another vault
+    if (givenTemplate && givenTemplate.id !== templateId) {
+      throw new Error(`The given vaultErgoTreeHex or verifierAstHex is of ${givenTemplate.id}, not of ${templateId}.`);
     }
+    describeVault(VAULT_TEMPLATES[templateId].kind.replace("stub-", ""), tier, treeDepth, vaultNftHex, tree, { vaultErgoTreeHex, verifierAstHex });
 
     const salt = new Uint8Array(16);
     const iv = new Uint8Array(12);
@@ -1797,9 +1804,15 @@
     };
   }
 
-  async function decryptKeystoreV1(envelope, passphrase) {
+  /**
+   * Opens a keystore, and checks that its XMSS root and its script are the ones of its vault. The script may be a template of
+   * an earlier version. `allowUncheckedScript: true` leaves out the check of the script, so that its owner can still get the
+   * seed out of a keystore with a wrong script.
+   */
+  async function decryptKeystoreV1(envelope, passphrase, opts) {
     const pq = getPq();
     const cryptoApi = getCrypto();
+    const allowUncheckedScript = parseFlag((opts || {}).allowUncheckedScript, "allowUncheckedScript");
     if (envelope && envelope.version === 2 && envelope.cipher === "AES-256-GCM" && !envelope.format) {
       throw new Error("Detected Scala CLI EncryptedXmssKeystore v2 envelope; open it with VaultDemoApp CLI rather than browser ergo-pq-keystore-v1.");
     }
@@ -1808,8 +1821,9 @@
     }
     const salt = pq.fromHex(envelope.kdf.saltHex);
     const iv = pq.fromHex(envelope.cipher.ivHex);
-    if (salt.length !== 16 || iv.length !== 12 || envelope.kdf.name !== "PBKDF2" ||
-        envelope.kdf.hash !== "SHA-256" || envelope.cipher.name !== "AES-GCM") throw new Error("Invalid keystore parameters");
+    // the first published versions named the same cipher AES-256-GCM
+    if (salt.length !== 16 || iv.length !== 12 || envelope.kdf.name !== "PBKDF2" || envelope.kdf.hash !== "SHA-256" ||
+        !["AES-GCM", "AES-256-GCM"].includes(envelope.cipher.name)) throw new Error("Invalid keystore parameters");
     const ct = pq.fromHex(envelope.cipher.ciphertextHex);
     const iterations = parseNonNegInt(envelope.kdf.iterations, "kdf.iterations");
     if (iterations < 100_000 || iterations > 2_000_000) {
@@ -1861,8 +1875,9 @@
     if (derivedRoot !== envelope.merkleRootHex || derivedRoot !== decoded.merkleRootHex) {
       throw new Error("Keystore integrity check failed: derived XMSS Merkle root does not match envelope!");
     }
-    if (envelope.vaultErgoTreeHashHex && decoded.vaultErgoTreeHex) {
-      const derivedTreeHash = pq.toHex(pq.blake2b256(pq.fromHex(decoded.vaultErgoTreeHex)));
+    if (allowUncheckedScript) return decoded;
+    if (envelope.vaultErgoTreeHashHex) {
+      const derivedTreeHash = pq.toHex(pq.blake2b256(pq.fromHex(decoded.vaultErgoTreeHex || "")));
       if (derivedTreeHash !== envelope.vaultErgoTreeHashHex) {
         throw new Error("Keystore integrity check failed: vaultErgoTreeHex hash does not match envelope!");
       }
@@ -1876,6 +1891,16 @@
       if (actualAstHash !== pinnedStubHash) {
         throw new Error("Stub-Tree keystore integrity check failed: verifierAstHex hash does not match stub ErgoTree!");
       }
+    }
+    if (decoded.vaultErgoTreeHex) { // the first keystores did not hold the script
+      assertErgoTree(decoded.vaultErgoTreeHex, "vaultErgoTreeHex");
+      const code = (pinnedStubHash ? decoded.verifierAstHex : decoded.vaultErgoTreeHex).toLowerCase();
+      const tpl = findTemplate(code);
+      if (!isCodeOfVault(code, tpl, Boolean(pinnedStubHash), tier.name, decDepth, decoded.vaultNftHex)) {
+        throw new Error("Keystore integrity check failed: vaultErgoTreeHex is not the script of a vault with this tier, depth and NFT!");
+      }
+      // earlier versions wrote HASH_* for every script without a stated templateId
+      if (tpl && tpl.version === TEMPLATE_VERSION) decoded.templateId = tpl.id;
     }
     return decoded;
   }

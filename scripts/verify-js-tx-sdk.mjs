@@ -90,11 +90,11 @@ for (const header of anyHeader) {
 for (const hex of [`0008cd${point}`, `0823${`08cd${point}`}`, `0b2308cd${point}`]) assert.equal(isP2pk(hex), true);
 for (const hex of ["0b8001" + "00".repeat(128), "0b808001" + "00".repeat(16384), "10010101d17300", sdk.MINER_FEE_ERGO_TREE_HEX]) assert.equal(isP2pk(hex), false);
 // Only a node can tell whether it takes a constant which this library does not read: a type, a point, or a number.
-for (const constants of [`08cd${point}`, "0109", `0107${"00".repeat(33)}`, "0108d3", "0104" + "ff".repeat(11)]) assert.equal(isP2pk(`10${constants}`), false);
+for (const constants of [`08cd${point}`, "0109", `0107${"00".repeat(33)}`, "0108d3", "0104" + "ff".repeat(11), "0104" + "80".repeat(10) + "00"]) assert.equal(isP2pk(`10${constants}`), false);
 for (const [reason, ...invalid] of [
   [/script is not a valid script: it is missing/, undefined, null, "", ["00d3"], 7],
   [/its size is not the length of its bytes/, "08", "0802", "080108d3", "080308d3", "08820008d3", "0b80" + "01".repeat(127)],
-  [/it has no expression/, "00", "0800", "0b00", "1000", "10010400", "180100", "190100", "1a0100", "1b0100"],
+  [/it has no expression/, "00", "0800", "0b00", "1000", "10010400", "100104" + "80".repeat(9) + "00", "180100", "190100", "1a0100", "1b0100"],
   [/its constants are not complete/, "10", "1800", "1001", "100101", "10020101", "10010e02ab", "1080", "1b0101", `100107${point.slice(2)}`, "10011aff"],
   [/it does not hold exactly one public key/, "0008cd", `0008cd${point}00`, `0008cd${point.slice(2)}`, `0b2408cd${point}00`, `0008cd${"00".repeat(33)}`, `0008cd02${"ff".repeat(32)}`],
   [/hex/i, "0", "00zz", "0x00d3"],
@@ -285,7 +285,7 @@ refuses(/^Error: Negative value passed to unsigned VLQ: -1$/, [-1, -1n], sdk.put
 
 // The encrypted keystore
 const passphrase = "fixture-passphrase";
-const keyParams = { ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256" };
+const keyParams = { ...params, templateId: "HASH_L5_D4", treeDepth: 4, tierName: "L5-256", vaultErgoTreeHex: sdk.patchTemplateErgoTree("HASH_L5_D4", params.vaultNftHex) };
 const encrypt = (changes, options) => sdk.encryptKeystoreV1({ ...keyParams, ...changes }, passphrase, options);
 const ks = await encrypt({});
 assert.equal(ks.kdf.iterations, 310000, "default browser keystore PBKDF2 iterations must match 310,000");
@@ -299,7 +299,7 @@ assert.equal((await sdk.encryptKeystoreV1(keyParams, "12345678")).format, "ergo-
 await rejects(/^Error: treeDepth must be in 1\.\.16, got: (0|17)$/, [0, 17], (treeDepth) => encrypt({ treeDepth }));
 await rejects(/^Error: Unsupported keystore templateId: /, ["DEPOSIT_BOX_L5", "other"], (templateId) => encrypt({ templateId }));
 await rejects(/^Error: Keystore templateId \(.*\) does not match payload/, [{ treeDepth: 1 }, { treeDepth: 16 }, { tierName: "L1-128" }], encrypt);
-await rejects(/^Error: No compiled browser template exists/, [5], (treeDepth) => encrypt({ templateId: undefined, treeDepth }));
+await rejects(/^Error: No compiled browser template exists/, [5], (treeDepth) => encrypt({ templateId: undefined, vaultErgoTreeHex: undefined, treeDepth }));
 await rejects(/^Error: nextLeafIndex \(17\) exceeds maxLeaves \(16\)/, [17], (nextLeafIndex) => encrypt({ nextLeafIndex }));
 const decrypt = (changes) => sdk.decryptKeystoreV1({ ...ks, ...changes }, passphrase);
 await rejects(/^Error: Unsupported keystore format/, [null, { ...ks, format: "ergo-pq-keystore-v2" }, { version: 1, cipher: "AES-256-GCM" }, { version: 2, cipher: "other" }], (envelope) => sdk.decryptKeystoreV1(envelope, passphrase));
@@ -316,11 +316,12 @@ const sealer = async (envelope) => {
   const secret = await subtle.importKey("raw", pq.utf8(passphrase), "PBKDF2", false, ["deriveKey"]);
   const kdf = { name: "PBKDF2", hash: "SHA-256", salt: pq.fromHex(envelope.kdf.saltHex), iterations: envelope.kdf.iterations };
   const key = await subtle.deriveKey(kdf, secret, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
-  const { templateVersion, vaultNftHex, merkleRootHex, tierName, treeDepth, vaultErgoTreeHashHex } = envelope;
-  const additionalData = pq.utf8(["ergo-pq-keystore-v1", templateVersion, vaultNftHex, merkleRootHex, tierName, treeDepth, vaultErgoTreeHashHex].join(":"));
-  return async (changes) => {
+  const { templateVersion, vaultNftHex, merkleRootHex, tierName, treeDepth } = envelope;
+  return async (changes, options, hash = envelope.vaultErgoTreeHashHex) => {
+    const vault = [vaultNftHex, merkleRootHex, tierName, treeDepth];
+    const additionalData = pq.utf8(["ergo-pq-keystore-v1", ...(hash ? [templateVersion, ...vault, hash] : vault)].join(":"));
     const data = await subtle.encrypt({ name: "AES-GCM", iv: pq.fromHex(envelope.cipher.ivHex), additionalData }, key, pq.utf8(JSON.stringify({ ...content, ...changes })));
-    return sdk.decryptKeystoreV1({ ...envelope, cipher: { ...envelope.cipher, ciphertextHex: pq.toHex(new Uint8Array(data)) } }, passphrase);
+    return sdk.decryptKeystoreV1({ ...envelope, vaultErgoTreeHashHex: hash, cipher: { ...envelope.cipher, ciphertextHex: pq.toHex(new Uint8Array(data)) } }, passphrase, options);
   };
 };
 const holding = await sealer(ks);
@@ -330,7 +331,7 @@ await rejects(/^Error: Invalid treeDepth \((0|17)\) inside decrypted keystore\.$
 await rejects(/^Error: Invalid nextLeafIndex \(17\) exceeds maxLeaves \(16\) inside decrypted keystore\.$/, [{ nextLeafIndex: 17 }], holding);
 await rejects(/^Error: Keystore integrity check failed: derived XMSS Merkle root does not match envelope!$/,
   [{ treeDepth: 1, nextLeafIndex: 0 }, ...["masterSeedHex", "vaultNftHex", "merkleRootHex"].map((name) => ({ [name]: altered(opened[name]) }))], holding);
-await rejects(/^Error: Keystore integrity check failed: vaultErgoTreeHex hash does not match envelope!$/, [{ vaultErgoTreeHex: altered(opened.vaultErgoTreeHex) }], holding);
+await rejects(/^Error: Keystore integrity check failed: vaultErgoTreeHex hash does not match envelope!$/, [{ vaultErgoTreeHex: altered(opened.vaultErgoTreeHex) }, { vaultErgoTreeHex: undefined }], holding);
 const stubKeystore = { templateId: "STUB_HASH_L5_D4", vaultErgoTreeHex: undefined };
 const holdingStub = await sealer(await encrypt(stubKeystore));
 const { verifierAstHex, verifierHashHex, stubErgoTreeHex } = template;
@@ -340,12 +341,64 @@ await rejects(/^Error: Stub-Tree keystore integrity check failed: missing verifi
 await rejects(/^Error: Stub-Tree keystore integrity check failed: verifierAstHex hash does not match stub ErgoTree!$/, [{ verifierAstHex: altered(template.verifierAstHex) }], holdingStub);
 // so no keystore is made which could not be opened, or which holds the script of another vault
 const stubScript = { templateId: undefined, vaultErgoTreeHex: stubErgoTreeHex.toUpperCase() };
-assert.deepEqual(await sdk.decryptKeystoreV1(await encrypt({ ...stubScript, verifierAstHex: ` ${verifierAstHex.toUpperCase()} ` }), passphrase), { ...openedStub, templateId: "HASH_L5_D4" });
+assert.deepEqual(await sdk.decryptKeystoreV1(await encrypt({ ...stubScript, verifierAstHex: ` ${verifierAstHex.toUpperCase()} ` }), passphrase), openedStub);
 await rejects(/requires params\.verifierAstHex matching the pinned/, [stubScript, { ...stubScript, verifierAstHex: "other" }], encrypt);
 await rejects(/^Error: Stub verifierAstHex hash mismatch/, [{ ...stubKeystore, verifierAstHex: altered(verifierAstHex) }], encrypt);
-const otherVault = sdk.deriveStubVault("STUB_HASH_L5_D4", "0f".repeat(32));
-await rejects(/^Error: vaultErgoTreeHex is not the script of a vault with this NFT\.$/, [{ vaultErgoTreeHex: sdk.patchTemplateErgoTree("HASH_L5_D4", "0f".repeat(32)) },
-  { vaultErgoTreeHex: otherVault.stubErgoTreeHex, verifierAstHex: otherVault.verifierAstHex }], encrypt);
+const scriptOf = (id, nftHex = params.vaultNftHex) => sdk.patchTemplateErgoTree(id, nftHex);
+const stubOf = (verifierHex) => ({ vaultErgoTreeHex: stubErgoTreeHex.replace(verifierHashHex, pq.toHex(pq.blake2b256(pq.fromHex(verifierHex)))), verifierAstHex: verifierHex });
+const oldScript = sdk.HISTORICAL_TEMPLATES.HASH_L1_D4_V1_BLOCK670037.ergoTreeHex.replace(sdk.SENTINEL_NFT_HEX, params.vaultNftHex);
+const depositScript = sdk.patchDepositBoxTemplate(params.vaultNftHex, "0e".repeat(32), "0f".repeat(32));
+const otherScripts = [{ vaultErgoTreeHex: scriptOf("HASH_L5_D4", "0f".repeat(32)) }, stubOf(verifierAstHex.replace(params.vaultNftHex, "0f".repeat(32))), // another NFT
+  stubOf(scriptOf("HASH_L5_D4")), // a script with its header is not a verifier
+  { vaultErgoTreeHex: "0a020101" }]; // no template, and without the NFT
+for (const script of otherScripts) await rejects(/^Error: vaultErgoTreeHex is not the script of a hash vault of tier L5-256, depth 4 and this NFT\.$/, [{ ...script, templateId: undefined }], encrypt);
+await rejects(/^Error: vaultErgoTreeHex is not a valid script: its size is not the length of its bytes\.$/, [{ vaultErgoTreeHex: `0801${params.vaultNftHex}` }], encrypt);
+// the template, tier and depth are the ones of the script, also if they are not stated
+for (const id of ["HASH_L5_D6", "STUB_HASH_L5_D6", "HASH_L1_D4", "HYBRID_L1_D4", "HYBRID_L5_D4", "STUB_HASH_L5_D4"]) {
+  const { tierName, treeDepth, kind } = sdk.VAULT_TEMPLATES[id];
+  const script = kind === "stub-hash" ? stubOf(sdk.deriveStubVault(id, params.vaultNftHex).verifierAstHex) : { vaultErgoTreeHex: scriptOf(id) };
+  if (treeDepth === 4) { // a key tree of depth 6 takes four times as long
+    const { templateId, vaultErgoTreeHex } = await sdk.decryptKeystoreV1(await encrypt({ ...script, templateId: undefined, tierName, treeDepth }), passphrase);
+    assert.deepEqual([templateId, vaultErgoTreeHex], [id, script.vaultErgoTreeHex]);
+  }
+  await rejects(new RegExp(`^Error: The given vaultErgoTreeHex or verifierAstHex is of ${id}, not of HASH_L5_D4\\.$`), [script], encrypt);
+  if (tierName !== "L5-256" || treeDepth !== 4) {
+    await rejects(new RegExp(`^Error: Keystore templateId \\(${id}: ${tierName}/d${treeDepth}\\) does not match payload \\(L5-256/d4\\)\\.$`), [{ ...script, templateId: undefined, tierName: undefined, treeDepth: undefined }], encrypt);
+  }
+}
+assert.deepEqual(await sdk.decryptKeystoreV1(await encrypt({ templateId: undefined, vaultErgoTreeHex: undefined, verifierAstHex }), passphrase), openedStub); // the verifier alone
+assert.equal((await encrypt({ templateId: undefined, verifierAstHex })).templateId, "HASH_L5_D4"); // a verifier which the script does not use
+await rejects(/^Error: Unsupported keystore templateId: (DEPOSIT_BOX_L5|HASH_L1_D4_V1_BLOCK670037)$/, [depositScript, oldScript].map((vaultErgoTreeHex) => ({ vaultErgoTreeHex, templateId: undefined })), encrypt);
+const ownScript = scriptOf("HASH_L5_D4").replace(/..$/, (end) => (end === "00" ? "01" : "00")); // not one of the templates
+assert.notEqual(ownScript, scriptOf("HASH_L5_D4"));
+assert.equal((await sdk.decryptKeystoreV1(await encrypt({ vaultErgoTreeHex: ownScript }), passphrase)).vaultErgoTreeHex, ownScript);
+// a keystore of an earlier version could hold any script, and the default template
+const openWith = ({ templateId, vaultErgoTreeHex, verifierAstHex }, options, open = holding) =>
+  open({ templateId, vaultErgoTreeHex, verifierAstHex }, options, pq.toHex(pq.blake2b256(pq.fromHex(vaultErgoTreeHex))));
+const wrongScript = /^Error: Keystore integrity check failed: vaultErgoTreeHex is not the script of a vault with this tier, depth and NFT!$/;
+for (const script of [...otherScripts, { vaultErgoTreeHex: scriptOf("HASH_L5_D6") }, { vaultErgoTreeHex: scriptOf("HASH_L1_D4") }, { vaultErgoTreeHex: depositScript }, { vaultErgoTreeHex: oldScript }]) {
+  await rejects(wrongScript, [undefined], (options) => openWith(script, options));
+}
+await rejects(wrongScript, [{}, { allowUncheckedScript: false }], (options) => openWith({ vaultErgoTreeHex: depositScript }, options));
+assert.equal((await openWith({ vaultErgoTreeHex: depositScript }, { allowUncheckedScript: true })).masterSeedHex, params.masterSeedHex);
+assert.equal((await holding({ vaultErgoTreeHex: undefined }, { allowUncheckedScript: true })).masterSeedHex, params.masterSeedHex);
+await rejects(wrongScript, [""], (hash) => holding({ vaultErgoTreeHex: depositScript }, {}, hash)); // also without a hash of the script
+// a keystore made with the first published version (commit a1f8995): it holds neither the script nor its hash, and names the cipher otherwise
+const firstKeystore = {
+  format: "ergo-pq-keystore-v1", templateId: "HYBRID_L1_D4", tierName: "L1-128", treeDepth: 4, vaultNftHex: "2a".repeat(32), merkleRootHex: "96b029d8009d4d6affa53f3f004d5411",
+  kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 200000, saltHex: "9c0b0377c984a8fc09cf6e6bc818eed8" },
+  cipher: { name: "AES-256-GCM", ivHex: "66ae139734dc612c35144ab9", ciphertextHex: "91e94d66b27387156f9a58e6f4f13096efb37ded96cd1177e752f5c041ccd051f137403aa3492874ed88826f78dc7ed9545ef4c89898fffa726fdc5e566c34974dd3717acb0d9e63065a1301a6849691543e44695cf705c14d50e10dd908b3f11a7469509e4ae727c628ab3039b372bc651aa703a2a3e791e9b1875d599bd8ac373019d963c185a77de93b247c873dcaeab4179fde384b0c1d658c010a2a33cda262bf432de9740cdff511c2c0c33cb96dbe2d66e0ebd0441c22458e95f5b8a4e84511d99adfdb81f683981921ba8f47e16e844a4a343e8b406f678b3de6efc107acadc328e08930ee54d5c37a64856d9cd1e8892f5d7d09f25fafa88616be08edeac025854a3d1d694ff793b553bb1c190b06f4cb340df2faaa07d234ecbc1625b7cb55b3ded87abdcc7300979830d7051b74b817369113" }
+};
+assert.deepEqual(await sdk.decryptKeystoreV1(firstKeystore, passphrase), {
+  masterSeedHex: "11".repeat(32), vaultNftHex: "2a".repeat(32), tierName: "L1-128", treeDepth: 4, merkleRootHex: firstKeystore.merkleRootHex, nextLeafIndex: 3, templateId: "HYBRID_L1_D4"
+});
+await rejects(/^Error: allowUncheckedScript must be a boolean$/, ["true", 1], (allowUncheckedScript) => sdk.decryptKeystoreV1(ks, passphrase, { allowUncheckedScript }));
+await rejects(/^Error: vaultErgoTreeHex is not a valid script/, [{ vaultErgoTreeHex: `0801${params.vaultNftHex}` }], (script) => openWith(script));
+for (const [id, script] of [["HYBRID_L5_D4", { vaultErgoTreeHex: scriptOf("HYBRID_L5_D4") }], ["STUB_HASH_L5_D4", { ...stubOf(verifierAstHex), verifierAstHex: verifierAstHex.toUpperCase() }], ["HASH_L5_D4", { vaultErgoTreeHex: ownScript }]]) {
+  assert.equal((await openWith({ ...script, templateId: "HASH_L5_D4" })).templateId, id);
+}
+const smallKeystore = await encrypt({ templateId: undefined, vaultErgoTreeHex: undefined, tierName: "L1-128" });
+assert.equal((await openWith({ vaultErgoTreeHex: oldScript, templateId: "HASH_L1_D4" }, {}, await sealer(smallKeystore))).templateId, "HASH_L1_D4");
 for (const badNet of ["devnet", "regtest", "invalid"]) {
   assert.throws(() => sdk.encodeP2SAddress("00", badNet), /Unsupported Ergo network/);
   assert.throws(() => kit.encodeP2S("00", badNet), /Unsupported Ergo network/);
@@ -406,6 +459,12 @@ try {
   // even if leaf 0's individual reservation file is cleared.
   fs.unlinkSync(path.join(dir, leaf0Files[0]));
   assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 0, height: params.height + 2 }), /STOP-on-rollback/);
+  // The same for leaf 1, just below the mark: the transaction it signed may still be unconfirmed.
+  const [leaf1File] = fs.readdirSync(dir).filter((name) => name.startsWith("xmss-") && !name.startsWith("xmss-hwm-")).map((name) => path.join(dir, name));
+  const leaf1Text = fs.readFileSync(leaf1File);
+  fs.unlinkSync(leaf1File);
+  assert.throws(() => sdk.buildAndSignHashVaultTx({ ...params, leafIndex: 1, extraTokens, height: params.height + 2 }), /STOP-on-rollback: leafIndex 1 is below durable high-water mark 2/);
+  fs.writeFileSync(leaf1File, leaf1Text);
   // Corrupted/unreadable HWM file MUST also fail closed without signing or overwriting the HWM file.
   const hwmFiles = fs.readdirSync(dir).filter((name) => name.startsWith("xmss-hwm-"));
   assert.equal(hwmFiles.length, 1);
@@ -725,6 +784,7 @@ try {
     for (const build of [partial, closing, escape, rotating]) refuse(build, { sendAmount: amount }, notAnAmount);
     refuse(merging, { depositInputs: [{ ...customDeposit, value: amount }] }, notAnAmount);
     for (const name of ["inputValue", "feeAmount", "topUpAmount"]) assert.throws(() => sdk.buildSoloRentRefreshTx({ ...refresh, [name]: amount }), notAnAmount);
+    for (const build of everyBuilder) refuse(build, { extraTokens: [{ tokenId: "0d".repeat(32), amount }] }, notAnAmount);
   }
   for (const amount of ["2000000", 2000000n]) assert.equal(accept(partial, { sendAmount: amount })[1].value, 2000000);
 
@@ -847,7 +907,7 @@ try {
   assert.equal(await inBrowser(closeAt(1)), JSON.stringify(closed.tx));
   assert.deepEqual(browserHwm(), [leafCount]);
   assert.equal(await inBrowser(closeAt(1)), JSON.stringify(closed.tx));
-  await assert.rejects(inBrowser({ ...params, leafIndex: 2 }), /STOP-on-rollback/);
+  for (const request of [{ ...params, leafIndex: 2 }, closeAt(leafCount - 1)]) await assert.rejects(inBrowser(request), /STOP-on-rollback/);
   const [hwmKey] = [...records.keys()].filter((key) => key.startsWith("xmss-hwm-"));
   for (const badHwm of ["16", 1.5, -1, null]) {
     records.set(hwmKey, badHwm);

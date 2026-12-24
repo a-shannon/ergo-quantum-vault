@@ -39,7 +39,7 @@ node scripts/evaluate-all.mjs --quick
 # 1. Run all 180 Scala tests across 28 suites (Layer 0, ZeroForkPqShortcuts, DirectValueWotsOracle, Wave 4 + Wave 5 zero-fork, Layer 1 FSM & P6, Turnstile, SHRINCS, Rule B, Lean)
 sbt test
 
-# 2. Verify Rule B vectors, descriptor import (689 negative cases), 9/9 classical Ergo derivation vectors, Scheme 101 recovery & 10-addr HD demo
+# 2. Verify Rule B vectors, descriptor import (691 negative cases), 9/9 classical Ergo derivation vectors, Scheme 101 recovery & 10-addr HD demo
 mkdir -p target
 sbt --error "run export-rule-b-vectors" > target/rule-b-live.json
 node scripts/verify-rule-b-vectors.mjs docs/rule-b-test-vectors.json target/rule-b-live.json

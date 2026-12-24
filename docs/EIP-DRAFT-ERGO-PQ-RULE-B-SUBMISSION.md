@@ -302,7 +302,7 @@ All reference artifacts are open source in [`a-shannon/ergo-quantum-vault`](http
 - **Zero-Dependency ESM + TypeScript Library (Rule B + Full Section 7 Import Verifier & Scheme 101 Recovery Helpers):** `scripts/ergo-pq-rule-b.mjs`, `scripts/ergo-pq-rule-b.d.ts`, and `scripts/ergo-pq-rule-b.d.mts`
 - **Zero-Dependency Pure-JS `SLH-DSA-SHA2-128s` Wallet Signer & Tx Builder SDK:** `scripts/ergo-pq-slhdsa-wallet.mjs`, `scripts/ergo-pq-slhdsa-wallet.d.ts`, `scripts/ergo-pq-slhdsa-wallet.d.mts`, and `scripts/verify-slhdsa-wallet-sdk.mjs`
 - **Browser Pure-JS HD Engine & CLI Demo:** `docs/ergo-pq-rule-b-hd.js` and `scripts/demo-rule-b-hd-slhdsa.mjs`
-- **SDK Verification Test Suites:** `scripts/test-rule-b-sdk.mjs` (`689` automated negative checks across Schemes `1, 2, 3, 100, 101`, `9/9` classical Ergo derivation vectors, `10/10` browser HD parity, and Scheme `101` public recovery-card / chain-recovery helpers) and `scripts/verify-rule-b-vectors.mjs`
+- **SDK Verification Test Suites:** `scripts/test-rule-b-sdk.mjs` (`691` automated negative checks across Schemes `1, 2, 3, 100, 101`, `9/9` classical Ergo derivation vectors, `10/10` browser HD parity, and Scheme `101` public recovery-card / chain-recovery helpers) and `scripts/verify-rule-b-vectors.mjs`
 - **Machine-Readable Vector Packs:** `docs/rule-b-test-vectors.json` and `docs/slhdsa-spend-vectors-v1.json`
 
 ---

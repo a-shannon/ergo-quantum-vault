@@ -1,7 +1,7 @@
 # Maintainer Decision Guide: Ergo Post-Quantum Migration, Decisions P1 to P6
 
 **Audience:** Ergo core maintainers and reviewers (`ergo`, `sigmastate-interpreter`, `sigma-rust`)
-**Date:** 2026-12-20
+**Date:** 2026-12-20 (revised 2026-12-28)
 **Status:** Unaudited pre-production reference research. No consensus change is active on mainnet or testnet. No upstream PR for `0xBA`, `0xBB` or Layer 1 has been opened ahead of these decisions.
 **Reference pins:** unmodified `ergo-6.0.8.jar` (`ergo@c1a69f65`, `sigma-state 6.0.7`, mainnet epoch `#1,934,336`; recheck on `ergo-6.0.9.jar` of 2026-12-28: `docs/EVIDENCE-LOG.md`, Section 0); upstream `sigma-rust@e8689340`; local Layer 2 prototypes `sigmastate-interpreter@40212134` and `sigma-rust@13233575` (read-only deep audit, 2026-12-18); reference repository `a-shannon/ergo-quantum-vault` Waves 1-5 baseline `8abce8cdf10d` (`8abce8cdf10df52f8a4b43f1589aae29ff8853c1`; consolidated squash of PR `#16` at `d90159aa3555` plus Windows CRLF test fix `8abce8cdf10d`; `5,000` block cost fix live; fresh clone passes `node scripts/evaluate-all.mjs --quick` `6/6`; `180/180` Scala tests / `28` suites; 2026-12-20 update adds P6 Option C3 Lane 2 gate/test parity, classical P-521/`decaf448` boundary, and wallet/HSM/relay release-gate clarifications); Lean `4.24.0` (`194` named theorems + `8` projections = `202` audited entries on `main`, standard axioms only; Wave 6 adds `48`, see the Section 4 addendum).
 
@@ -23,7 +23,7 @@ Six decisions unblock the roadmap. One costs nothing at consensus level and can 
 **Six-line reply (paste and edit):**
 
 ```text
-P1: Approve. Rule B "ergo-pq/v1" + Zero-Copy SHRINCS + W_v2-C, Leaf 1 SLH-DSA mandatory (Mode J3 per P5).
+P1: Approve. Rule B "ergo-pq/v1", Scheme 2 stub default; Zero-Copy SHRINCS / W_v2-C optional once assigned a scheme ID, Leaf 1 SLH-DSA mandatory (Mode J3 per P5).
 P2: Approve. ergo#2251 as v4-only var(126) soft fork; PR #2438's version-gated widening only in a scheduled hard fork.
 P3: Approve. Option C 0xBA+0xBB, 128s, cumulative #1002, default off via consensus-visible activation, 50,008 JIT, FIPS 205 fallback kept.
 P4: Approve. Rev 5 registry at 46 writes/blk planning, joint with or after L2; Lane 3 off; pathTag=2 admitted.
@@ -57,7 +57,7 @@ An earlier decision card asked six questions under a different numbering: card P
 
 ### 2.1 The Decision Question
 
-Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fork Wave 5 track (Zero-Copy SHRINCS, `W_v2-C` consolidation; Mode J3 privacy governed by P5) as the default wallet migration path, with the FIPS 205 SLH-DSA Leaf 1 fallback mandatory?
+Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) with the stateless Scheme `2` stub as the default wallet migration path, and endorse the zero-fork Wave 5 track (Zero-Copy SHRINCS, `W_v2-C` consolidation; Mode J3 privacy governed by P5) as an opt-in once it has an EIP-0055 scheme ID, with the FIPS 205 SLH-DSA Leaf 1 fallback mandatory?
 
 ### 2.2 Recommended Choice
 
@@ -89,7 +89,7 @@ Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fo
 
 | Alternative | Exact Failure Mode |
 | :--- | :--- |
-| Stateless-only Layer 0 Pure SLH-DSA as the default | `70` tx/blk, `14.9%` of P2PK; Zero-Copy P2MR carries `5.2x` more (`367 / 70`) |
+| Stateless-only Layer 0 Pure SLH-DSA, without the Wave 5 track | `70` tx/blk, `14.9%` of P2PK; Zero-Copy P2MR carries `5.2x` more (`367 / 70`) |
 | Inline one-shot vault without Leaf 1 on ordinary firmware | Theorem 5: power loss between the consumed-bit commit and signature delivery burns the only leaf; funds are unrecoverable |
 | Stateful multi-device signing without a single synchronized authority | Two unsynchronized authorities collide at leaf `0` immediately (one-time key reuse); one serialized authority showed `0` double allocations over `128` concurrent pairs |
 | Mode J1 for privacy | Quadratic hashing; `k_max = 58`; `k = 64` costs `1,166,288`, above the `1M` `application.conf` cost limit |
@@ -111,11 +111,11 @@ Should Ergo standardize EIP-0055 Rule B (`"ergo-pq/v1"`) and endorse the zero-fo
 | :--- | :---: | :---: | :---: |
 
 1. Advance EIP-0055 Rule B (`eips#112`) to merge with `"ergo-pq/v1"` (stateless Scheme `2` `64 B` stub as the seed-recoverable default) and allocate an EIP-0055 scheme ID for Wave 5 stateful fast-leaf vaults before wallet rollout.
-2. Commission the external audit: FIPS 205 to ErgoScript mapping (Leaf 1 Variant C), Zero-Copy `WOTS+C`, `W_Kshot-C` counter discipline, `W_v2-C`, Mode J3 liveness (if endorsed under P5), Split-R\* and crash atomicity.
+2. Commission the external audit: FIPS 205 to ErgoScript mapping (Scheme `2` stub and Leaf 1 Variant C), Zero-Copy `WOTS+C`, `W_Kshot-C` counter discipline, `W_v2-C`, Mode J3 liveness (if endorsed under P5), Split-R\* and crash atomicity.
 3. Run the physical Ledger Bolos smoke test: `os_derive_bip32_with_seed_no_throw(HDW_ED25519_SLIP10, "ergo-pq/v1", 429'/...)`.
 4. Publish the wallet operational rules: supply the `var(7) = d10100` (`0e03d10100`) filler only when an input script contains an unused `DeserializeContext(7)` branch (J3 inputs carry only `var(0)`); never chain unconfirmed non-Schnorr `tx.id`s (and note Hybrid Mode 0 remains `M1`-malleable if `classicalPk` is compromised); enforce the rent floor above; keep `W_v2` Mode 10 salt `s_C` strictly inside the signing boundary with fresh-root rollover after any spend; deliver multi-method signatures atomically (preserving Mode 0 PQ-before-classical order); persist `(leafIdx, spendDigest, R_dev, ctr)` atomically on inline one-shot firmware and fail over to Leaf 1 on two-leaf wrappers whenever restore or snapshot state is ambiguous (`Split-R*` assumes an honest signer against an untrusted host).
 5. Replay the Wave 5 contracts live on testnet (today they are offline-only), optionally followed by a small mainnet micro-PoC.
-6. Release production custody in wallets once the external audit (Step 2), hardware smoke test (Step 3), and live testnet replay (Step 5) close.
+6. Release production custody in wallets once the external audit (Step 2), hardware smoke test (Step 3), and live testnet replay (Step 5) close. Wave 5 vaults also need their EIP-0055 scheme ID (Step 1).
 
 ---
 
@@ -214,7 +214,7 @@ Should Ergo adopt Option C, `0xBA` `verifySlhDsaSha2_128s` plus expression-only 
 
 - **Reversibility:** one-way soft fork. Cost constants lock at activation; a later increase is soft-fork safe, a later decrease is not. That asymmetry is why slow-hardware calibration precedes the cost lock.
 - **Blast radius:** new v4 outputs only. Legacy scripts are untouched.
-- **If deferred:** the default zero-fork stateless PQ fallback stays Leaf 1 (`9,499 B`, `81,070` median block cost units, `89` to `90` tx/blk; alongside Layer 0 Pure at `70` tx/blk or the staged Wave 6 unrolled path at `100` to `101` tx/blk), and `M1` malleability persists for every non-Schnorr spend.
+- **If deferred:** the default zero-fork stateless path stays the Layer 0 Pure Scheme `2` stub (`9,724 B`, `103,482` median block cost units, `70` tx/blk; the Leaf 1 fallback of the optional Wave 5 track reaches `89` to `90` tx/blk at `9,499 B` and `81,070` median block cost units, and the staged Wave 6 unrolled path `100` to `101` tx/blk), and `M1` malleability persists for every non-Schnorr spend.
 
 ### 4.6 Sign-Off Box and Day-1 Execution Sequence
 
@@ -390,7 +390,7 @@ Order constraints: P6 precedes the P4 freeze. P2 ships inside the P3 activation.
 
 | Step | Track | Action | Depends On | Output |
 | :---: | :--- | :--- | :--- | :--- |
-| 1 | P1 | Advance EIP-0055 Rule B (`eips#112`) | Sign-off | Merged derivation standard |
+| 1 | P1 | Advance EIP-0055 Rule B (`eips#112`); allocate an EIP-0055 scheme ID for Wave 5 stateful fast-leaf vaults | Sign-off | Merged derivation standard and scheme ID |
 | 2 | P1, P5 | Commission and close external audit of zero-fork contracts and Mode J3 (if endorsed under P5) | Sign-off | Completed audit report |
 | 3 | P1 | Ledger Bolos `"ergo-pq/v1"` smoke test; live testnet replay of Wave 5 (optional small mainnet micro-PoC) | Step 1 | Hardware and live-network evidence |
 | 4 | P3, P2 | Close the prototype audit blockers, then upstream draft PRs: `sigmastate-interpreter` (`40212134`, default off, consensus-visible activation) and `sigma-rust` (`13233575`, cost limit enforced, version-gated `u64`) | Sign-off | Public upstream PRs |
@@ -400,7 +400,7 @@ Order constraints: P6 precedes the P4 freeze. P2 ships inside the P3 activation.
 | 8 | P2, P3, P4 | Multi-node DevNet: cumulative `#1002` (`0xBA`, `0xBB`) plus the P2 `var(126)` context-extension rule, `145,091`-entry `reg01` | Steps 5, 7 | Integration evidence |
 | 9 | All consensus | External consensus audit | Step 8 | Audit report |
 | 10 | All consensus | Release, soft-fork vote (`32,768` blocks at `> 90%`), activation (`32,768` blocks) | Step 9 | Activated Layers 1 and 2 |
-| 11 | P1 | Production custody release in wallets | Steps 2 and 3 close | Mainnet PQ wallets |
+| 11 | P1 | Production custody release in wallets | Steps 2 and 3 close; for Wave 5 vaults also the scheme ID of Step 1 | Mainnet PQ wallets |
 
 **Reproduce the headline numbers locally (fresh clone of `a-shannon/ergo-quantum-vault` `main`; Waves 1-5 baseline `8abce8cdf10d` + 2026-12-20 parity update):** `node scripts/evaluate-all.mjs --quick` (`6/6`, about `40` to `70` s, prints a pasteable `REPLICATION_LINE`), `sbt test` (`180` tests across `28` suites), and `sbt benchSlhDsa` (Layer 2 `0xBA` hardware calibration).
 
@@ -410,7 +410,7 @@ Order constraints: P6 precedes the P4 freeze. P2 ships inside the P3 activation.
 
 | ID | Decision | Approve | Approve with Modification | Defer |
 | :---: | :--- | :---: | :---: | :---: |
-| P1 | Rule B `"ergo-pq/v1"` + Zero-Copy SHRINCS + `W_v2-C`, Leaf 1 mandatory (Mode J3 per P5) | `[ ]` | `[ ]` ______ | `[ ]` |
+| P1 | Rule B `"ergo-pq/v1"` (Scheme `2` stub default) + optional Zero-Copy SHRINCS / `W_v2-C` once assigned a scheme ID, Leaf 1 mandatory (Mode J3 per P5) | `[ ]` | `[ ]` ______ | `[ ]` |
 | P2 | `ergo#2251` as v4-only `var(126)` soft fork | `[ ]` | `[ ]` ______ | `[ ]` |
 | P3 | Option C `0xBA` + `0xBB`, 128s, default off via consensus-visible activation, `50,008` JIT | `[ ]` | `[ ]` ______ | `[ ]` |
 | P4 | Rev 5 dormant registry at `46` writes/blk, joint with or after Layer 2 | `[ ]` | `[ ]` ______ | `[ ]` |

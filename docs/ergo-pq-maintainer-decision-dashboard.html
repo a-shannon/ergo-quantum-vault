@@ -1204,21 +1204,21 @@ table.data-table tr.row-highlight td {
           <span class="preset-name">Recommended Balanced Path</span>
           <span class="badge badge-rec">Recommended</span>
         </div>
-        <div class="preset-desc">Exact P1-P6 recommended defaults: EIP-0055 Rule B + consolidated Wave 5 SHRINCS (138 B 2-leaf P2MR, Leaf 1 SLH-DSA), v4-only var(126) soft fork, Option C 0xBA+0xBB, Rev 5 dormant registry (46/blk), decoupled L3 + Mode J3, Option C3 governance (&lt;= 48.98% duty, Lane 2 Permanent-only).</div>
+        <div class="preset-desc">Exact P1-P6 recommended defaults: EIP-0055 Rule B (Scheme 2 stub default) + optional Wave 5 SHRINCS once assigned a scheme ID (138 B 2-leaf P2MR, Leaf 1 SLH-DSA), v4-only var(126) soft fork, Option C 0xBA+0xBB, Rev 5 dormant registry (46/blk), decoupled L3 + Mode J3, Option C3 governance (&lt;= 48.98% duty, Lane 2 Permanent-only).</div>
       </button>
       <button type="button" class="preset-btn" data-preset="zerofork">
         <div class="preset-btn-top">
           <span class="preset-name">Zero-Fork Only (Deploy Today on v6.0.8)</span>
           <span class="badge badge-zero">Zero Fork</span>
         </div>
-        <div class="preset-desc">Zero consensus changes: Layer 0 EIP-0055 Scheme 2 Pure SLH-DSA (64 B stub) + Wave 5 138 B 2-leaf P2MR Zero-Copy SHRINCS (367 W_1shot-C / 350 W_Kshot-C / 89-90 Leaf 1 FIPS 205), W_v2-C consolidation, Mode J3 privacy, and &lt;= 857 B rent packing.</div>
+        <div class="preset-desc">Zero consensus changes: Layer 0 EIP-0055 Scheme 2 Pure SLH-DSA (64 B stub default) + optional Wave 5 138 B 2-leaf P2MR Zero-Copy SHRINCS once assigned a scheme ID (367 W_1shot-C / 350 W_Kshot-C / 89-90 Leaf 1 FIPS 205), W_v2-C consolidation, Mode J3 privacy, and &lt;= 857 B rent packing.</div>
       </button>
       <button type="button" class="preset-btn" data-preset="fullhardening">
         <div class="preset-btn-top">
           <span class="preset-name">Full Protocol Hardening (v6.0.8 + Soft-Fork v7.0 + Dormant-Coin Governance)</span>
           <span class="badge badge-soft">Soft Fork Bundle</span>
         </div>
-        <div class="preset-desc">Layers 0-2 and Mode J3 selected without a hard fork (native Layer 3 0xB9 remains decoupled): Wave 5/6 zero-fork custody + Option C 0xBA+0xBB + companion 0xBC SigHashNoExt, v4-only var(126) rent fix, Rev 5 dormant registry, and Option C3 bounded-lease governance.</div>
+        <div class="preset-desc">Layers 0-2 and Mode J3 selected without a hard fork (native Layer 3 0xB9 remains decoupled): Scheme 2 stub default + optional Wave 5/6 zero-fork custody once assigned scheme IDs + Option C 0xBA+0xBB + companion 0xBC SigHashNoExt, v4-only var(126) rent fix, Rev 5 dormant registry, and Option C3 bounded-lease governance.</div>
       </button>
     </div>
   </section>
@@ -1251,7 +1251,7 @@ table.data-table tr.row-highlight td {
         </div>
         <div id="impact-banner" class="impact-banner"></div>
         <div class="fork-note">
-          <strong>Fork-Direction Discipline:</strong> <code>v4</code>-only <code>var(126)</code> restricts acceptance (soft fork), whereas 64-bit widening of rule <code>119</code> (<code>mayBeDisabled = false</code>) relaxes acceptance across <code>45,209 / 200,000</code> comparisons (hard fork). For <code>0xBA</code>/<code>0xBB</code>, enabling evaluation widens acceptance where older settings reject the opcode (hard fork against <code>false</code> nodes) and narrows acceptance where cumulative <code>#1002</code> already accepts it unchecked (soft fork); <code>v0..v3</code> <code>#1021</code> rejection must run before <code>#1002</code> lookup.
+          <strong>Fork-Direction Discipline:</strong> <code>v4</code>-only <code>var(126)</code> restricts acceptance (soft fork), whereas 64-bit widening of rule <code>119</code> (<code>mayBeDisabled = false</code>) relaxes acceptance across <code>45,209 / 200,000</code> comparisons (hard fork). For <code>0xBA</code>/<code>0xBB</code>, enabling evaluation widens acceptance where older settings reject the opcode (hard fork against <code>false</code> nodes) and narrows acceptance where cumulative <code>#1002</code> already accepts it unchecked (soft fork); the <code>v0..v3</code> rejection (<code>#1021</code> in the local prototypes) must run before the <code>#1002</code> lookup.
         </div>
         <div class="timeline-row" id="timeline-row"></div>
       </section>
@@ -1336,7 +1336,7 @@ table.data-table tr.row-highlight td {
     },
     zerofork: {
       label: "Zero-Fork Only (v6.0.8 Today)",
-      P1: "w6",
+      P1: "w5",
       P2: "pack",
       P3: "defer",
       P4: "defer",
@@ -1359,27 +1359,27 @@ table.data-table tr.row-highlight td {
       id: "P1",
       title: "Zero-Fork Wallet Standard (EIP-0055 Rule B + Wave 5; Wave 6 Addendum)",
       crosswalk: "Earlier card: new standalone zero-fork track (no consensus dependency)",
-      question: "Standardize EIP-0055 Rule B (\"ergo-pq/v1\") and endorse the consolidated Wave 5 zero-fork track (Zero-Copy W_1shot-C, W_Kshot-C, W_v2-C) with mandatory stateless SLH-DSA fallback (Leaf 1 on 2-leaf wrappers; Leaf 2 on optional staged Wave 6 3-leaf wrappers) and Mode J3 privacy governed by P5?",
+      question: "Standardize EIP-0055 Rule B (\"ergo-pq/v1\") with the stateless Scheme 2 stub as the default wallet migration path, and endorse the consolidated Wave 5 zero-fork track (Zero-Copy W_1shot-C, W_Kshot-C, W_v2-C) as an opt-in once it has an EIP-0055 scheme ID, with mandatory stateless SLH-DSA fallback (Leaf 1 on 2-leaf wrappers; Leaf 2 on optional staged Wave 6 3-leaf wrappers) and Mode J3 privacy governed by P5?",
       recommendedId: "w5",
-      recWhy: "Deploys immediately on unmodified ergo-6.0.8.jar (0 consensus changes). Consolidated Wave 5 Zero-Copy W_1shot-C reaches 367 tx/blk (391 at 0 res) on 138 B 2-leaf P2MR (78.1% of 470 P2PK; 399 inline; 350 W_Kshot-C h=10), cuts fast-reject DoS cost 45.6% (3,355 -> 1,824), and pairs with mandatory stateless Leaf 1 FIPS 205 fallback (89-90 tx/blk), W_v2-C consolidation (2,520-2,808 UTXOs/blk vs 2,360 classical at 500k reserve; 3,000 vs 2,520 at 0 res), Mode J3 privacy (governed by P5), and Split-R* (< 4 KB RAM, 321 device hashes, < 2^-24 fail). Isolated staged Wave 6 addendum (selectable option) adds a 135 B 3-leaf P2MR (178 B box: Leaf 0 W_1shot-C 367/392, Leaf 1 FORS+C-MultiDev-4x 316/316 q <= 5, Leaf 2 Unrolled FIPS 205 100-101/107) plus PQ-Singleton-C DeFi (310 B AMM). Explicit trade-offs: Rule B SLIP-0010 hardened derivation excludes classical account xpub watch-only derivation (use authenticated descriptors), fast leaves are stateful while the SLH-DSA recovery leaf stays stateless, and group-based Sigma protocols (ProveDHTuple) stay separate. Intermediate classical curves (P-521 / decaf448) are rejected for ERG custody: neither is post-quantum (Shor breaks both; Roetteler 2017 formulas give ~2.0x qubits / ~8.9x Toffoli for P-521 vs secp256k1), adding one requires a soft fork and a second migration on 93.02% exposed ERG, shipping HSMs expose ECDSA rather than Schnorr-style Sigma proofs, and RFC 9591 specifies no FROST suite for either curve (evaluate separately for classical group protocols only; see Turnstile Appendix B).",
-      riskIfDeferred: "Nothing breaks at consensus, but the proactive migration window (top 9,922 whale addresses = 96.69% of exposed P2PK migrate in 7.07-33.10 h at 10% block share) goes unused (including across any 65,536-block / ~91.0 expected d soft-fork wait when consensus upgrades are selected), and wallets risk incompatible ad hoc derivations. Production custody waits for external audit closure, the physical hardware smoke test and live testnet replay.",
+      recWhy: "Needs no consensus change: the contracts run on unmodified ergo-6.0.8.jar. The 64 B Scheme 2 stub (70 tx/blk, 75 at 0 res) is the seed-recoverable default today; Wave 5 is an opt-in once it has an EIP-0055 scheme ID. Consolidated Wave 5 Zero-Copy W_1shot-C reaches 367 tx/blk (391 at 0 res) on 138 B 2-leaf P2MR (78.1% of 470 P2PK; 399 inline; 350 W_Kshot-C h=10), cuts fast-reject DoS cost 45.6% (3,355 -> 1,824), and pairs with mandatory stateless Leaf 1 FIPS 205 fallback (89-90 tx/blk), W_v2-C consolidation (2,520-2,808 UTXOs/blk vs 2,360 classical at 500k reserve; 3,000 vs 2,520 at 0 res), Mode J3 privacy (governed by P5), and Split-R* (< 4 KB RAM, 321 device hashes, < 2^-24 fail). Isolated staged Wave 6 addendum (selectable option) adds a 135 B 3-leaf P2MR (178 B box: Leaf 0 W_1shot-C 367/392, Leaf 1 FORS+C-MultiDev-4x 316/316 q <= 5, Leaf 2 Unrolled FIPS 205 100-101/107) plus PQ-Singleton-C DeFi (310 B AMM). Explicit trade-offs: Rule B SLIP-0010 hardened derivation excludes classical account xpub watch-only derivation (use authenticated descriptors), fast leaves are stateful while the SLH-DSA recovery leaf stays stateless, and group-based Sigma protocols (ProveDHTuple) stay separate. Intermediate classical curves (P-521 / decaf448) are rejected for ERG custody: neither is post-quantum (Shor breaks both; Roetteler 2017 formulas give ~2.0x qubits / ~8.9x Toffoli for P-521 vs secp256k1), adding one requires a soft fork and a second migration on 93.02% exposed ERG, shipping HSMs expose ECDSA rather than Schnorr-style Sigma proofs, and RFC 9591 specifies no FROST suite for either curve (evaluate separately for classical group protocols only; see Turnstile Appendix B).",
+      riskIfDeferred: "Nothing breaks at consensus, but the proactive migration window (top 9,922 whale addresses = 96.69% of exposed P2PK migrate in 7.07-33.10 h at 10% block share) goes unused (including across any 65,536-block / ~91.0 expected d soft-fork wait when consensus upgrades are selected), and wallets risk incompatible ad hoc derivations. Production custody waits for external audit closure, the physical hardware smoke test, EIP-0055 scheme assignment for stateful fast-leaf vaults, and live testnet replay.",
       evidence: "Waves 1-5 baseline 8abce8cdf10d (+ 2026-12-20 parity update) + staged Wave 6 addendum | ergo-6.0.8.jar (245/245 Wave 6, 112/112 NIST ACVP c719d09b) | sigma-rust@e8689340 (278/278 W2/4/5 + 118/118 W6 parity) | Lean 4.24.0 (202 baseline + 48 Wave 6) | Kit 03 & Kit 04",
       options: [
         {
           id: "w5",
-          shortLabel: "Approve Rule B + Consolidated Wave 5 (138 B 2-Leaf P2MR, W_v2-C; Leaf 1 SLH-DSA Mandatory; Mode J3 per P5)",
+          shortLabel: "Approve Rule B (Scheme 2 Stub Default) + Optional Wave 5 Once Assigned a Scheme ID (138 B 2-Leaf P2MR, W_v2-C; Leaf 1 SLH-DSA Mandatory; Mode J3 per P5)",
           forkClass: "zero",
           reversible: true,
           recommended: true,
-          summary: "Matches Guide P1 recommendation: EIP-0055 Rule B (\"ergo-pq/v1\", Scheme 2 SLH-DSA-SHA2-128s) + 138 B 2-leaf P2MR (181 B box: Leaf 0 Zero-Copy W_1shot-C 367/391 tx/blk + mandatory stateless Leaf 1 SLH-DSA 89-90 tx/blk) + W_v2-C; Mode J3 privacy governed by P5. Defers staged Wave 6 FORS+C, Unrolled FIPS 205, and PQ-Singleton-C DeFi; var(7)=d10100 filler only on scripts with unused DeserializeContext(7)."
+          summary: "Matches Guide P1 recommendation: EIP-0055 Rule B (\"ergo-pq/v1\", 64 B stateless Scheme 2 SLH-DSA-SHA2-128s stub as the default today) + optional 138 B 2-leaf P2MR once it has an EIP-0055 scheme ID (181 B box: Leaf 0 Zero-Copy W_1shot-C 367/391 tx/blk + mandatory stateless Leaf 1 SLH-DSA 89-90 tx/blk) + W_v2-C; Mode J3 privacy governed by P5. Defers staged Wave 6 FORS+C, Unrolled FIPS 205, and PQ-Singleton-C DeFi; var(7)=d10100 filler only on scripts with unused DeserializeContext(7)."
         },
         {
           id: "w6",
-          shortLabel: "Approve Rule B + Wave 5 + Staged Wave 6 Addendum (135 B 3-Leaf SHRINCS-v2 + PQ-Singleton-C; Leaf 2 SLH-DSA Mandatory; Mode J3 per P5)",
+          shortLabel: "Approve Rule B (Scheme 2 Stub Default) + Optional Wave 5 + Staged Wave 6 Addendum Once Assigned Scheme IDs (135 B 3-Leaf SHRINCS-v2 + PQ-Singleton-C; Leaf 2 SLH-DSA Mandatory; Mode J3 per P5)",
           forkClass: "zero",
           reversible: true,
           recommended: false,
-          summary: "Opt-in staged Wave 6 addendum on top of Wave 5: 135 B 3-leaf P2MR (178 B box: Leaf 0 W_1shot-C 367/392, Leaf 1 FORS+C-MultiDev-4x 316/316 q <= 5, mandatory stateless Leaf 2 Unrolled FIPS 205 100-101/107) + W_v2-C + PQ-Singleton-C DeFi (310 B AMM); Mode J3 privacy governed by P5. var(7)=d10100 filler only on scripts with unused DeserializeContext(7)."
+          summary: "Opt-in staged Wave 6 addendum on top of the Wave 5 option (same Scheme 2 stub default today; the fast leaves need EIP-0055 scheme IDs): 135 B 3-leaf P2MR (178 B box: Leaf 0 W_1shot-C 367/392, Leaf 1 FORS+C-MultiDev-4x 316/316 q <= 5, mandatory stateless Leaf 2 Unrolled FIPS 205 100-101/107) + W_v2-C + PQ-Singleton-C DeFi (310 B AMM); Mode J3 privacy governed by P5. var(7)=d10100 filler only on scripts with unused DeserializeContext(7)."
         },
         {
           id: "pure_l0",
@@ -1450,7 +1450,7 @@ table.data-table tr.row-highlight td {
       question: "Adopt Option C (0xBA verifySlhDsaSha2_128s + expression-only 0xBB ProveSlhDsa(pk)) at SLH-DSA-SHA2-128s, cumulative #1002 soft fork, default false via consensus-visible signal, 50,008 JIT (5,000 block cost)?",
       recommendedId: "opt_c",
       recWhy: "Theorem 2 proves fallback-size invariance: shrinking the 8,106 B FIPS 205 fallback to ~3,004 B buys zero tx/blk up to 31.69%-34.38% fallback share, so waiting for an unstandardized compact scheme adds delay without gain. 0xBA reaches ~156 tx/blk solo (wire-size-bound, 40.34% of 8M cost), 63 tx/blk (2,520 UTXOs/blk) on 277 B 40-in batch (-96.95% wire vs single-witness), and an arithmetic upper bound of 1,492 adversarial evals/blk pending execution measurements (cost-bound at 50,008 JIT = 5,000 block cost standalone). Expression-only 0xBB (~157 tx/blk solo, 9,419 B 40-in batch = -326 B vs canonical 0xBA, spec-modeled ~64 tx/blk = 2,560 UTXOs/blk at ~114,000 cost) is specified to close all 3 M1 tx.id malleability vectors + junk proofBytes under FIPS 205 context \"ergo-prove-slhdsa-v1\" while avoiding the 12/12 SigmaProp data-constant MatchError: -69 chain split.",
-      riskIfDeferred: "Stateless PQ custody stays on zero-fork FIPS 205 (100-101/107 tx/blk Wave 6; 89-90 Wave 4), M1 context-extension tx.id malleability persists for every non-Schnorr spend, single-witness inputs hit the 12-input relay wall under 98,304 B, and Layer 1 lacks a compact 37 B/104 B token destination. IMPORTANT: 0xBB is specification-only today; audit blockers C1, C2, I1-I9 and Pi 4 / non-SHA-NI hardware calibration must close before PRs and cost lock.",
+      riskIfDeferred: "Stateless PQ custody stays on zero-fork FIPS 205 (70/75 tx/blk with the default Scheme 2 stub; 89-90/95-96 Wave 4 Leaf 1; 100-101/107 Wave 6), M1 context-extension tx.id malleability persists for every non-Schnorr spend, single-witness inputs hit the 12-input relay wall under 98,304 B, and Layer 1 lacks a compact 37 B/104 B token destination. IMPORTANT: 0xBB is specification-only today; audit blockers C1, C2, I1-I9 and Pi 4 / non-SHA-NI hardware calibration must close before PRs and cost lock.",
       evidence: "Prototypes sigmastate@40212134 & sigma-rust@13233575 (11,130 diff cases 0 discrepancies, 56/56 ACVP) | ergo-6.0.8.jar (28/28 M1, 118/118 0xBB carriage / 12/12 MatchError: -69) | Lean Theorem 2 | Kit 01 & Kit 06",
       options: [
         {
@@ -1483,7 +1483,7 @@ table.data-table tr.row-highlight td {
           forkClass: "none",
           reversible: true,
           recommended: false,
-          summary: "No Layer 2 soft fork now. Relies on whichever zero-fork custody track is selected in P1 (consolidated Wave 5 W_1shot-C 367/391 + Leaf 1 FIPS 205 89-90/95-96 + W_v2-C, opt-in staged Wave 6, or Layer 0 Pure 70/75; if P1 is also deferred, no zero-fork PQ custody standard is active). Leaves M1 malleability and Layer 1 token-destination gap open."
+          summary: "No Layer 2 soft fork now. Relies on whichever zero-fork custody track is selected in P1 (Scheme 2 64 B stub default 70/75 + optional Wave 5 W_1shot-C 367/391 + Leaf 1 FIPS 205 89-90/95-96 + W_v2-C once assigned a scheme ID, opt-in staged Wave 6, or stateless-only Layer 0 Pure 70/75; if P1 is also deferred, no zero-fork PQ custody standard is active). Leaves M1 malleability and Layer 1 token-destination gap open."
         }
       ]
     },
@@ -1609,7 +1609,7 @@ table.data-table tr.row-highlight td {
     { name: "Classical 1-in/2-out P2PK (baseline)", layer: "Baseline", wire: "253 B", cost: "13,406", tx500: 470, tx0: "501", bound: "Block cost (real CandGen; not naive 559/596)", barCls: "bar-navy" },
     { name: "Zero-Copy W_1shot-C (inline P2S)", layer: "L0 / W5", wire: "729 B", cost: "16,237", tx500: 399, tx0: "425", bound: "Block cost (atomic firmware only; no Leaf 1)", barCls: "" },
     { name: "PQ-Singleton-C AMM Swap (agg. 412 indep. PQ pools)", layer: "L0 / W6", wire: "814 B", cost: "17,799", tx500: 368, tx0: "393", bound: "Block cost (+5.38%/+5.35% vs classical 385/411 over 430 pools/profile; 2,162 pools across 7 profiles)", barCls: "" },
-    { name: "Zero-Copy W_1shot-C (138 B 2-Leaf P2MR, P1 Default)", layer: "L0 / W5", wire: "1,304 B", cost: "17,856", tx500: 367, tx0: "391", bound: "Block cost (78.1% of P2PK; 181 B box; mandatory Leaf 1 SLH-DSA)", barCls: "", hl: true },
+    { name: "Zero-Copy W_1shot-C (138 B 2-Leaf P2MR, P1 Opt-In)", layer: "L0 / W5", wire: "1,304 B", cost: "17,856", tx500: 367, tx0: "391", bound: "Block cost (78.1% of P2PK; 181 B box; mandatory Leaf 1 SLH-DSA)", barCls: "", hl: true },
     { name: "3-Leaf 135 B P2MR Leaf 0 (W_1shot-C, W6 Addendum)", layer: "L0 / W6", wire: "1,305 B", cost: "17,842", tx500: 367, tx0: "392", bound: "Block cost (78.1% of P2PK; 178 B box; 1-time rule)", barCls: "" },
     { name: "Zero-Copy W_Kshot-C (h = 10, 1,024 spends)", layer: "L0 / W5", wire: "1,674 B", cost: "18,823", tx500: 350, tx0: "374", bound: "Block cost (74.5% of P2PK; stateful counter)", barCls: "" },
     { name: "3-Leaf 135 B P2MR Leaf 1 (FORS+C-MultiDev-4x, W6)", layer: "L0 / W6", wire: "3,984 B", cost: "20,355", tx500: 316, tx0: "316", bound: "Block size (1,270,181 B; q <= 5 unsync multi-dev)", barCls: "" },
@@ -1617,15 +1617,16 @@ table.data-table tr.row-highlight td {
     { name: "Native Layer 2 0xBA 104 B Solo (projected)", layer: "L2 (SF)", wire: "~8,106 B", cost: "18,036", tx500: 156, tx0: "156", bound: "Wire size (40.34% of 8M cost; 1,492 adv. calls/blk arith. upper bound pending execution)", barCls: "bar-amber", hl: true },
     { name: "Zero-Copy Unrolled FIPS 205 (3-Leaf L2, W6 Addendum)", layer: "L0 / W6", wire: "11,137 B", cost: "71,993**", tx500: 100, tx0: "107", bound: "Block cost (100 bySize / 101 byExec; 112/112 ACVP)", barCls: "" },
     { name: "Zero-Copy Unrolled FIPS 205 (2-Leaf 138 B P2MR, W6)", layer: "L0 / W6", wire: "11,102 B", cost: "71,402*", tx500: 100, tx0: "107", bound: "Block cost (-11.80% vs Wave 4 80,955; 112/112 ACVP)", barCls: "" },
-    { name: "Wave 4 Leaf 1 SLH-DSA Fallback (138 B P2MR, P1 Default)", layer: "L0 / W4", wire: "9,499 B", cost: "80,955*", tx500: 89, tx0: "95-96", bound: "Block cost (89 bySize / 90 byExec; mandatory P1 Leaf 1)", barCls: "", hl: true },
-    { name: "Layer 0 Pure SLH-DSA (frozen Mode 0)", layer: "L0", wire: "9,724 B", cost: "103,482", tx500: 70, tx0: "75", bound: "Block cost (14.9% of P2PK; 73 byExec)", barCls: "bar-crimson" },
+    { name: "Wave 4 Leaf 1 SLH-DSA Fallback (138 B P2MR, P1 Opt-In)", layer: "L0 / W4", wire: "9,499 B", cost: "80,955*", tx500: 89, tx0: "95-96", bound: "Block cost (89 bySize / 90 byExec; mandatory P1 Leaf 1)", barCls: "", hl: true },
+    { name: "Layer 0 Pure SLH-DSA (64 B Scheme 2 Stub, P1 Default; frozen Mode 0)", layer: "L0", wire: "9,724 B", cost: "103,482", tx500: 70, tx0: "75", bound: "Block cost (14.9% of P2PK; 73 byExec)", barCls: "bar-crimson" },
     { name: "Layer 2 40-in Batch (74 B 0xBB, spec-modeled)", layer: "L2 (SF)", wire: "9,419 B", cost: "~114,000", tx500: 64, tx0: "68", bound: "Cost-bound: 2,560 UTXOs/blk (2,720 at 0 res; -326 B wire vs 0xBA & closes M1)", barCls: "bar-amber" },
     { name: "Layer 2 40-in Batch (277 B 0xBA, modeled canon. fee)", layer: "L2 (SF)", wire: "9,745 B", cost: "114,598", tx500: 63, tx0: "68", bound: "Cost-bound: 2,520 UTXOs/blk (2,720 at 0 res; 9,643 B placeholder fee)", barCls: "bar-amber" }
   ];
 
   var BOX_RULER_ROWS = [
+    { name: "64 B Scheme 2 Stub Resting Box (P1 Default)", bytes: 107, ec: "0 B", note: "108 B post-2^21; 751 B below 2.5M cliff", cls: "" },
     { name: "3-Leaf 135 B P2MR SHRINCS-v2 Box (W6 Addendum)", bytes: 178, ec: "0 B", note: "-3 B vs 2-leaf P2MR (181 B); 680 B below 2.5M cliff", cls: "" },
-    { name: "2-Leaf 138 B P2MR Resting Box (P1 Default)", bytes: 181, ec: "0 B", note: "Consolidated Wave 5 default (Leaf 0 W_1shot-C + Leaf 1 SLH-DSA); 677 B below 2.5M cliff", cls: "" },
+    { name: "2-Leaf 138 B P2MR Resting Box (P1 Opt-In)", bytes: 181, ec: "0 B", note: "Consolidated Wave 5 (Leaf 0 W_1shot-C + Leaf 1 SLH-DSA); 677 B below 2.5M cliff", cls: "" },
     { name: "PQ-Singleton-C Oracle Pool (151 B router)", bytes: 297, ec: "0 B", note: "561 B below 2.5M cliff; 1,420 B below 1.25M cliff", cls: "" },
     { name: "PQ-Singleton-C DAO Treasury (151 B router)", bytes: 298, ec: "0 B", note: "560 B below 2.5M cliff; 1,419 B below 1.25M cliff", cls: "" },
     { name: "PQ-Singleton-C AMM Pool (151 B router)", bytes: 310, ec: "0 B", note: "44.4% smaller than hardened classical 1-of-1 (558 B); 2-cycle floor 1.5526 ERG < 2.00 ERG", cls: "" },
@@ -1765,7 +1766,7 @@ table.data-table tr.row-highlight td {
         impactDesc = "No consensus rule, block version, validation-setting, or script deployment is triggered. P2 applies <= 857 B pre-2^21 / <= 858 B post-2^21 durable-box packing strictly as a builder policy on released v6.0.8 consensus (no P1 wallet standard or Mode J3 script selected).";
       } else {
         var zeroScriptDesc = state.P1 !== "defer"
-          ? "Selected script mechanisms execute inside ErgoTree v3 on released v6.0.8 consensus (pending external audit, physical hardware smoke test and live testnet replay before production custody)"
+          ? "Selected script mechanisms execute inside ErgoTree v3 on released v6.0.8 consensus (pending external audit, physical hardware smoke test" + (state.P1 === "pure_l0" ? " and" : ", EIP-0055 scheme assignment for stateful fast-leaf vaults, and") + " live testnet replay before production custody)"
           : "Selected Mode J3 script executes inside ErgoTree v3 on released v6.0.8 consensus (pending standalone external audit of Mode J3 before wallet exposure)";
         var zeroPackDesc = hasZeroPack
           ? "; P2 enforces <= 857 B pre-2^21 / <= 858 B post-2^21 durable-box packing as a builder policy"
@@ -1776,7 +1777,7 @@ table.data-table tr.row-highlight td {
       var has0xBB = state.P3 === "opt_c" || state.P3 === "opt_c_bc";
       var sfRules = [];
       if (has0xBB) sfRules.push("0xBB expression-only");
-      if (state.P3 !== "defer" || (state.P5 === "couple" && !p5MissingCarrier)) sfRules.push("v0..v3 #1021 before #1002");
+      if (state.P3 !== "defer" || (state.P5 === "couple" && !p5MissingCarrier)) sfRules.push("v0..v3 rejection before #1002");
       sfRules.push("consensus-visible gating");
       impactTitle = p4NeedsL2Resolution
         ? "SOFT FORK (Blocked on P3/P4 Sequencing Mismatch: P4 Requires Joint-or-After Layer 2)"
@@ -1817,7 +1818,7 @@ table.data-table tr.row-highlight td {
     } else if (overallFork === "zero") {
       var zeroTimelineGates = [];
       if (state.P1 !== "defer") {
-        zeroTimelineGates.push("external contract audit, hardware smoke test, live testnet replay & wallet rollout");
+        zeroTimelineGates.push("external contract audit, hardware smoke test, " + (state.P1 === "pure_l0" ? "" : "EIP-0055 scheme assignment for stateful fast-leaf vaults, ") + "live testnet replay & wallet rollout");
       } else if (state.P5 === "decouple") {
         zeroTimelineGates.push("standalone external Mode J3 audit & wallet integration");
       }
@@ -1881,16 +1882,16 @@ table.data-table tr.row-highlight td {
 
     // KPIs
     var kpiVault = {
-      label: "Resting Vault Box (Wave 5)",
-      val: "181 B (138 B P2MR)",
-      sub: "2-leaf P2MR stub (0 B EC at rest; Leaf 0 W_1shot-C + mandatory Leaf 1 SLH-DSA). Wave 6 3-leaf (178 B) & PQ-Singleton-C deferred.",
+      label: "Resting Box (P1 Default | Wave 5)",
+      val: "107 B | 181 B",
+      sub: "Default today: 64 B Scheme 2 stub (107 B box, 108 B post-2^21). Opt-in once it has a scheme ID: 138 B 2-leaf P2MR (181 B box; Leaf 0 W_1shot-C + mandatory Leaf 1 SLH-DSA). Both 0 B EC at rest. Wave 6 3-leaf (178 B) & PQ-Singleton-C deferred.",
       cls: "kpi-good"
     };
     if (state.P1 === "w6") {
       kpiVault = {
-        label: "Resting Vault & DeFi Box (W6)",
-        val: "178 B / 310 B",
-        sub: "135 B 3-leaf P2MR (Leaf 0 W_1shot-C, Leaf 1 FORS+C, Leaf 2 SLH-DSA); PQ-Singleton-C 310 B AMM / 297 B Oracle / 298 B DAO (<= 384 B cap).",
+        label: "Resting Box (P1 Default | Wave 6)",
+        val: "107 B | 178 B",
+        sub: "Default today: 64 B Scheme 2 stub (107 B box, 108 B post-2^21). Opt-in once it has a scheme ID: 135 B 3-leaf P2MR (178 B box; Leaf 0 W_1shot-C, Leaf 1 FORS+C, mandatory Leaf 2 SLH-DSA). Both 0 B EC at rest. PQ-Singleton-C DeFi boxes: 310 B AMM / 297 B Oracle / 298 B DAO (<= 384 B cap).",
         cls: "kpi-good"
       };
     } else if (state.P1 === "pure_l0") {
@@ -1910,16 +1911,16 @@ table.data-table tr.row-highlight td {
     }
 
     var kpiFast = {
-      label: "Fast Custody (Wave 5)",
-      val: "367 tx/blk (78.1%)",
-      sub: "Zero-Copy W_1shot-C P2MR (399 inline; 350 W_Kshot-C h=10). Staged Wave 6 FORS+C (316) deferred.",
+      label: "L0 Custody (P1 Default | Wave 5)",
+      val: "70 | 367 tx/blk",
+      sub: "Default today: Scheme 2 stub, 70/75 tx/blk (14.9% of 470 P2PK). Opt-in once it has a scheme ID: Zero-Copy W_1shot-C P2MR, 367/391 (78.1%; 399 inline; 350 W_Kshot-C h=10). Staged Wave 6 FORS+C (316) deferred.",
       cls: "kpi-good"
     };
     if (state.P1 === "w6") {
       kpiFast = {
-        label: "Fast Custody & Multi-Dev (W6)",
-        val: "367/392 | 316/316",
-        sub: "W_1shot-C (367 500k / 392 0-res) + Leaf 1 FORS+C-MultiDev-4x (316/316, q <= 5) + PQ AMM 368/393 tx/blk.",
+        label: "L0 Custody (P1 Default | Wave 6)",
+        val: "70 | 367 tx/blk",
+        sub: "Default today: Scheme 2 stub, 70/75 tx/blk (14.9% of 470 P2PK). Opt-in once it has a scheme ID: 135 B 3-leaf P2MR with Leaf 0 Zero-Copy W_1shot-C, 367/392, and Leaf 1 FORS+C-MultiDev-4x, 316/316 (q <= 5). PQ AMM 368/393 tx/blk.",
         cls: "kpi-good"
       };
     } else if (state.P1 === "pure_l0") {
@@ -1938,11 +1939,11 @@ table.data-table tr.row-highlight td {
       };
     }
 
-    var l0slhShort = state.P1 === "w6" ? "100-101/107" : (state.P1 === "w5" ? "89-90/95-96" : (state.P1 === "pure_l0" ? "70/75" : "Deferred"));
+    var l0slhShort = state.P1 === "defer" ? "Deferred" : "70/75";
     var l0slhNote = state.P1 === "w6"
-      ? "L0 W6 Leaf 2 Unrolled 100 bySize / 101 byExec (107 0-res; 112/112 ACVP)."
+      ? "L0 Scheme 2 stub (default today) 70 tx/blk (75 0-res); optional W6 Leaf 2 Unrolled 100 bySize / 101 byExec (107 0-res; 112/112 ACVP)."
       : (state.P1 === "w5"
-        ? "L0 W5 Leaf 1 FIPS 205 fallback 89-90 tx/blk (95-96 0-res)."
+        ? "L0 Scheme 2 stub (default today) 70 tx/blk (75 0-res); optional W5 Leaf 1 FIPS 205 fallback 89-90 (95-96 0-res)."
         : (state.P1 === "pure_l0" ? "L0 Pure SLH-DSA frozen template 70 tx/blk (75 0-res)." : "Zero-fork L0 standard deferred."));
     var kpiStateless = {};
     if (state.P3 === "opt_c" || state.P3 === "opt_c_bc") {
@@ -1971,7 +1972,7 @@ table.data-table tr.row-highlight td {
         label: "Stateless FIPS 205 (L0 Only)",
         val: l0slhShort + " tx/blk",
         sub: "Zero-fork only (L2 deferred). " + l0slhNote,
-        cls: state.P1 === "w6" ? "" : "kpi-warn"
+        cls: "kpi-warn"
       };
     }
 
@@ -1982,21 +1983,21 @@ table.data-table tr.row-highlight td {
       kpiBatch = {
         label: "Batch Sweep & Mode J3",
         val: "63-64 tx (2,520-2,560)",
-        sub: "L2 40-in batch: 0xBA 63/68 tx (2,520/2,720 UTXOs) & spec-modeled 0xBB 64/68 tx (2,560/2,720 UTXOs)" + (hasWv2 ? " + W_v2-C 2,520-3,000 UTXOs/blk. " : ". ") + j3Text,
+        sub: "L2 40-in batch: 0xBA 63/68 tx (2,520/2,720 UTXOs) & spec-modeled 0xBB 64/68 tx (2,560/2,720 UTXOs)" + (hasWv2 ? " + optional W_v2-C 2,520-3,000 UTXOs/blk. " : ". ") + j3Text,
         cls: (state.P5 === "decouple") ? "kpi-good" : "kpi-warn"
       };
     } else if (state.P3 === "ba_only") {
       kpiBatch = {
         label: "Batch Sweep & Mode J3",
         val: "63 tx (2,520 UTXO)",
-        sub: "L2 0xBA 40-in batch 63/68 tx/blk (2,520/2,720 UTXOs)" + (hasWv2 ? " + W_v2-C 2,520-3,000 UTXOs/blk. " : ". ") + j3Text,
+        sub: "L2 0xBA 40-in batch 63/68 tx/blk (2,520/2,720 UTXOs)" + (hasWv2 ? " + optional W_v2-C 2,520-3,000 UTXOs/blk. " : ". ") + j3Text,
         cls: (state.P5 === "decouple") ? "kpi-good" : "kpi-warn"
       };
     } else if (hasWv2) {
       kpiBatch = {
-        label: "Batch Sweep & Mode J3",
+        label: "Batch Sweep (Opt-In) & Mode J3",
         val: "2,520-2,808 UTXO",
-        sub: "Zero-fork W_v2-C 2,520-2,808 UTXOs/blk vs 2,360 classical at 500k reserve (3,000 vs 2,520 at 0 res). " + j3Text,
+        sub: "Default today: the Scheme 2 stub sweeps one address per SLH-DSA sig (Mode 0+2). Opt-in once it has a scheme ID: W_v2-C 2,520-2,808 UTXOs/blk vs 2,360 classical at 500k reserve (3,000 vs 2,520 at 0 res). " + j3Text,
         cls: (state.P5 === "decouple") ? "kpi-good" : "kpi-warn"
       };
     } else if (state.P1 === "pure_l0") {
@@ -2326,12 +2327,12 @@ table.data-table tr.row-highlight td {
     if (state.P1 !== "defer") {
       var j3AuditItem = state.P5 === "decouple" ? ", Mode J3" : "";
       var p1AuditScope = state.P1 === "w6"
-        ? "Wave 5 Leaf 1 FIPS 205 + W_Kshot-C, Wave 6 Leaf 2 Unrolled FIPS 205 + Leaf 1 FORS+C, Zero-Copy WOTS+C, W_v2-C" + j3AuditItem + ", PQ-Singleton-C, Split-R*"
+        ? "Scheme 2 Pure SLH-DSA stub, Wave 5 Leaf 1 FIPS 205 + W_Kshot-C, Wave 6 Leaf 2 Unrolled FIPS 205 + Leaf 1 FORS+C, Zero-Copy WOTS+C, W_v2-C" + j3AuditItem + ", PQ-Singleton-C, Split-R*"
         : (state.P1 === "w5"
-          ? "Leaf 1 FIPS 205, Zero-Copy WOTS+C, W_Kshot-C, W_v2-C" + j3AuditItem + ", Split-R*"
+          ? "Scheme 2 Pure SLH-DSA stub, Leaf 1 FIPS 205, Zero-Copy WOTS+C, W_Kshot-C, W_v2-C" + j3AuditItem + ", Split-R*"
           : "Layer 0 Pure FIPS 205 SLH-DSA-SHA2-128s" + j3AuditItem);
       var p1TestnetScope = state.P1 === "w6" ? "Wave 5/6 contracts" : (state.P1 === "w5" ? "Wave 5 contracts" : "Layer 0 Pure SLH-DSA contracts");
-      actions.push("Advance EIP-0055 Rule B (ergoplatform/eips#112) to merge with \"ergo-pq/v1\"; commission and close external zero-fork audit (" + p1AuditScope + ").");
+      actions.push("Advance EIP-0055 Rule B (ergoplatform/eips#112) to merge with \"ergo-pq/v1\" (stateless Scheme 2 64 B stub as the seed-recoverable default)" + (state.P1 === "pure_l0" ? "" : (state.P1 === "w6" ? " and allocate EIP-0055 scheme IDs for the Wave 5 and Wave 6 fast-leaf vaults before wallet rollout" : " and allocate an EIP-0055 scheme ID for Wave 5 stateful fast-leaf vaults before wallet rollout")) + "; commission and close external zero-fork audit (" + p1AuditScope + ").");
       actions.push("Run physical Ledger Bolos \"ergo-pq/v1\" smoke test and live testnet replay of " + p1TestnetScope + " (optional small mainnet micro-PoC; Kit 03) before any mainnet custody release.");
     }
     if (state.P2 === "var126") {

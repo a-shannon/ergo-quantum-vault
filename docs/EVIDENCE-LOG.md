@@ -6,6 +6,19 @@
 
 ---
 
+## 0. Recheck on Ergo Node `6.0.9` (2026-12-28)
+
+Node measurements in this repository were made on the official `ergo-6.0.8.jar` (`sigma-state 6.0.7`) unless a line says otherwise. Ergo node `6.0.9` (`sigma-state 6.0.10`) was released on 2026-12-28. The offline programs below were run again on the official `ergo-6.0.9.jar` (SHA-256 `bbc0ae76dcf0fee192cdf26daf437ba6c6f9eb1054fee657955c20beb2a4fbe6`). Their sources are unchanged, apart from the pinned hash of the node file.
+
+- **Offline contract programs:** all `2,120` logged checks pass. Of these, `1,221` are in the programs behind the `6.0.8` claims of [claims.json](claims.json), `51` in the `51 / 51` SLH-DSA gate of [SECURITY_AUDIT_PACK.md](../SECURITY_AUDIT_PACK.md), and `848` in other programs: first versions of the promoted contracts, the research spikes of Section 2.10 of the same file, and the Wave 6 programs. Every vault transaction has the same verdict, size and cost as on `6.0.8`.
+- **Node side of the Track B replay:** the compiled trees are byte-identical, and the `39` transactions have the same verdicts and costs.
+- **Carriage replays of the [Layer 1](DRAFT-EIP-LAYER1-DORMANT-BREAKGLASS.md) (Section 5) and [Layer 2](DRAFT-EIP-LAYER2-NATIVE-HASH-OPCODES.md) drafts:** all assertions pass.
+- **Public SLH-DSA replay ([scripts/slh-replay](../scripts/slh-replay/README.md)):** all seven transactions pass with the same sizes, program hashes and costs. The script accepts either node file.
+
+Everything that is not listed here remains a `6.0.8` result. This includes the block-capacity figures. It also includes the parity corpora of the Layer 2 prototypes; these prototypes must be rebased onto the current version and compared again. Source line references are those of tag `v6.0.8` unless the text names another tag.
+
+---
+
 ## 1. Live On-Chain Proof Ledger (Chronological Summary)
 
 ### 1.1 Live Ergo Mainnet & Testnet Stateless Hybrid `SLH-DSA-SHA2-128s` (`Scheme 101`, Block `#1,937,559`)

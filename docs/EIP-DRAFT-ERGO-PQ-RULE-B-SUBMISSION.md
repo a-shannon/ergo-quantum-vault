@@ -166,7 +166,7 @@ referenceWotsCommit(secret, pkSeed, prefix):
 
 #### 6.2 Frozen Layer 0 Scheme `2` (`ergo-slhdsa-pure-v1`) Address Template and Signed Digest Format
 
-Independent wallets deriving Layer 0 (`ErgoTree v3`) Scheme `2` receive addresses from `S` alone MUST construct the exact `1,660`-byte standalone verifier AST and `64`-byte stub ErgoTree below (verified byte-identical between `sigma-state 6.0.3` and unmodified `ergo-6.0.8.jar` / `sigma-state 6.0.7`):
+Independent wallets deriving Layer 0 (`ErgoTree v3`) Scheme `2` receive addresses from `S` alone MUST construct the exact `1,660`-byte standalone verifier AST and `64`-byte stub ErgoTree below (verified byte-identical between `sigma-state 6.0.3`, unmodified `ergo-6.0.8.jar` / `sigma-state 6.0.7`, and unmodified `ergo-6.0.9.jar` / `sigma-state 6.0.10`):
 
 1. **Base `1,660`-byte Mainnet Standalone Verifier AST Template (32-byte zeroed key slot at byte offsets `61..92`; 33-byte ASCII domain tag at byte offsets `554..586`, with the 7-byte network suffix `"mainnet"` / `"testnet"` at byte offsets `580..586`):**
    ```text

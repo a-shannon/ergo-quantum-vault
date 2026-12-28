@@ -15,9 +15,9 @@ else:
     project, jar, epoch, cache, work = map(lambda value: Path(value).resolve(), argv)
 spec = project / 'src/test/scala/ergo/quantum/StatelessSlhDsaVaultSpec.scala'
 
-def checked(path, expected):
+def checked(path, *expected):
     data = path.read_bytes()
-    if sha256(data).hexdigest() != expected:
+    if sha256(data).hexdigest() not in expected:
         raise ValueError(path)
     return data
 
@@ -110,7 +110,8 @@ if len(argv) >= 2 and argv[0] == '--check-export':
     print(f'SLH_REPLAY_EXPORT_CHECK=PASS (specSha256={SPEC_SHA256[:12]} lines={len(source.splitlines())})')
     sys.exit(0)
 
-checked(jar, 'e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346')
+checked(jar, 'e1269f3c9b1c75d29f1f1bded720101792db41118757016123de113668353346',  # ergo-6.0.8.jar
+        'bbc0ae76dcf0fee192cdf26daf437ba6c6f9eb1054fee657955c20beb2a4fbe6')  # ergo-6.0.9.jar
 params = checked(epoch, '4a8f43c26e8d2aade4b22ca3625032a8f1199ab7e92793d38b0970c486753a53')
 work.mkdir(exist_ok=False)
 (work / 'wire').mkdir()

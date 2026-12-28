@@ -197,7 +197,7 @@ The first difference is **364 vs 366** at `f = 117`.
 
 ## Follow one transaction across implementations
 
-The [optional offline run](../scripts/slh-replay/README.md) uses the transaction validation functions in Ergo 6.0.8. For `dual`, follow row 13 of `views.tsv` and `wire/dual.tx` in the generated work directory:
+The [optional offline run](../scripts/slh-replay/README.md) uses the transaction validation functions in Ergo 6.0.8 or 6.0.9. For `dual`, follow row 13 of `views.tsv` and `wire/dual.tx` in the generated work directory:
 
 1. The Scala exporter compares the wrapper reduction with evaluation of the decoded program. Both return a DLog obligation. The exporter writes the view with verdict code `3`.
 2. [WireCheck.lean](../scripts/slh-replay/WireCheck.lean) checks that the same view resolves to `.prove` for the supplied 33-byte point. It consumes the exported view, not the transaction bytes.

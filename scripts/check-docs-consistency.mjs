@@ -1398,7 +1398,7 @@ const wave5Anchors = [
     required: [
       "`5/5` parity tests, including the real-signed `2`-input `277 B` batch",
       "Scala `1`, `2`, `10` and `40`-input measurements (and a separate co-spend)",
-      "upstream draft PR `#2438` (`08dccb48`) predates v6.0.8's `StorageRentClaimBuilder`, so rebasing it onto current master / `v6.0.8` (`c1a69f65`) must also cover `StorageRentClaimBuilder.scala:141` and `CandidateGenerator.scala:719-732`",
+      "upstream draft PR `#2438` (`08dccb48`) predates v6.0.8's `StorageRentClaimBuilder`, so rebasing it onto `v6.0.8` (`c1a69f65`) or later must also cover `StorageRentClaimBuilder.scala:141` and `CandidateGenerator.scala:719-732` (`745-758` in `v6.0.9`)",
       "`sigma-rust` `storage_rent.rs:52-53` already uses ungated `u64`",
       "designed to close the `3` demonstrated `M1` `tx.id` vectors for spends adopting its proposed digest, context and canonical-proof rules",
       "(`M=40` needs the Zero-Copy anchor for `2,520`, plain `M=40` ties at `2,360`; `2,720-3,000` vs `2,520` at zero reserve)",

@@ -379,11 +379,11 @@
     },
     {
       "id": "wallet-eip19-qr-and-p2sh-guard",
-      "value": "EIP-19 QR framing (ergo-wallet-app@730ee70): 7 normal / 36 low-res QR pages for a 9,724 B Pure spend; never use 192-bit Pay2SHAddress (~2^64 BHT)",
+      "value": "EIP-19 QR framing (ergo-wallet-app@730ee70): 7 normal / 36 low-res QR pages for a 9,724 B Pure spend; never use 192-bit Pay2SHAddress (2^96 classical collision bound)",
       "anchorTokens": ["7 normal", "36 low-res", "9,724 B", "192-bit"],
       "tier": "modeled",
       "sourceArtifact": "scripts/ergo-pq-readiness-scorecard.mjs",
-      "externalEvidenceRef": "ergo-wallet-app@730ee70 EIP-19 QR framing calculation + 192-bit P2SH BHT guard",
+      "externalEvidenceRef": "ergo-wallet-app@730ee70 EIP-19 QR framing calculation + 192-bit P2SH collision guard",
       "checks": [
         { "file": "docs/WALLET-QUICKSTART-CHECKLIST.md", "substring": "`7` normal / `36` low-res" },
         { "file": "docs/WALLET-QUICKSTART-CHECKLIST.md", "substring": "9,724 B" },

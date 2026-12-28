@@ -814,7 +814,7 @@ function buildFindings(addr, p2s, inv) {
     add(
       "P2SH_192_BIT_COMMITMENT",
       "warning",
-      "The address commits to its script with a 192-bit hash. Generic quantum collision search (Brassard-Hoyer-Tapp) needs about 2^64 evaluations, and a Grover preimage search about 2^96. The collision bound matters when another party helped build the script. The script and any key in it are published on first spend."
+      "The address commits to its script with a 192-bit hash, which caps collision resistance at the 2^96 classical birthday bound. Generic quantum collision search (Brassard-Hoyer-Tapp) needs about 2^64 evaluations and about as much memory, and a Grover preimage search about 2^96. The collision bound matters when another party helped build the script. The script and any key in it are published on first spend."
     );
   } else if (p2s.kind === "layer0-stub64") {
     add(
@@ -945,7 +945,7 @@ function reportLines(sc) {
     row("Public key", c.publicKeyHex);
   } else if (c.type === "P2SH") {
     row("Type", "P2SH: 192-bit script commitment");
-    row("Quantum collision bound", "about 2^64 (Brassard-Hoyer-Tapp); Grover preimage about 2^96");
+    row("Collision bound", "2^96 classical (birthday); quantum about 2^64 (Brassard-Hoyer-Tapp) with about as much memory; Grover preimage about 2^96");
   } else {
     row("Type", `P2S: ${c.p2s.label} (${fmt(c.p2s.treeBytes)} B script)`);
     if (c.p2s.commitmentHex) row("Commitment", c.p2s.commitmentHex);

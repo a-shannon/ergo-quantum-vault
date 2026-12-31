@@ -1130,7 +1130,7 @@ async function main() {
   // 10. Scheme 101 dual-seed recovery helpers (public-only outputs, counted negatives)
   const forbiddenSecretKeys = new Set([
     "seed48", "seed48Hex", "skSeed", "skSeedHex", "skPrf", "skPrfHex", "bip39SeedHex",
-    "leafHex", "leafHexes", "leaf", "secretHex", "vaultSeedHex", "privateKeyHex", "scalarHex", "chainCodeHex",
+    "leafHex", "leafHexes", "leaf", "secretHex", "vaultSeedHex", "privateKeyHex", "scalarHex", "chainCode", "chainCodeHex",
   ]);
   function assertNoSecretFields(obj, label, secretHexValues = []) {
     const seen = new Set();
@@ -1440,6 +1440,7 @@ async function main() {
   for (const secretName of [
     "bip39SeedHex", "seed64", "seed64Hex", "coldSeed64", "coldSeed64Hex", "mnemonic", "passphrase", "leafHex", "leafHexes",
     "leaf", "secretHex", "vaultSeedHex", "seed48Hex", "skSeedHex", "skPrfHex", "privateKeyHex", "xprv", "masterSeedHex",
+    "chainCode", "chainCodeHex",
   ]) {
     for (const nestedParams of [
       { ...validHyb.schemeParams, [secretName]: "aa" },
@@ -1449,6 +1450,11 @@ async function main() {
       assert.equal(nestedSecretRes.ok, false, `descriptor must reject nested secret field ${secretName}`);
       assert.match(nestedSecretRes.reason, /secret or unsafe field/);
     }
+  }
+  for (const ccField of ["chainCode", "chainCodeHex", "CHAINCODE", "CHAINCODEHEX"]) {
+    const exp102Res = validateDescriptorSchemaV1({ ...s2Desc, schemeId: 102, schemeParams: { [ccField]: "00".repeat(32) } });
+    assert.equal(exp102Res.ok, false, `Scheme 102 descriptor must reject schemeParams.${ccField}`);
+    assert.match(exp102Res.reason, /secret or unsafe field/);
   }
   expectThrows(
     () => buildScheme101RecoveryCard({ ...descPre1627, mnemonic: set1.mnemonic }),

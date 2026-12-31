@@ -182,6 +182,8 @@ const FORBIDDEN_SECRET_KEYS_LOWER = new Set([
   "privatekeyhex",
   "xprv",
   "masterseedhex",
+  "chaincode",
+  "chaincodehex",
 ]);
 
 const PAY2SH_192_UNSEG_RE = /^0[0-9a-f](?:[0-9a-f]{2}){0,2}ea02d193b4cbe4e3([0-9a-f]{2})0e040004300e18[0-9a-f]{48}d408\1$/;

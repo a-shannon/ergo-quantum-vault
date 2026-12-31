@@ -98,6 +98,8 @@ function assertNoSecretFields(obj, label) {
     "leaf",
     "secretHex",
     "vaultSeedHex",
+    "chainCode",
+    "chainCodeHex",
   ]);
   const seen = new Set();
   function walk(x, pathStr) {

@@ -27,6 +27,11 @@ import scala.util.Try
   *       Automatically builds, signs via EncryptedXmssKeystore (pure WOTS+, 0 B Schnorr),
   *       verifies on Sigma v6, and exports a ready-to-broadcast Ergo Node REST JSON transaction
   *       sweeping 100% of ERG & native tokens straight into a pure hash-only Single-Device Hash Vault shelter!
+  *
+  * Operational constraint (RFC 10033): NEVER run a watchtower on a copy of a stateful XMSS keystore
+  * while another wallet or signer can also sign with that tree. The watchtower must be the sole active
+  * writer for its keystore and must verify an external freshness journal kept outside the keystore
+  * directory (`journalDir`).
   */
 object EscapeWatchtower {
 
@@ -116,6 +121,7 @@ object EscapeWatchtower {
       currentHeight: Int,
       authorizedPendingDigestsHex: Set[String],
       keystorePath: java.nio.file.Path,
+      journalDir: java.nio.file.Path,
       passphrase: Array[Char],
       config: TrustedVault,
       storageRentRefreshAge: Int = QuantumVaultContracts.DefaultStorageRentAge
@@ -256,16 +262,25 @@ object EscapeWatchtower {
         val sidecarJson =
           s"""{"vaultBoxIdHex":"$boxIdHex","leafIndex":$leafIndex,"shelterRootHex":"${desc.merkleRootHex.toLowerCase(java.util.Locale.ROOT)}","feeNanoErg":${config.feeNanoErg},"creationHeight":$rescueCreationHeight,"outputsDigestHex":"$digHex"}"""
         val (bundle, updatedKeystore) =
-          EncryptedXmssKeystore.signAndPersistWithReuseGuard(keystorePath, passphrase, leafIndex, dig, env => {
-            require(env.vaultNftIdHex.equalsIgnoreCase(config.nftHex) && env.merkleRootHex.equalsIgnoreCase(config.rootHex) && env.signerSlot == 0,
-              "Rescue keystore identity mismatch")
-            // Persist retry sidecar atomically under the keystore lock before the leaf reservation is committed.
-            if (!java.nio.file.Files.exists(sidecarPath)) {
-              // Open the ledger first: a wrong passphrase or an unavailable leaf must not leave a sidecar.
-              EncryptedXmssKeystore.requireLeafAvailable(EncryptedXmssKeystore.signedLeaves(env, passphrase), leafIndex, digHex)
-              EncryptedXmssKeystore.writeAtomic(sidecarPath, sidecarJson)
-            } else require(expectedOutputsDigestOpt.isDefined, "Rescue retry sidecar appeared concurrently; retry")
-          }, retireRemaining = true).get
+          EncryptedXmssKeystore.signAndPersistWithReuseGuard(
+            keystorePath,
+            journalDir,
+            passphrase,
+            leafIndex,
+            dig,
+            checkIdentity = env => {
+              require(env.vaultNftIdHex.equalsIgnoreCase(config.nftHex) && env.merkleRootHex.equalsIgnoreCase(config.rootHex) && env.signerSlot == 0,
+                "Rescue keystore identity mismatch")
+            },
+            beforePersist = _ => {
+              // Persist retry sidecar atomically under locks ONLY after identity, passphrase,
+              // external freshness journal, and leaf availability have all been verified.
+              if (!java.nio.file.Files.exists(sidecarPath)) {
+                EncryptedXmssKeystore.writeAtomic(sidecarPath, sidecarJson)
+              } else require(expectedOutputsDigestOpt.isDefined, "Rescue retry sidecar appeared concurrently; retry")
+            },
+            retireRemaining = true
+          ).get
 
         val ext = ContextExtension(
           Map(

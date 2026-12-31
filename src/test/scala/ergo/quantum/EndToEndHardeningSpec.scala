@@ -102,9 +102,11 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
 
     // Atomic save & reload round-trip
     val tmpDir = Files.createTempDirectory("ergo-pq-keystore-test-")
+    val journalDir = Files.createTempDirectory("ergo-pq-journal-test-")
     try {
       val ksPath = tmpDir.resolve("vault-keystore.json")
       EncryptedXmssKeystore.saveEnvelope(ksPath, env0)
+      EncryptedXmssKeystore.initExternalJournal(env0, pass, journalDir)
       val reloaded = EncryptedXmssKeystore.loadEnvelope(ksPath)
       reloaded shouldBe env0
 
@@ -120,32 +122,38 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       val tamperedEnv = reloaded.copy(vaultNftIdHex = Base16.encode(WotsPlus.randomBytes(32, 999L)))
       EncryptedXmssKeystore.decryptAndVerify(tamperedEnv, pass).isFailure shouldBe true
 
-      // Same-leaf anti-double-signing guard:
+      // Same-leaf anti-double-signing guard with external freshness verification:
       val digestA = WotsPlus.randomBytes(32, 801L)
       val digestB = WotsPlus.randomBytes(32, 802L)
+      val ledger0 = Map.empty[Int, String]
+      val ledgerAfterLeaf0 = Map(0 -> Base16.encode(digestA))
 
-      val sign1 = EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, leafIndex = 0, outsDigest = digestA)
+      // Stale envelope against a newer external ledger MUST fail closed
+      EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, leafIndex = 0, outsDigest = digestB, expectedLedger = ledgerAfterLeaf0)
+        .failed.get shouldBe a[SecurityException]
+
+      val sign1 = EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, leafIndex = 0, outsDigest = digestA, expectedLedger = ledger0)
       sign1.isSuccess shouldBe true
       val (bundle1, envAfterLeaf0) = sign1.get
 
-      // Idempotent re-sign of the EXACT SAME digest at leaf 0 is allowed
-      val retrySame = EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, leafIndex = 0, outsDigest = digestA)
+      // Idempotent re-sign of the EXACT SAME digest at leaf 0 is allowed when external ledger agrees
+      val retrySame = EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, leafIndex = 0, outsDigest = digestA, expectedLedger = ledgerAfterLeaf0)
       retrySame.isSuccess shouldBe true
       java.util.Arrays.equals(retrySame.get._1.sigFlat, bundle1.sigFlat) shouldBe true
 
       // Conflicting digest at already-signed leaf 0 MUST BE REFUSED (prevents unconfirmed double-signing!)
-      val doubleSignAttempt = EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, leafIndex = 0, outsDigest = digestB)
+      val doubleSignAttempt = EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, leafIndex = 0, outsDigest = digestB, expectedLedger = ledgerAfterLeaf0)
       doubleSignAttempt.isFailure shouldBe true
       doubleSignAttempt.failed.get shouldBe a[SecurityException]
 
       // Next fresh leaf 1 succeeds normally
-      val signLeaf1 = EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, leafIndex = 1, outsDigest = digestB)
+      val signLeaf1 = EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, leafIndex = 1, outsDigest = digestB, expectedLedger = ledgerAfterLeaf0)
       signLeaf1.isSuccess shouldBe true
       EncryptedXmssKeystore.signedLeaves(signLeaf1.get._2, pass).keySet shouldBe Set(0, 1)
 
       // A failed save returns no signature. The reservation is passed to the save step before signing.
       var offered = Option.empty[EncryptedXmssKeystore.KeystoreEnvelope]
-      val unsaved = EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, 0, digestA,
+      val unsaved = EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, 0, digestA, ledger0,
         env => { offered = Some(env); throw new java.io.IOException("disk full") })
       unsaved.failed.get shouldBe a[java.io.IOException]
       EncryptedXmssKeystore.signedLeaves(offered.get, pass) shouldBe Map(0 -> Base16.encode(digestA))
@@ -163,7 +171,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
 
       // Mutating caller input buffer during save cannot alter the signed digest snapshot.
       val input = digestA.clone()
-      val saved = EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, 0, input,
+      val saved = EncryptedXmssKeystore.signWithReuseGuard(reloaded, pass, 0, input, ledger0,
         env => {
           EncryptedXmssKeystore.signedLeaves(env, pass) shouldBe Map(0 -> Base16.encode(digestA))
           java.util.Arrays.fill(input, 0.toByte)
@@ -171,15 +179,17 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       saved._1.packedAll.sameElements(bundle1.packedAll) shouldBe true
 
       // An unchanged ledger is not written again, and the file path keeps one reservation per leaf.
-      EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, 0, digestA,
+      EncryptedXmssKeystore.signWithReuseGuard(envAfterLeaf0, pass, 0, digestA, ledgerAfterLeaf0,
         _ => fail("unexpected save")).isSuccess shouldBe true
-      EncryptedXmssKeystore.signAndPersistWithReuseGuard(ksPath, pass, 0, digestA).isSuccess shouldBe true
-      EncryptedXmssKeystore.signAndPersistWithReuseGuard(ksPath, pass, 0, digestB)
+      EncryptedXmssKeystore.signAndPersistWithReuseGuard(ksPath, journalDir, pass, 0, digestA).isSuccess shouldBe true
+      EncryptedXmssKeystore.signAndPersistWithReuseGuard(ksPath, journalDir, pass, 0, digestB)
         .failed.get shouldBe a[SecurityException]
       EncryptedXmssKeystore.signedLeaves(EncryptedXmssKeystore.loadEnvelope(ksPath), pass) shouldBe
         Map(0 -> Base16.encode(digestA))
     } finally {
-      Files.walk(tmpDir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.deleteIfExists)
+      for (dir <- Seq(tmpDir, journalDir)) {
+        Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.deleteIfExists)
+      }
     }
   }
 
@@ -206,8 +216,11 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       QuantumVaultContracts.wotsEnv(nft, TreeDepth)
     )
 
-    val path = Files.createTempFile("watchtower-fixture-", ".json")
+    val ksDir = Files.createTempDirectory("watchtower-fixture-ks-")
+    val journalDir = Files.createTempDirectory("watchtower-fixture-journal-")
+    val path = ksDir.resolve("xmss-keystore.enc.json")
     EncryptedXmssKeystore.saveEnvelope(path, ksC)
+    EncryptedXmssKeystore.initExternalJournal(ksC, pass, journalDir)
     val config = EscapeWatchtower.TrustedVault(Base16.encode(scorex.crypto.hash.Blake2b256.hash(vaultCTree.bytes)),
       Base16.encode(nft), Base16.encode(treeC.root), EncryptedXmssKeystore.hashVaultDescriptor(tier, TreeDepth, nft, treeB.root))
     try {
@@ -223,12 +236,12 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
     )
 
     // Case 1: Young resting box -> SafeResting
-    val v1 = EscapeWatchtower.evaluateAndProtect(restingC, h0 + 100, Set.empty, path, pass, config).get
+    val v1 = EscapeWatchtower.evaluateAndProtect(restingC, h0 + 100, Set.empty, path, journalDir, pass, config).get
     v1 shouldBe a[EscapeWatchtower.SafeResting]
 
     // Case 2: 3-year-old resting box -> StorageRentRefreshNeeded (zero-key refresh tx verified on Sigma v6!)
     val hOld = h0 + QuantumVaultContracts.DefaultStorageRentAge
-    val v2   = EscapeWatchtower.evaluateAndProtect(restingC, hOld, Set.empty, path, pass, config).get
+    val v2   = EscapeWatchtower.evaluateAndProtect(restingC, hOld, Set.empty, path, journalDir, pass, config).get
     v2 shouldBe a[EscapeWatchtower.StorageRentRefreshNeeded]
     val refresh = v2.asInstanceOf[EscapeWatchtower.StorageRentRefreshNeeded]
     refresh.verifyBlockCost should be < 750L
@@ -245,7 +258,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       0.toShort,
       h0
     )
-    val v3 = EscapeWatchtower.evaluateAndProtect(armedAuth, h0 + 10, Set(Base16.encode(authDigest)), path, pass, config).get
+    val v3 = EscapeWatchtower.evaluateAndProtect(armedAuth, h0 + 10, Set(Base16.encode(authDigest)), path, journalDir, pass, config).get
     v3 shouldBe EscapeWatchtower.AuthorizedPendingWithdrawal(Base16.encode(authDigest), h0 + 720, 710)
 
     // Case 4: LIVE UNAUTHORIZED SECP256K1 DRAIN -> Watchtower rescues 100% into pure Vault B!
@@ -259,7 +272,7 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
       0.toShort,
       h0
     )
-    val v4 = EscapeWatchtower.evaluateAndProtect(armedRogue, h0 + 4, Set(Base16.encode(authDigest)), path, pass, config).get
+    val v4 = EscapeWatchtower.evaluateAndProtect(armedRogue, h0 + 4, Set(Base16.encode(authDigest)), path, journalDir, pass, config).get
     v4 shouldBe a[EscapeWatchtower.UnauthorizedDrainRescued]
     val rescued = v4.asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
     rescued.blocksRemainingBeforeTheft shouldBe 716
@@ -268,22 +281,21 @@ class EndToEndHardeningSpec extends AnyFlatSpec with Matchers {
     // The rescue closes this vault: a later leaf of its tree is refused and leaves no retry sidecar.
     val lateBox = new ErgoBox(armedRogue.value, vaultCTree, armedRogue.additionalTokens,
       armedRogue.additionalRegisters ++ Map(R6 -> IntConstant(1)), DummyTxId, 1.toShort, h0)
-    EscapeWatchtower.evaluateAndProtect(lateBox, h0 + 4, Set.empty, path, pass, config).failed.get shouldBe a[SecurityException]
+    EscapeWatchtower.evaluateAndProtect(lateBox, h0 + 4, Set.empty, path, journalDir, pass, config).failed.get shouldBe a[SecurityException]
+    Files.exists(path.toAbsolutePath.resolveSibling(
+      path.getFileName.toString + s".rescue-${Base16.encode(lateBox.id)}-leaf-1.json")) shouldBe false
+    // Restoring an older backup of the keystore file over `path` MUST fail closed and leave no sidecar.
+    EncryptedXmssKeystore.saveEnvelope(path, ksC)
+    EscapeWatchtower.evaluateAndProtect(lateBox, h0 + 5, Set.empty, path, journalDir, pass, config).failed.get shouldBe a[SecurityException]
     Files.exists(path.toAbsolutePath.resolveSibling(
       path.getFileName.toString + s".rescue-${Base16.encode(lateBox.id)}-leaf-1.json")) shouldBe false
     rescued.nodeTxJson should include(Base16.encode(vaultBTree.bytes))
     rescued.signedEscapeTx.outputCandidates.map(_.value).sum shouldBe armedRogue.value
     rescued.signedEscapeTx.outputCandidates.last.ergoTree shouldBe QuantumVaultContracts.CanonicalMinerFeeErgoTree
     } finally {
-      val prefix = path.getFileName.toString + ".rescue-"
-      val parent = Option(path.toAbsolutePath.getParent)
-      parent.foreach { dir =>
-        val stream = Files.list(dir)
-        try stream.forEach { p => if (p.getFileName.toString.startsWith(prefix)) Files.deleteIfExists(p) }
-        finally stream.close()
+      for (dir <- Seq(ksDir, journalDir)) {
+        Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.deleteIfExists)
       }
-      Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
-      Files.deleteIfExists(path)
     }
   }
 

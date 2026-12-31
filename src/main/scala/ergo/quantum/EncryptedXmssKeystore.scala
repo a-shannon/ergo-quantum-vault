@@ -8,22 +8,29 @@ import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, StandardCopyOption}
-import java.security.SecureRandom
-import javax.crypto.spec.{GCMParameterSpec, PBEKeySpec}
-import javax.crypto.{Cipher, SecretKeyFactory}
+import java.security.{MessageDigest, SecureRandom}
+import javax.crypto.spec.{GCMParameterSpec, PBEKeySpec, SecretKeySpec}
+import javax.crypto.{Cipher, Mac, SecretKeyFactory}
 import scala.util.Try
 
 /**
-  * Production-grade offline Scala CLI XMSS keystore (version 2; intentionally distinct from the
+  * Offline Scala CLI XMSS keystore (version 2; intentionally distinct from the
   * browser WebCrypto `ergo-pq-keystore-v1` envelope in `docs/ergo-pq-tx-sdk.js` and the EIP-0055
   * `ergo-pq-descriptor/v1` schema in `scripts/ergo-pq-rule-b.mjs`) with:
   *   - AES-256-GCM authenticated encryption + PBKDF2WithHmacSHA256 (310,000 iterations default, OWASP recommendation; 100,000 legacy/test floor)
   *   - Zero plaintext secret material written to disk
   *   - Atomic write (temp file + atomic move)
-  *   - Persistent same-leaf double-signing guard: remembers the exact outputsDigest signed for each leafIndex
-  *     and refuses to sign a conflicting outputsDigest at an already-used leafIndex (eliminating the unconfirmed
-  *     mempool double-signing hazard for stateful WOTS+/XMSS!).
-  *   - Leaf order: a leaf below the highest reserved one is refused, and a terminal spend retires all remaining leaves.
+  *   - Single-writer leaf-reuse guard backed by an external HMAC-authenticated freshness journal:
+  *     remembers the exact outputsDigest signed for each leafIndex, refuses conflicting digests or
+  *     unreserved leaves below the highest reserved leaf, and retires all remaining leaves on a terminal spend.
+  *   - Operational boundary (RFC 10033): the encrypted envelope stores `signedLeaves` alongside the seed, so
+  *     restoring an older envelope file or copying it to a second signer (including a watchtower) brings back
+  *     an older in-envelope ledger. `signAndPersistWithReuseGuard` therefore requires a separate external
+  *     freshness journal directory that does not overlap the keystore directory, and fails closed if the external
+  *     journal is missing, tampered, or disagrees with the envelope ledger. Local filesystem separation cannot
+  *     detect a whole-volume or VM snapshot rollback that reverts both directories together; production custody
+  *     must keep the freshness journal on independent rollback-resistant storage and keep stateful signing
+  *     disabled after any restore until freshness is established.
   */
 object EncryptedXmssKeystore {
 
@@ -34,6 +41,7 @@ object EncryptedXmssKeystore {
   val SaltBytes: Int         = 16
   val NonceBytes: Int        = 12
   val KeystoreVersion: Int   = 2
+  val JournalVersion: Int    = 1
 
   case class WatchOnlyDescriptor(
       vaultType: String,
@@ -248,12 +256,123 @@ object EncryptedXmssKeystore {
     (sign, updated)
   }
 
+  private def journalIdentity(env: KeystoreEnvelope): String =
+    s"${env.version}|${env.tierName}|${env.treeDepth}|${env.vaultNftIdHex.toLowerCase(java.util.Locale.ROOT)}|" +
+      s"${env.signerSlot}|${env.merkleRootHex.toLowerCase(java.util.Locale.ROOT)}"
+
+  /** Deterministic external freshness journal path inside `journalDir` for a given XMSS tree identity. */
+  def externalJournalPath(journalDir: Path, env: KeystoreEnvelope): Path = {
+    val idHash = Base16.encode(
+      scorex.crypto.hash.Blake2b256.hash(s"ergo-xmss-journal-id/v1|${journalIdentity(env)}".getBytes(StandardCharsets.UTF_8))
+    ).toLowerCase(java.util.Locale.ROOT)
+    journalDir.toAbsolutePath.normalize().resolve(s"xmss-journal-$idHash.json")
+  }
+
+  private def hmacSha256(key: Array[Byte], msg: Array[Byte]): Array[Byte] = {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(new SecretKeySpec(key, "HmacSHA256"))
+    mac.doFinal(msg)
+  }
+
+  private def journalMac(seed: Array[Byte], env: KeystoreEnvelope, ledger: Map[Int, String]): Array[Byte] = {
+    val keyBytes = hmacSha256(seed, s"ergo-xmss-journal-mac-key/v1|${journalIdentity(env)}".getBytes(StandardCharsets.UTF_8))
+    try {
+      val entries = ledger.toSeq.sortBy(_._1)
+        .map { case (i, d) => s"$i:${d.toLowerCase(java.util.Locale.ROOT)}" }
+        .mkString(",")
+      val msg = s"ergo-xmss-journal-mac/v1|$JournalVersion|${journalIdentity(env)}|$entries"
+        .getBytes(StandardCharsets.UTF_8)
+      hmacSha256(keyBytes, msg)
+    } finally java.util.Arrays.fill(keyBytes, 0.toByte)
+  }
+
+  private def formatExternalJournal(env: KeystoreEnvelope, seed: Array[Byte], ledger: Map[Int, String]): String = {
+    val entries = Json.fromFields(
+      ledger.toSeq.sortBy(_._1).map { case (i, d) => i.toString -> Json.fromString(d.toLowerCase(java.util.Locale.ROOT)) }
+    )
+    val macHex = Base16.encode(journalMac(seed, env, ledger)).toLowerCase(java.util.Locale.ROOT)
+    Json.obj(
+      "version" -> Json.fromInt(JournalVersion),
+      "tier" -> Json.fromString(env.tierName),
+      "treeDepth" -> Json.fromInt(env.treeDepth),
+      "vaultNftId" -> Json.fromString(env.vaultNftIdHex.toLowerCase(java.util.Locale.ROOT)),
+      "signerSlot" -> Json.fromInt(env.signerSlot),
+      "merkleRoot" -> Json.fromString(env.merkleRootHex.toLowerCase(java.util.Locale.ROOT)),
+      "signedLeaves" -> entries,
+      "macHex" -> Json.fromString(macHex)
+    ).spaces2 + "\n"
+  }
+
+  private def loadAndVerifyExternalJournal(jPath: Path, env: KeystoreEnvelope, seed: Array[Byte]): Map[Int, String] = {
+    if (!Files.exists(jPath)) {
+      throw new SecurityException(
+        "Missing external freshness journal; initialize or reconcile against an off-backup record before stateful signing"
+      )
+    }
+    val raw = Files.readString(jPath, StandardCharsets.UTF_8)
+    val obj = try strictJson(raw).asObject.getOrElse(throw new SecurityException("Corrupt external freshness journal"))
+      catch {
+        case e: SecurityException => throw e
+        case e: Throwable         => throw new SecurityException("Corrupt external freshness journal", e)
+      }
+    val expectedKeys = Set("version", "tier", "treeDepth", "vaultNftId", "signerSlot", "merkleRoot", "signedLeaves", "macHex")
+    if (obj.keys.toSet != expectedKeys) throw new SecurityException("Unexpected external freshness journal schema")
+    def reqStr(k: String): String = obj(k).flatMap(_.asString).getOrElse(throw new SecurityException(s"Invalid journal field: $k"))
+    def reqInt(k: String): Int = obj(k).flatMap(_.asNumber).flatMap(_.toInt).getOrElse(throw new SecurityException(s"Invalid journal field: $k"))
+    if (reqInt("version") != JournalVersion ||
+      reqStr("tier") != env.tierName ||
+      reqInt("treeDepth") != env.treeDepth ||
+      !reqStr("vaultNftId").equalsIgnoreCase(env.vaultNftIdHex) ||
+      reqInt("signerSlot") != env.signerSlot ||
+      !reqStr("merkleRoot").equalsIgnoreCase(env.merkleRootHex)) {
+      throw new SecurityException("External freshness journal identity mismatch")
+    }
+    val leavesObj = obj("signedLeaves").flatMap(_.asObject).getOrElse(throw new SecurityException("Invalid journal signedLeaves"))
+    val ledger = leavesObj.toMap.map { case (idx, value) =>
+      val i = try idx.toInt catch { case _: Throwable => throw new SecurityException("Invalid journal leaf index") }
+      if (i < 0 || i >= (1 << env.treeDepth) || i.toString != idx) throw new SecurityException("Invalid journal leaf index")
+      val dStr = value.asString.getOrElse(throw new SecurityException("Invalid journal digest"))
+      val dBytes = try hex(dStr, 32) catch { case e: Throwable => throw new SecurityException("Invalid journal digest", e) }
+      i -> Base16.encode(dBytes).toLowerCase(java.util.Locale.ROOT)
+    }
+    val actualMac = try hex(reqStr("macHex"), 32) catch { case e: Throwable => throw new SecurityException("Invalid journal MAC", e) }
+    val expectedMac = journalMac(seed, env, ledger)
+    if (!MessageDigest.isEqual(expectedMac, actualMac)) {
+      throw new SecurityException("External freshness journal MAC verification failed")
+    }
+    ledger
+  }
+
   /**
-    * A retry with the same digest signs again. The v2 ledger stores no signed transaction.
-    * Set `retireRemaining` for a spend that closes the vault: the last leaf is then reserved too, so no later leaf can sign.
+    * Create the initial HMAC-authenticated external freshness journal for `env` inside `journalDir`.
+    * Uses `createOnly = true` so an existing journal cannot be overwritten or reset silently.
+    * Keep `journalDir` separate from the keystore directory and backup set.
+    */
+  def initExternalJournal(env: KeystoreEnvelope, passphrase: Array[Char], journalDir: Path): Path = synchronized {
+    val (seed, ledger) = open(env, passphrase)
+    try {
+      verifiedTree(env, seed)
+      val dir = journalDir.toAbsolutePath.normalize()
+      require(!Files.isRegularFile(dir), "External freshness journal path must be a directory")
+      Files.createDirectories(dir)
+      val jPath = externalJournalPath(dir, env)
+      writeAtomic(jPath, formatExternalJournal(env, seed, ledger), createOnly = true)
+      jPath
+    } finally java.util.Arrays.fill(seed, 0.toByte)
+  }
+
+  /**
+    * Verify that the envelope ledger matches an external freshness record (`expectedLedger`), reserve
+    * `leafIndex` (and retire remaining leaves on a terminal spend), persist before signing, and return
+    * the signature bundle with the updated envelope.
+    *
+    * Refuses to sign if `expectedLedger` disagrees with the in-envelope ledger (for example after
+    * restoring a backup or copying a keystore). A retry with the same digest signs again when
+    * `expectedLedger` matches. The v2 ledger stores no signed transaction.
     */
   private[quantum] def signWithReuseGuard(envelope: KeystoreEnvelope, passphrase: Array[Char], leafIndex: Int,
-      outsDigest: Array[Byte], persist: KeystoreEnvelope => Unit = _ => (),
+      outsDigest: Array[Byte], expectedLedger: Map[Int, String],
+      persist: KeystoreEnvelope => Unit = _ => (),
       retireRemaining: Boolean = false): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try {
     val lastLeaf = (1 << envelope.treeDepth) - 1
     require(outsDigest.length == 32 && leafIndex >= 0 && leafIndex <= lastLeaf)
@@ -263,6 +382,11 @@ object EncryptedXmssKeystore {
     require(digestHex != RetiredLeaf, "Invalid outputs digest")
     val (seed, ledger) = open(envelope, passphrase)
     try {
+      if (ledger != expectedLedger) {
+        throw new SecurityException(
+          "Keystore ledger disagrees with external freshness record (possible restored backup or copied keystore); refusing to sign"
+        )
+      }
       requireLeafAvailable(ledger, leafIndex, digestHex)
       val tree = verifiedTree(envelope, seed)
       val reserved = ledger.updated(leafIndex, digestHex)
@@ -274,19 +398,94 @@ object EncryptedXmssKeystore {
     } finally java.util.Arrays.fill(seed, 0.toByte)
   }
 
-  def signAndPersistWithReuseGuard(path: Path, passphrase: Array[Char], leafIndex: Int, digest: Array[Byte],
+  /**
+    * Sign under file locks while enforcing agreement with an external HMAC-authenticated freshness
+    * journal in `journalDir`. `journalDir` must already exist and must not overlap the keystore
+    * directory. When a new leaf reservation is required, the external freshness journal is persisted
+    * and fsynced BEFORE the keystore envelope, and both are persisted BEFORE invoking the signer.
+    */
+  def signAndPersistWithReuseGuard(path: Path, journalDir: Path, passphrase: Array[Char], leafIndex: Int, digest: Array[Byte],
       checkIdentity: KeystoreEnvelope => Unit = _ => (),
+      beforePersist: KeystoreEnvelope => Unit = _ => (),
       retireRemaining: Boolean = false): Try[(WotsPlus.SignatureBundle, KeystoreEnvelope)] = Try(synchronized {
     val file = path.toRealPath()
-    val channel = FileChannel.open(file.resolveSibling(file.getFileName.toString + ".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+    val ksParent = file.getParent
+    val jDirNorm = journalDir.toAbsolutePath.normalize()
+    if (!Files.exists(jDirNorm) || !Files.isDirectory(jDirNorm)) {
+      throw new SecurityException(
+        "Missing external freshness journal directory; initialize or reconcile before stateful signing"
+      )
+    }
+    val realJDir = jDirNorm.toRealPath()
+    if (ksParent == null || realJDir == ksParent || realJDir.startsWith(ksParent) || ksParent.startsWith(realJDir)) {
+      throw new SecurityException(
+        "External freshness journal directory must not overlap with the keystore directory"
+      )
+    }
+    val preEnv = loadEnvelope(file)
+    val jPath = externalJournalPath(realJDir, preEnv)
+    if (!Files.exists(jPath)) {
+      throw new SecurityException(
+        "Missing external freshness journal; initialize or reconcile against an off-backup record before stateful signing"
+      )
+    }
+    val realJParent = jPath.toRealPath().getParent
+    if (realJParent == null || realJParent == ksParent || realJParent.startsWith(ksParent) || ksParent.startsWith(realJParent)) {
+      throw new SecurityException(
+        "External freshness journal file must not resolve inside the keystore directory"
+      )
+    }
+    // Fixed lock order (external journal lock -> keystore lock) avoids deadlock across copied keystores.
+    val jLockChannel = FileChannel.open(
+      jPath.resolveSibling(jPath.getFileName.toString + ".lock"),
+      StandardOpenOption.CREATE, StandardOpenOption.WRITE
+    )
     try {
-      val lock = channel.lock()
+      val jLock = jLockChannel.lock()
       try {
-        val env = loadEnvelope(file)
-        checkIdentity(env)
-        signWithReuseGuard(env, passphrase, leafIndex, digest, saveEnvelope(file, _), retireRemaining).get
-      } finally lock.release()
-    } finally channel.close()
+        val ksLockChannel = FileChannel.open(
+          file.resolveSibling(file.getFileName.toString + ".lock"),
+          StandardOpenOption.CREATE, StandardOpenOption.WRITE
+        )
+        try {
+          val ksLock = ksLockChannel.lock()
+          try {
+            val env = loadEnvelope(file)
+            if (externalJournalPath(realJDir, env) != jPath) {
+              throw new SecurityException("Keystore identity changed concurrently; retry")
+            }
+            checkIdentity(env)
+            val lastLeaf = (1 << env.treeDepth) - 1
+            require(digest.length == 32 && leafIndex >= 0 && leafIndex <= lastLeaf)
+            val snapDigest = digest.clone()
+            val digestHex = Base16.encode(snapDigest)
+            require(digestHex != RetiredLeaf, "Invalid outputs digest")
+            val (seed, ledger) = open(env, passphrase)
+            try {
+              val extLedger = loadAndVerifyExternalJournal(jPath, env, seed)
+              if (ledger != extLedger) {
+                throw new SecurityException(
+                  "Keystore ledger disagrees with external freshness journal (possible restored backup or copied keystore); refusing to sign"
+                )
+              }
+              requireLeafAvailable(ledger, leafIndex, digestHex)
+              val tree = verifiedTree(env, seed)
+              beforePersist(env)
+              val reserved = ledger.updated(leafIndex, digestHex)
+              val next = if (retireRemaining && !reserved.contains(lastLeaf)) reserved.updated(lastLeaf, RetiredLeaf) else reserved
+              val updated = if (next == ledger) env else seal(env, passphrase, seed, next)
+              persistThenSign(env, updated, nextEnv => {
+                // Persist external journal first: if saving the keystore fails next, the mismatch fails closed.
+                writeAtomic(jPath, formatExternalJournal(nextEnv, seed, next))
+                saveEnvelope(file, nextEnv)
+              }) {
+                tree.signOutputs(leafIndex, snapDigest)
+              }
+            } finally java.util.Arrays.fill(seed, 0.toByte)
+          } finally ksLock.release()
+        } finally ksLockChannel.close()
+      } finally jLock.release()
+    } finally jLockChannel.close()
   })
 
   def writeAtomic(path: Path, content: String, createOnly: Boolean = false): Unit = {

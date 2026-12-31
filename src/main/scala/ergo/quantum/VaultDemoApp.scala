@@ -1046,19 +1046,22 @@ object VaultDemoApp {
     println(s"  1) Thief steals secp256k1 key & arms drain: ok=$thiefArmOk, cost=$thiefArmCost -> 1,000 ERG TRAPPED for 720 blocks (~24h)!")
 
     val trappedBox = armedByThief.toBox(DummyTxId, 0.toShort)
-    val path = java.nio.file.Files.createTempFile("watchtower-demo-", ".json")
+    val ksDir = java.nio.file.Files.createTempDirectory("watchtower-demo-ks-")
+    val journalDir = java.nio.file.Files.createTempDirectory("watchtower-demo-journal-")
+    val path = ksDir.resolve("xmss-keystore.enc.json")
     val config = EscapeWatchtower.TrustedVault(Base16.encode(scorex.crypto.hash.Blake2b256.hash(treeC.bytes)),
       Base16.encode(sampleNft), Base16.encode(xmssC.root), EncryptedXmssKeystore.hashVaultDescriptor(WotsPlus.L5_256, TreeDepth, sampleNft, xmssB.root))
     val rescued = try {
       EncryptedXmssKeystore.saveEnvelope(path, ksC)
+      EncryptedXmssKeystore.initExternalJournal(ksC, pass, journalDir)
       EscapeWatchtower
-      .evaluateAndProtect(trappedBox, h0 + 3, Set.empty, path, pass, config)
+      .evaluateAndProtect(trappedBox, h0 + 3, Set.empty, path, journalDir, pass, config)
       .get
       .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
     } finally {
-      java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + s".rescue-${Base16.encode(trappedBox.id).toLowerCase(java.util.Locale.ROOT)}-leaf-0.json"))
-      java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
-      java.nio.file.Files.deleteIfExists(path)
+      for (dir <- Seq(ksDir, journalDir)) {
+        java.nio.file.Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(java.nio.file.Files.deleteIfExists)
+      }
     }
     println(s"  2) Watchtower fires hash-only PQ Panic Button 3 blocks later: cost=${rescued.verifyBlockCost}, schnorrProof=0B -> 1,000 ERG RESCUED into Single-Device Hash Vault!")
 

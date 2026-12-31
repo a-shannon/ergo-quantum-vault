@@ -369,7 +369,9 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
   }
 
   test("Watchtower checks both vault identities and fee before reserving a rescue leaf") {
-    val path = Files.createTempFile(Paths.get("target"), "rescue-", ".json")
+    val ksDir = Files.createTempDirectory(Paths.get("target"), "rescue-ks-")
+    val journalDir = Files.createTempDirectory(Paths.get("target"), "rescue-journal-")
+    val path = ksDir.resolve("keystore.json")
     val pass = "fixture".toCharArray
     val (env, owner) = EncryptedXmssKeystore.encryptSeed(nft, tier, 1, nft, 0, pass, 100000)
     val shell = EncryptedXmssKeystore.hashVaultDescriptor(tier, 1, nft, nft.take(tier.hashLen))
@@ -381,19 +383,20 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       R9 -> ByteArrayConstant(nft)), DummyTxId, 0, height)
     try {
       EncryptedXmssKeystore.saveEnvelope(path, env)
+      EncryptedXmssKeystore.initExternalJournal(env, pass, journalDir)
       for (bad <- Seq(config.copy(nftHex = "00" * 32), config.copy(rootHex = "00" * 16),
         config.copy(scriptHashHex = "00" * 32), config.copy(shelter = shell.copy(ergoTreeHex = "00")),
         config.copy(shelter = shell.copy(merkleRootHex = "00")), config.copy(feeNanoErg = 0),
         config.copy(feeNanoErg = OneErg))) {
-        assert(EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, pass, bad).isFailure)
+        assert(EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, journalDir, pass, bad).isFailure)
         assert(EncryptedXmssKeystore.loadEnvelope(path) == env)
       }
       val allowed = Set(Base16.encode(nft).toUpperCase(java.util.Locale.ROOT))
-      assert(EscapeWatchtower.evaluateAndProtect(box, height, allowed, path, pass, config).get.isInstanceOf[EscapeWatchtower.AuthorizedPendingWithdrawal])
+      assert(EscapeWatchtower.evaluateAndProtect(box, height, allowed, path, journalDir, pass, config).get.isInstanceOf[EscapeWatchtower.AuthorizedPendingWithdrawal])
       // A wrong passphrase MUST leave neither a reservation nor a retry sidecar that pins fee and shelter
-      assert(EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, "wrong".toCharArray, config.copy(feeNanoErg = 2000000L)).isFailure)
+      assert(EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, journalDir, "wrong".toCharArray, config.copy(feeNanoErg = 2000000L)).isFailure)
       assert(EncryptedXmssKeystore.loadEnvelope(path) == env)
-      val rescue = EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, pass, config).get
+      val rescue = EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, journalDir, pass, config).get
         .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
       val outputs = rescue.signedEscapeTx.outputCandidates
       assert(outputs.size == 2 && outputs.head.value == OneErg - config.feeNanoErg)
@@ -401,11 +404,11 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       assert(EncryptedXmssKeystore.signedLeaves(EncryptedXmssKeystore.loadEnvelope(path), pass).contains(0))
 
       // Retry 1 block and 500 blocks later MUST succeed idempotently with identical signed rescue tx (no leaf-conflict error)
-      val retry = EscapeWatchtower.evaluateAndProtect(box, height + 1, Set.empty, path, pass, config).get
+      val retry = EscapeWatchtower.evaluateAndProtect(box, height + 1, Set.empty, path, journalDir, pass, config).get
         .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
       assert(retry.signedEscapeTx.id == rescue.signedEscapeTx.id)
       assert(retry.blocksRemainingBeforeTheft == rescue.blocksRemainingBeforeTheft - 1)
-      val retry500 = EscapeWatchtower.evaluateAndProtect(box, height + 500, Set.empty, path, pass, config).get
+      val retry500 = EscapeWatchtower.evaluateAndProtect(box, height + 500, Set.empty, path, journalDir, pass, config).get
         .asInstanceOf[EscapeWatchtower.UnauthorizedDrainRescued]
       assert(retry500.signedEscapeTx.id == rescue.signedEscapeTx.id)
 
@@ -417,7 +420,7 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
         val badSidecar = origSidecar.replaceFirst(""""outputsDigestHex":"[0-9a-f]{64}"""", s""""outputsDigestHex":"${"00" * 32}"""")
         assert(badSidecar != origSidecar)
         EncryptedXmssKeystore.writeAtomic(sidecarPath, badSidecar)
-        assert(EscapeWatchtower.evaluateAndProtect(box, height + 2, Set.empty, path, pass, config).isFailure)
+        assert(EscapeWatchtower.evaluateAndProtect(box, height + 2, Set.empty, path, journalDir, pass, config).isFailure)
       } finally {
         EncryptedXmssKeystore.writeAtomic(sidecarPath, origSidecar)
       }
@@ -429,7 +432,7 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
 
       // Shelter reusing the watched hybrid vault's own XMSS root MUST be rejected (prevents R4=0 leaf-0 reuse)
       val sameRootShell = EncryptedXmssKeystore.hashVaultDescriptor(tier, 1, nft, owner.root)
-      assert(EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, pass, config.copy(shelter = sameRootShell)).isFailure)
+      assert(EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, journalDir, pass, config.copy(shelter = sameRootShell)).isFailure)
 
       // AvlCommitteeProver MUST reject rotating back to a previously retired root (C -> D -> C)
       val daoProver = new AvlCommitteeProver(nft, tier, treeDepth = 4)
@@ -452,9 +455,10 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       assert(java.util.Arrays.equals(sigFirst, sigSame))
       intercept[SecurityException](htlcGuard.signGuarded(tier, htlcSeed, swapHash, boxId2, 0.toByte, dig1))
     } finally {
-      Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + s".rescue-${Base16.encode(box.id).toLowerCase(java.util.Locale.ROOT)}-leaf-0.json"))
-      Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
-      Files.deleteIfExists(path)
+      for (dir <- Seq(ksDir, journalDir)) {
+        dir.toFile.listFiles().foreach(_.delete())
+        Files.deleteIfExists(dir)
+      }
     }
   }
 
@@ -474,20 +478,24 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
     /** The rescue of an armed vault of this value at `height`, and whether it left the keystore and its folder unchanged */
     def rescue(value: Long, fee: Long, created: Int = height, script: ErgoTree = tree): (Try[EscapeWatchtower.WatchtowerVerdict], Boolean) = {
       val dir = Files.createTempDirectory(Paths.get("target"), "rescue-limits-")
+      val journalDir = Files.createTempDirectory(Paths.get("target"), "rescue-limits-journal-")
       val path = dir.resolve("keystore.json")
       def files = dir.toFile.list().toSet - "keystore.json.lock"
       try {
         EncryptedXmssKeystore.saveEnvelope(path, env)
+        EncryptedXmssKeystore.initExternalJournal(env, pass, journalDir)
         val before = files
         val box = new ErgoBox(value, script, tokens, Map(R4 -> GroupElementConstant(pk), R5 -> IntConstant(1), R6 -> IntConstant(0),
           R7 -> ByteArrayConstant(owner.root), R8 -> IntConstant(height + 720), R9 -> ByteArrayConstant(nft)), DummyTxId, 0, created)
         assert(box.bytes.length <= ErgoBox.MaxBoxSize)
         val config = EscapeWatchtower.TrustedVault(Base16.encode(Blake2b256.hash(script.bytes)), Base16.encode(nft), Base16.encode(owner.root), shell, fee)
-        val verdict = EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, pass, config)
+        val verdict = EscapeWatchtower.evaluateAndProtect(box, height, Set.empty, path, journalDir, pass, config)
         (verdict, files == before && EncryptedXmssKeystore.loadEnvelope(path) == env)
       } finally {
-        dir.toFile.listFiles().foreach(_.delete())
-        Files.deleteIfExists(dir)
+        for (d <- Seq(dir, journalDir)) {
+          d.toFile.listFiles().foreach(_.delete())
+          Files.deleteIfExists(d)
+        }
       }
     }
     def outputsOf(value: Long, fee: Long, created: Int = height): IndexedSeq[ErgoBoxCandidate] = {
@@ -614,22 +622,73 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
     assert(decryptAndVerify(env.copy(nonceHex = env.nonceHex.drop(2)), pass).isFailure)
     assert(decryptAndVerify(env.copy(saltHex = env.saltHex + "00"), pass).isFailure)
     assert(decryptAndVerify(env.copy(ciphertextHex = env.ciphertextHex.dropRight(2)), pass).isFailure)
-    val path = Files.createTempFile(Paths.get("target"), "ledger-", ".json")
+    val ksDir = Files.createTempDirectory(Paths.get("target"), "ledger-ks-")
+    val copyDir = Files.createTempDirectory(Paths.get("target"), "ledger-copy-")
+    val journalDir = Files.createTempDirectory(Paths.get("target"), "ledger-journal-")
+    val emptyJournalDir = Files.createTempDirectory(Paths.get("target"), "ledger-empty-journal-")
+    val nestedJournalDir = Files.createDirectories(ksDir.resolve("nested-journal"))
+    val path = ksDir.resolve("xmss-keystore.enc.json")
+    val copyPath = copyDir.resolve("xmss-keystore-copy.enc.json")
     try {
       saveEnvelope(path, env)
-      val first = signAndPersistWithReuseGuard(path, pass, 0, nft).get
+      saveEnvelope(copyPath, env)
+
+      // Missing external journal refuses signing even for a brand-new empty keystore.
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 0, nft).failed.get.isInstanceOf[SecurityException])
+      // Overlapping journal directories (same dir, child dir, or parent dir) are refused.
+      assert(signAndPersistWithReuseGuard(path, ksDir, pass, 0, nft).failed.get.isInstanceOf[SecurityException])
+      assert(signAndPersistWithReuseGuard(path, nestedJournalDir, pass, 0, nft).failed.get.isInstanceOf[SecurityException])
+      assert(signAndPersistWithReuseGuard(path, ksDir.getParent, pass, 0, nft).failed.get.isInstanceOf[SecurityException])
+
+      val jPath = initExternalJournal(env, pass, journalDir)
+      val initialJournalJson = Files.readString(jPath, java.nio.charset.StandardCharsets.UTF_8)
+      // Re-initializing an existing external journal MUST fail so history cannot be wiped.
+      assert(Try(initExternalJournal(env, pass, journalDir)).isFailure)
+
+      val first = signAndPersistWithReuseGuard(path, journalDir, pass, 0, nft).get
       assert(loadEnvelope(path) == first._2 && first._2.nonceHex != env.nonceHex)
       assert(!first._2.toJson.contains("signedLeaves"))
       assert(signedLeaves(loadEnvelope(path), pass).contains(0))
-      assert(signAndPersistWithReuseGuard(path, pass, 0, nft.reverse).isFailure)
-      assert(signAndPersistWithReuseGuard(path, pass, 0, nft).get._1.sigFlat.sameElements(first._1.sigFlat))
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 0, nft.reverse).failed.get.isInstanceOf[SecurityException])
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 0, nft).get._1.sigFlat.sameElements(first._1.sigFlat))
+
+      // Copied keystore replay: copyPath still holds the pre-sign envelope `env`.
+      // Against the shared external journal, it disagrees and fails closed (even on a fresh leaf 1).
+      assert(signAndPersistWithReuseGuard(copyPath, journalDir, pass, 0, nft.reverse).failed.get.isInstanceOf[SecurityException])
+      assert(signAndPersistWithReuseGuard(copyPath, journalDir, pass, 1, nft.reverse).failed.get.isInstanceOf[SecurityException])
+      // Against an uninitialized external journal directory (e.g. second host), it also fails closed.
+      assert(signAndPersistWithReuseGuard(copyPath, emptyJournalDir, pass, 0, nft.reverse).failed.get.isInstanceOf[SecurityException])
+
+      // Backup restore replay: overwriting `path` with the older backup `env` fails closed for all leaves.
+      saveEnvelope(path, env)
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 0, nft.reverse).failed.get.isInstanceOf[SecurityException])
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 0, nft).failed.get.isInstanceOf[SecurityException])
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 1, nft.reverse).failed.get.isInstanceOf[SecurityException])
+
+      // Restore current keystore, then test rolled-back and tampered external journals.
+      saveEnvelope(path, first._2)
+      val currentJournalJson = Files.readString(jPath, java.nio.charset.StandardCharsets.UTF_8)
+      writeAtomic(jPath, initialJournalJson)
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 1, nft.reverse).failed.get.isInstanceOf[SecurityException])
+      val strippedLeaves = currentJournalJson.replaceFirst("""(?s)"signedLeaves"\s*:\s*\{[^}]*\}""", "\"signedLeaves\" : {}")
+      assert(strippedLeaves != currentJournalJson)
+      writeAtomic(jPath, strippedLeaves)
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 1, nft.reverse).failed.get.isInstanceOf[SecurityException])
+      val flippedMac = currentJournalJson.replaceFirst(""""macHex"\s*:\s*"([0-9a-f])""",
+        if (currentJournalJson.contains("\"macHex\" : \"0")) "\"macHex\" : \"1" else "\"macHex\" : \"0")
+      assert(flippedMac != currentJournalJson)
+      writeAtomic(jPath, flippedMac)
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 1, nft.reverse).failed.get.isInstanceOf[SecurityException])
+      writeAtomic(jPath, currentJournalJson)
+      // Once both match again, leaf 1 succeeds normally.
+      assert(signAndPersistWithReuseGuard(path, journalDir, pass, 1, nft.reverse).isSuccess)
 
       // A leaf below the highest reserved one is refused, and a terminal spend retires all remaining leaves.
       val fresh = encryptSeed(nft, tier, 2, nft, 0, pass, 100000)._1
       val (digestA, digestB) = (nft, nft.reverse)
-      def sign(from: KeystoreEnvelope, leaf: Int, digest: Array[Byte], terminal: Boolean = false) =
-        signWithReuseGuard(from, pass, leaf, digest, retireRemaining = terminal).map(_._2)
       def ledger(of: KeystoreEnvelope) = signedLeaves(of, pass)
+      def sign(from: KeystoreEnvelope, leaf: Int, digest: Array[Byte], terminal: Boolean = false) =
+        signWithReuseGuard(from, pass, leaf, digest, ledger(from), retireRemaining = terminal).map(_._2)
       def refused(attempt: Try[KeystoreEnvelope]) = assert(attempt.failed.get.isInstanceOf[SecurityException])
       val skipped = sign(fresh, 1, digestA).get
       refused(sign(skipped, 0, digestB))
@@ -640,9 +699,12 @@ class TrackBHardeningSpec extends AnyFunSuite with VaultReductionFixture {
       assert(sign(closed, 1, digestA, terminal = true).get == closed)
       assert(sign(closed, 3, new Array[Byte](32)).isFailure)
       assert(ledger(sign(fresh, 3, digestA, terminal = true).get) == Map(3 -> Base16.encode(digestA)))
+      // Stale envelope against a newer expectedLedger fails closed in signWithReuseGuard too.
+      refused(signWithReuseGuard(fresh, pass, 0, digestB, ledger(skipped)).map(_._2))
     } finally {
-      Files.deleteIfExists(path.resolveSibling(path.getFileName.toString + ".lock"))
-      Files.deleteIfExists(path)
+      for (d <- Seq(ksDir, copyDir, journalDir, emptyJournalDir)) {
+        Files.walk(d).sorted(java.util.Comparator.reverseOrder()).forEach(Files.deleteIfExists)
+      }
     }
   }
 
